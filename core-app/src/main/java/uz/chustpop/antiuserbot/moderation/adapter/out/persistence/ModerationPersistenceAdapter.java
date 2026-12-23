@@ -1,0 +1,296 @@
+package uz.chustpop.antiuserbot.moderation.adapter.out.persistence;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.Timestamp;
+import java.sql.Types;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import uz.chustpop.antiuserbot.moderation.application.port.in.AuditLogQueryPort.AuditLogEntry;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ModerationHistoryQueryPort.ModerationDecisionView;
+import uz.chustpop.antiuserbot.moderation.application.port.out.AdminAuditLogRepository;
+import uz.chustpop.antiuserbot.moderation.application.port.out.ModerationDecisionRepository;
+import uz.chustpop.antiuserbot.moderation.application.port.out.WhitelistRepository;
+import uz.chustpop.antiuserbot.moderation.domain.DecisionType;
+
+@Repository
+public class ModerationPersistenceAdapter
+        implements ModerationDecisionRepository, WhitelistRepository, AdminAuditLogRepository {
+
+    private final JdbcTemplate jdbcTemplate;
+    private final ObjectMapper objectMapper;
+
+    public ModerationPersistenceAdapter(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    public boolean tryInsertActiveBan(
+            UUID id,
+            UUID memberId,
+            UUID adminAlertId,
+            Long decidedByTelegramId,
+            String decidedByActor,
+            String reason,
+            Instant unbanAvailableUntil,
+            Instant decidedAt) {
+        Timestamp ts = Timestamp.from(decidedAt);
+        int inserted =
+                jdbcTemplate.update(
+                        """
+                INSERT INTO moderation_decisions (
+                    id, member_id, admin_alert_id, decision_type,
+                    decided_by_telegram_id, decided_by_actor, reason,
+                    is_active_ban, unban_available_until, decided_at,
+                    created_at, updated_at, version
+                ) VALUES (?, ?, ?, 'BAN', ?, ?, ?, true, ?, ?, ?, ?, 0)
+                ON CONFLICT (member_id) WHERE is_active_ban = true DO NOTHING
+                """,
+                        ps -> {
+                            ps.setObject(1, id);
+                            ps.setObject(2, memberId);
+                            ps.setObject(3, adminAlertId);
+                            if (decidedByTelegramId != null) {
+                                ps.setLong(4, decidedByTelegramId);
+                            } else {
+                                ps.setNull(4, Types.BIGINT);
+                            }
+                            ps.setString(5, decidedByActor);
+                            ps.setString(6, reason);
+                            ps.setTimestamp(7, Timestamp.from(unbanAvailableUntil));
+                            ps.setTimestamp(8, ts);
+                            ps.setTimestamp(9, ts);
+                            ps.setTimestamp(10, ts);
+                        });
+        return inserted > 0;
+    }
+
+    @Override
+    public Optional<ActiveBanRecord> findActiveBan(UUID memberId) {
+        return jdbcTemplate
+                .query(
+                        """
+                        SELECT id, unban_available_until
+                        FROM moderation_decisions
+                        WHERE member_id = ? AND is_active_ban = true
+                        """,
+                        (rs, rowNum) -> {
+                            Timestamp until = rs.getTimestamp("unban_available_until");
+                            return new ActiveBanRecord(
+                                    rs.getObject("id", UUID.class),
+                                    until != null ? until.toInstant() : null);
+                        },
+                        memberId)
+                .stream()
+                .findFirst();
+    }
+
+    @Override
+    public void deactivateActiveBanAndRecordUnban(
+            UUID unbanDecisionId,
+            UUID memberId,
+            UUID adminAlertId,
+            Long decidedByTelegramId,
+            String decidedByActor,
+            String reason,
+            Instant decidedAt) {
+        Timestamp ts = Timestamp.from(decidedAt);
+        jdbcTemplate.update(
+                """
+                UPDATE moderation_decisions
+                SET is_active_ban = false, updated_at = ?, version = version + 1
+                WHERE member_id = ? AND is_active_ban = true
+                """,
+                ts,
+                memberId);
+        insertNonBanDecision(
+                unbanDecisionId,
+                memberId,
+                adminAlertId,
+                DecisionType.UNBAN,
+                decidedByTelegramId,
+                decidedByActor,
+                reason,
+                decidedAt);
+    }
+
+    @Override
+    public void insertNonBanDecision(
+            UUID id,
+            UUID memberId,
+            UUID adminAlertId,
+            DecisionType decisionType,
+            Long decidedByTelegramId,
+            String decidedByActor,
+            String reason,
+            Instant decidedAt) {
+        Timestamp ts = Timestamp.from(decidedAt);
+        jdbcTemplate.update(
+                """
+                INSERT INTO moderation_decisions (
+                    id, member_id, admin_alert_id, decision_type,
+                    decided_by_telegram_id, decided_by_actor, reason,
+                    is_active_ban, unban_available_until, decided_at,
+                    created_at, updated_at, version
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, false, NULL, ?, ?, ?, 0)
+                """,
+                ps -> {
+                    ps.setObject(1, id);
+                    ps.setObject(2, memberId);
+                    ps.setObject(3, adminAlertId);
+                    ps.setString(4, decisionType.name());
+                    if (decidedByTelegramId != null) {
+                        ps.setLong(5, decidedByTelegramId);
+                    } else {
+                        ps.setNull(5, Types.BIGINT);
+                    }
+                    ps.setString(6, decidedByActor);
+                    ps.setString(7, reason);
+                    ps.setTimestamp(8, ts);
+                    ps.setTimestamp(9, ts);
+                    ps.setTimestamp(10, ts);
+                });
+    }
+
+    @Override
+    public boolean isWhitelisted(UUID memberId) {
+        Boolean exists =
+                jdbcTemplate.queryForObject(
+                        "SELECT EXISTS(SELECT 1 FROM whitelist WHERE member_id = ? AND active = true)",
+                        Boolean.class,
+                        memberId);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public void upsertWhitelist(
+            UUID id, UUID memberId, String addedByActor, String reason, Instant now) {
+        Timestamp ts = Timestamp.from(now);
+        jdbcTemplate.update(
+                """
+                INSERT INTO whitelist (id, member_id, added_by_actor, reason, active, created_at, updated_at, version)
+                VALUES (?, ?, ?, ?, true, ?, ?, 0)
+                ON CONFLICT (member_id) DO UPDATE SET
+                    added_by_actor = EXCLUDED.added_by_actor,
+                    reason = EXCLUDED.reason,
+                    active = true,
+                    updated_at = EXCLUDED.updated_at,
+                    version = whitelist.version + 1
+                """,
+                id,
+                memberId,
+                addedByActor,
+                reason,
+                ts,
+                ts);
+    }
+
+    @Override
+    public boolean deactivateWhitelist(UUID memberId, Instant now) {
+        int rows =
+                jdbcTemplate.update(
+                        """
+                        UPDATE whitelist
+                        SET active = false, updated_at = ?, version = version + 1
+                        WHERE member_id = ? AND active = true
+                        """,
+                        Timestamp.from(now),
+                        memberId);
+        return rows > 0;
+    }
+
+    @Override
+    public void append(NewAuditLog entry) {
+        Timestamp ts = Timestamp.from(entry.occurredAt());
+        jdbcTemplate.update(
+                """
+                INSERT INTO admin_audit_log (
+                    id, actor_telegram_id, actor_username, actor_role, action,
+                    target_member_id, target_telegram_user_id, details, trace_id,
+                    occurred_at, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?)
+                """,
+                ps -> {
+                    ps.setObject(1, entry.id());
+                    if (entry.actorTelegramId() != null) {
+                        ps.setLong(2, entry.actorTelegramId());
+                    } else {
+                        ps.setNull(2, Types.BIGINT);
+                    }
+                    ps.setString(3, entry.actorUsername());
+                    ps.setString(4, entry.actorRole());
+                    ps.setString(5, entry.action());
+                    ps.setObject(6, entry.targetMemberId());
+                    if (entry.targetTelegramUserId() != null) {
+                        ps.setLong(7, entry.targetTelegramUserId());
+                    } else {
+                        ps.setNull(7, Types.BIGINT);
+                    }
+                    ps.setString(8, toJson(entry.details()));
+                    ps.setString(9, entry.traceId());
+                    ps.setTimestamp(10, ts);
+                    ps.setTimestamp(11, ts);
+                });
+    }
+
+    @Override
+    public List<AuditLogEntry> findRecent(int limit) {
+        return jdbcTemplate.query(
+                """
+                SELECT id, actor_telegram_id, actor_username, actor_role, action,
+                       target_member_id, target_telegram_user_id, details::text, trace_id, occurred_at
+                FROM admin_audit_log
+                ORDER BY occurred_at DESC
+                LIMIT ?
+                """,
+                (rs, rowNum) ->
+                        new AuditLogEntry(
+                                rs.getObject("id", UUID.class),
+                                rs.getObject("actor_telegram_id", Long.class),
+                                rs.getString("actor_username"),
+                                rs.getString("actor_role"),
+                                rs.getString("action"),
+                                rs.getObject("target_member_id", UUID.class),
+                                rs.getObject("target_telegram_user_id", Long.class),
+                                rs.getString("details"),
+                                rs.getString("trace_id"),
+                                rs.getTimestamp("occurred_at").toInstant()),
+                limit);
+    }
+
+    @Override
+    public List<ModerationDecisionView> findDecisionsForMember(UUID memberId) {
+        return jdbcTemplate.query(
+                """
+                SELECT id, decision_type, decided_by_telegram_id, decided_by_actor,
+                       reason, is_active_ban, decided_at
+                FROM moderation_decisions
+                WHERE member_id = ?
+                ORDER BY decided_at DESC
+                """,
+                (rs, rowNum) ->
+                        new ModerationDecisionView(
+                                rs.getObject("id", UUID.class),
+                                rs.getString("decision_type"),
+                                rs.getObject("decided_by_telegram_id", Long.class),
+                                rs.getString("decided_by_actor"),
+                                rs.getString("reason"),
+                                rs.getBoolean("is_active_ban"),
+                                rs.getTimestamp("decided_at").toInstant()),
+                memberId);
+    }
+
+    private String toJson(Map<String, Object> details) {
+        try {
+            return objectMapper.writeValueAsString(details != null ? details : Map.of());
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to serialize audit log details", e);
+        }
+    }
+}

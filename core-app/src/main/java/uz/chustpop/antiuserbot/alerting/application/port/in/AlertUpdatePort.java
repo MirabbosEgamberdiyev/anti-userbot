@@ -1,0 +1,33 @@
+package uz.chustpop.antiuserbot.alerting.application.port.in;
+
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface AlertUpdatePort {
+
+    Optional<AlertTarget> findById(UUID alertId);
+
+    Optional<UUID> findOpenAlertIdForMember(UUID memberId);
+
+    void markBannedAndEditMessage(
+            UUID alertId, String adminDisplay, Instant decidedAt, boolean includeUnbanButton);
+
+    void markUnbannedAndEditMessage(UUID alertId, String adminDisplay, Instant decidedAt);
+
+    void markResolutionAndEditMessage(
+            UUID alertId, String resolutionStatus, Instant watchUntil, String footerLine);
+
+    void sendAdminNotice(String messageText);
+
+    record AlertTarget(
+            UUID alertId,
+            UUID memberId,
+            long adminChatId,
+            Long telegramMessageId,
+            String riskLevel,
+            String resolutionStatus,
+            String renderedText,
+            Instant createdAt,
+            Instant actionableSince) {}
+}

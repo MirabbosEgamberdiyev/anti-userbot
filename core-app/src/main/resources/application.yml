@@ -1,0 +1,139 @@
+spring:
+  application:
+    name: anti-userbot-core
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    user: ${SPRING_FLYWAY_USER:${SPRING_DATASOURCE_USERNAME}}
+    password: ${SPRING_FLYWAY_PASSWORD:${SPRING_DATASOURCE_PASSWORD}}
+    placeholders:
+      # Runtime (least-privilege) role that V6 grants table privileges to. Defaults to the role
+      # the application connects as (SPRING_DATASOURCE_USERNAME), so the grants reach it even
+      # when APP_DB_USER is not passed to the container; DatabasePrivilegeVerifier refuses to
+      # start if they did not.
+      app_db_user: ${APP_DB_USER:${SPRING_DATASOURCE_USERNAME:anti_userbot_app}}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${OAUTH2_JWT_ISSUER_URI:}
+          jwk-set-uri: ${OAUTH2_JWT_JWK_SET_URI:}
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  # Behind nginx/Caddy: trust X-Forwarded-* only from private-network proxies (Tomcat
+  # RemoteIpValve), so client IPs (login throttling) and https (HSTS) are seen correctly.
+  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:native}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when_authorized
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  structured:
+    format:
+      console: ecs
+    json:
+      # Redacts bot tokens, secrets and phone numbers from every log field (incl. stack traces).
+      customizer: uz.chustpop.antiuserbot.shared.config.RedactingLogJsonMembersCustomizer
+  level:
+    uz.chustpop.antiuserbot: INFO
+
+springdoc:
+  api-docs:
+    # Off in production by default (smaller public surface); OPENAPI_ENABLED=true to publish.
+    enabled: ${OPENAPI_ENABLED:false}
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: ${OPENAPI_ENABLED:false}
+    path: /swagger-ui.html
+
+anti-userbot:
+  telegram:
+    api-base-url: ${TELEGRAM_API_BASE_URL:https://api.telegram.org}
+    bot-token: ${TELEGRAM_BOT_TOKEN}
+    webhook-secret-token: ${TELEGRAM_WEBHOOK_SECRET_TOKEN}
+    # 0 = not linked yet: promote the bot to admin in the group and confirm in the admin chat.
+    monitored-group-id: ${TELEGRAM_MONITORED_GROUP_ID:0}
+    admin-chat-id: ${TELEGRAM_ADMIN_CHAT_ID}
+    admin-user-ids: ${TELEGRAM_ADMIN_USER_IDS:}
+    min-send-interval-ms: ${TELEGRAM_MIN_SEND_INTERVAL_MS:1000}
+    # Public https URL of the admin UI (used for the "Batafsil" button); blank = no button.
+    admin-panel-base-url: ${ADMIN_PANEL_BASE_URL:}
+    polling-enabled: ${TELEGRAM_POLLING_ENABLED:false}
+    # e.g. https://bot.example.uz/telegram/webhook - registered automatically when polling is off.
+    webhook-public-url: ${TELEGRAM_WEBHOOK_PUBLIC_URL:}
+    register-bot-commands: ${TELEGRAM_REGISTER_BOT_COMMANDS:true}
+  security:
+    internal-api-secret: ${INTERNAL_API_SECRET}
+    phone-encryption-key-base64: ${PHONE_ENCRYPTION_KEY_BASE64}
+    phone-hmac-key-base64: ${PHONE_HMAC_KEY_BASE64}
+    callback-hmac-key-base64: ${CALLBACK_HMAC_KEY_BASE64}
+    jwt-hmac-secret-base64: ${JWT_HMAC_SECRET_BASE64:}
+  detection:
+    simhash-min-similarity: 0.85
+    match-window-hours: 24
+    a2-max-delay-seconds: 30
+    a2-min-count-in-24h: 3
+    b1-join-window-minutes: 5
+    b1-min-wave-size: 5
+    c2-recent-join-hours: 72
+    alert-dedup-hours: 24
+    watch-mute-days: 7
+    unban-window-hours: 24
+    worker-heartbeat-timeout-minutes: 10
+    retention-messages-days: 90
+    retention-evidence-days: 365
+    a3-max-delay-seconds: 10
+  ops:
+    monitor-worker-base-url: ${MONITOR_WORKER_BASE_URL:}
+    outbox-lease-minutes: 5
+    retention-outbox-days: 30
+    retention-processed-updates-days: 7
+    login-code-ttl-minutes: 5
+    jwt-ttl-minutes: 60
+    alert-action-ttl-hours: 72
+  classification:
+    # Extra stems per city (matched as word prefixes after normalization), e.g.
+    # city-aliases:
+    #   TOSHKENT: [yunusobod, chilonzor]
+    city-aliases: {}
+    extra-passenger-keywords: []
+    extra-driver-keywords: []
+    extra-parcel-keywords: []

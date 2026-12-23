@@ -1,0 +1,228 @@
+{
+  "title": "Anti-Userbot Monitoring Overview",
+  "uid": "anti-userbot-overview",
+  "schemaVersion": 39,
+  "version": 2,
+  "panels": [
+    {
+      "id": 1,
+      "title": "Monitor Worker Up",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "monitor_worker_up",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Updates Received Rate",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 9,
+        "h": 6
+      },
+      "targets": [
+        {
+          "expr": "rate(updates_received_total[5m])",
+          "legendFormat": "{{type}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Classified Ads by Type",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 15,
+        "y": 0,
+        "w": 9,
+        "h": 6
+      },
+      "targets": [
+        {
+          "expr": "rate(ads_classified_total[5m])",
+          "legendFormat": "{{type}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Leak Matches (last 24h)",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "sum(increase(leak_matches_total[24h]))",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Admin Alerts Sent by Level",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 6,
+        "y": 6,
+        "w": 9,
+        "h": 6
+      },
+      "targets": [
+        {
+          "expr": "increase(alerts_sent_total[1h])",
+          "legendFormat": "{{level}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Moderation Decisions & Telegram Errors",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 15,
+        "y": 6,
+        "w": 9,
+        "h": 6
+      },
+      "targets": [
+        {
+          "expr": "increase(moderation_decisions_total[1h])",
+          "legendFormat": "decision:{{decision}}",
+          "refId": "A"
+        },
+        {
+          "expr": "increase(telegram_api_errors_total[5m])",
+          "legendFormat": "tg_err:{{code}}",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Outbox Backlog",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 6
+      },
+      "targets": [
+        {
+          "expr": "outbox_pending_tasks",
+          "legendFormat": "pending",
+          "refId": "A"
+        },
+        {
+          "expr": "outbox_processing_tasks",
+          "legendFormat": "processing",
+          "refId": "B"
+        },
+        {
+          "expr": "outbox_failed_tasks_24h",
+          "legendFormat": "failed (24h)",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Oldest Pending Outbox Task (s)",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 6,
+        "h": 6
+      },
+      "targets": [
+        {
+          "expr": "outbox_oldest_pending_seconds",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Worker Relay (forwarded / dropped)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 18,
+        "y": 12,
+        "w": 6,
+        "h": 6
+      },
+      "targets": [
+        {
+          "expr": "rate(worker_messages_forwarded_total[5m])",
+          "legendFormat": "forwarded",
+          "refId": "A"
+        },
+        {
+          "expr": "increase(worker_messages_dropped_total[5m])",
+          "legendFormat": "dropped",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Update Failures & Moderation Failures",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 12,
+        "h": 6
+      },
+      "targets": [
+        {
+          "expr": "increase(telegram_update_failures_total[15m])",
+          "legendFormat": "{{channel}}:{{outcome}}",
+          "refId": "A"
+        },
+        {
+          "expr": "increase(moderation_failures_total[1h])",
+          "legendFormat": "moderation:{{decision}}",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Admin Login Attempts",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 18,
+        "w": 12,
+        "h": 6
+      },
+      "targets": [
+        {
+          "expr": "increase(admin_login_attempts_total[15m])",
+          "legendFormat": "{{outcome}}",
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}

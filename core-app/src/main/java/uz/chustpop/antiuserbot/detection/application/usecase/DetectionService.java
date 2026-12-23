@@ -1,0 +1,253 @@
+package uz.chustpop.antiuserbot.detection.application.usecase;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import uz.chustpop.antiuserbot.detection.application.port.out.DetectionEventPublisher;
+import uz.chustpop.antiuserbot.detection.application.port.out.EvidenceRepository;
+import uz.chustpop.antiuserbot.detection.application.port.out.EvidenceRepository.NewEvidence;
+import uz.chustpop.antiuserbot.detection.application.port.out.EvidenceRepository.StoredEvidence;
+import uz.chustpop.antiuserbot.detection.application.port.out.RiskAssessmentRepository;
+import uz.chustpop.antiuserbot.detection.domain.RiskDecisionEngine;
+import uz.chustpop.antiuserbot.detection.domain.RiskDecisionEngine.EvidenceItem;
+import uz.chustpop.antiuserbot.detection.domain.RiskDecisionEngine.RiskEvaluationOutcome;
+import uz.chustpop.antiuserbot.detection.domain.RiskLevel;
+import uz.chustpop.antiuserbot.detection.domain.SignalEvaluator;
+import uz.chustpop.antiuserbot.detection.domain.SignalEvaluator.LeakSignalInput;
+import uz.chustpop.antiuserbot.detection.domain.SignalEvaluator.SignalEvaluationContext;
+import uz.chustpop.antiuserbot.detection.domain.SignalEvaluator.SignalFinding;
+import uz.chustpop.antiuserbot.detection.domain.event.RiskEvaluatedEvent;
+import uz.chustpop.antiuserbot.detection.domain.event.RiskEvaluatedEvent.EvidenceLine;
+import uz.chustpop.antiuserbot.externalsource.domain.event.LeakDetectedEvent;
+import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberQueryPort;
+import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberQueryPort.MemberSnapshot;
+import uz.chustpop.antiuserbot.monitoring.domain.event.MemberActivityRecordedEvent;
+import uz.chustpop.antiuserbot.shared.domain.DetectionSettingsProvider;
+import uz.chustpop.antiuserbot.shared.domain.DetectionSettingsProvider.DetectionThresholds;
+import uz.chustpop.antiuserbot.shared.domain.UuidV7;
+import uz.chustpop.antiuserbot.shared.domain.WhitelistLookup;
+
+@Service
+public class DetectionService {
+
+    private static final Logger log = LoggerFactory.getLogger(DetectionService.class);
+
+    private final List<SignalEvaluator> signalEvaluators;
+    private final EvidenceRepository evidenceRepository;
+    private final RiskAssessmentRepository riskRepository;
+    private final MemberQueryPort memberQueryPort;
+    private final WhitelistLookup whitelistLookup;
+    private final DetectionSettingsProvider settingsProvider;
+    private final DetectionEventPublisher eventPublisher;
+    private final Clock clock;
+
+    public DetectionService(
+            List<SignalEvaluator> signalEvaluators,
+            EvidenceRepository evidenceRepository,
+            RiskAssessmentRepository riskRepository,
+            MemberQueryPort memberQueryPort,
+            WhitelistLookup whitelistLookup,
+            DetectionSettingsProvider settingsProvider,
+            DetectionEventPublisher eventPublisher,
+            Clock clock) {
+        this.signalEvaluators = signalEvaluators;
+        this.evidenceRepository = evidenceRepository;
+        this.riskRepository = riskRepository;
+        this.memberQueryPort = memberQueryPort;
+        this.whitelistLookup = whitelistLookup;
+        this.settingsProvider = settingsProvider;
+        this.eventPublisher = eventPublisher;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public void handleMemberActivity(MemberActivityRecordedEvent event) {
+        Instant now = clock.instant();
+        DetectionThresholds settings = settingsProvider.currentThresholds();
+        long recentJoiners =
+                event.joinEvent()
+                        ? memberQueryPort.countRecentJoinersSince(
+                                now.minus(Duration.ofMinutes(settings.b1JoinWindowMinutes())))
+                        : 0L;
+
+        SignalEvaluationContext ctx =
+                new SignalEvaluationContext(
+                        event.memberId(),
+                        event.telegramUserId(),
+                        event.username(),
+                        event.firstName(),
+                        event.lastName(),
+                        event.bio(),
+                        event.hasProfilePhoto(),
+                        event.joinedAt(),
+                        event.joinEvent(),
+                        recentJoiners,
+                        settings.b1MinWaveSize(),
+                        settings.c2RecentJoinHours(),
+                        null,
+                        0L,
+                        now);
+
+        evaluateAndPersist(event.memberId(), event.telegramUserId(), ctx, now);
+    }
+
+    @Transactional
+    public void handleLeakDetected(LeakDetectedEvent event) {
+        if (!event.externalAuthorInGroup() || event.externalAuthorMemberId() == null) {
+            return;
+        }
+        Optional<MemberSnapshot> memberOpt =
+                memberQueryPort.findById(event.externalAuthorMemberId());
+        if (memberOpt.isEmpty()) {
+            return;
+        }
+        MemberSnapshot member = memberOpt.get();
+        Instant now = clock.instant();
+        DetectionThresholds settings = settingsProvider.currentThresholds();
+
+        // Distinct sources including the current one (a repeat leak to the same source must not
+        // count twice, otherwise B2 fires for a single source).
+        long distinctSourcesEstimate =
+                evidenceRepository.countDistinctLeakSourcesForMember(
+                        member.id(), event.externalSourceId());
+
+        LeakSignalInput leakInput =
+                new LeakSignalInput(
+                        event.leakMatchId(),
+                        event.externalSourceId(),
+                        event.sourceTitle(),
+                        event.sourceUsername(),
+                        event.externalMessageLink(),
+                        event.originalAuthorName(),
+                        event.originalSentAt(),
+                        event.externalPublishedAt(),
+                        event.delaySeconds(),
+                        event.similarityScore(),
+                        event.phoneMatched(),
+                        event.routeMatched(),
+                        event.a2TriggeredForSource(),
+                        event.a2CountIn24h(),
+                        event.exactCopy(),
+                        event.forwardedOriginal(),
+                        settings.a3MaxDelaySeconds());
+
+        SignalEvaluationContext ctx =
+                new SignalEvaluationContext(
+                        member.id(),
+                        member.telegramUserId(),
+                        member.currentUsername(),
+                        member.firstName(),
+                        member.lastName(),
+                        member.bio(),
+                        member.hasProfilePhoto(),
+                        member.joinedAt(),
+                        false,
+                        0L,
+                        settings.b1MinWaveSize(),
+                        settings.c2RecentJoinHours(),
+                        leakInput,
+                        distinctSourcesEstimate,
+                        now);
+
+        evaluateAndPersist(member.id(), member.telegramUserId(), ctx, now);
+    }
+
+    private void evaluateAndPersist(
+            UUID memberId, long telegramUserId, SignalEvaluationContext ctx, Instant now) {
+        riskRepository.lockMember(memberId);
+        boolean anyNewEvidence = false;
+        for (SignalEvaluator evaluator : signalEvaluators) {
+            Optional<SignalFinding> findingOpt = evaluator.evaluate(ctx);
+            if (findingOpt.isEmpty()) {
+                continue;
+            }
+            SignalFinding finding = findingOpt.get();
+            boolean inserted =
+                    evidenceRepository.insertIfAbsent(
+                            new NewEvidence(
+                                    UuidV7.generate(clock),
+                                    memberId,
+                                    finding.signalCode(),
+                                    finding.occurredAt(),
+                                    finding.externalLink(),
+                                    finding.summary(),
+                                    finding.details(),
+                                    finding.dedupKey(),
+                                    now));
+            if (inserted) {
+                anyNewEvidence = true;
+            }
+        }
+        if (!anyNewEvidence) {
+            return;
+        }
+
+        List<StoredEvidence> stored = evidenceRepository.findByMemberId(memberId);
+        List<EvidenceItem> items =
+                stored.stream()
+                        .map(
+                                e ->
+                                        new EvidenceItem(
+                                                e.signalCode(),
+                                                e.dedupKey(),
+                                                e.occurredAt(),
+                                                e.externalLink(),
+                                                e.summary()))
+                        .toList();
+
+        boolean whitelisted = whitelistLookup.isWhitelisted(memberId);
+        boolean protectedAdmin =
+                settingsProvider.configuredAdminTelegramIds().contains(telegramUserId)
+                        || memberQueryPort
+                                .findById(memberId)
+                                .map(MemberSnapshot::groupAdmin)
+                                .orElse(false);
+
+        RiskEvaluationOutcome outcome =
+                RiskDecisionEngine.evaluate(items, whitelisted, protectedAdmin);
+
+        riskRepository.recordCurrentAssessment(
+                UuidV7.generate(clock),
+                memberId,
+                outcome.riskLevel(),
+                outcome.riskScore(),
+                outcome.explanation(),
+                now);
+
+        if (outcome.riskLevel() == RiskLevel.LOW) {
+            log.info("LOW risk recorded for memberId={} score={}", memberId, outcome.riskScore());
+        }
+
+        if (outcome.notifyImmediate() || outcome.includeInDigest()) {
+            List<EvidenceLine> recentLines =
+                    stored.stream()
+                            .limit(5)
+                            .map(
+                                    e ->
+                                            new EvidenceLine(
+                                                    e.signalCode().name(),
+                                                    e.occurredAt(),
+                                                    e.summary(),
+                                                    e.externalLink()))
+                            .toList();
+            eventPublisher.publishRiskEvaluated(
+                    new RiskEvaluatedEvent(
+                            memberId,
+                            telegramUserId,
+                            outcome.riskLevel().name(),
+                            outcome.riskScore(),
+                            outcome.explanation(),
+                            outcome.notifyImmediate(),
+                            outcome.includeInDigest(),
+                            recentLines,
+                            now));
+        }
+    }
+}

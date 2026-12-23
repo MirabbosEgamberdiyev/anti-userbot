@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PosbonOnlineBot — Admin Panel</title>
+  <link rel="stylesheet" href="/admin/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="badge-live" aria-hidden="true"></span>
+      <div>
+        <h1>PosbonOnlineBot Admin</h1>
+        <p class="subtitle">Anti-Userbot Monitoring &amp; Moderation</p>
+      </div>
+    </div>
+    <div class="topbar-actions" id="sessionBar" hidden>
+      <span class="pill" id="principalBadge"></span>
+      <button type="button" class="btn btn-secondary" id="refreshAllBtn">Yangilash</button>
+      <button type="button" class="btn btn-danger" id="logoutBtn">Chiqish</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="loginView" class="card login-card">
+      <h2>Admin tizimga kirish</h2>
+      <p class="muted">
+        Telegramda <code>@PosbonOnlineBot</code> admin chatiga <code>/web_login</code> yuborib,
+        olingan 1 martalik kodni kiriting yoki tayyor JWT tokenni joylang.
+      </p>
+      <div class="status-banner" id="loginError" role="alert" hidden></div>
+
+      <form id="codeLoginForm" class="stack">
+        <label for="loginCodeInput">Bir martalik kirish kodi</label>
+        <input
+          id="loginCodeInput"
+          name="code"
+          type="text"
+          autocomplete="one-time-code"
+          placeholder="Masalan: X7K9M-2P4QR"
+          required
+          minlength="4"
+          maxlength="32">
+        <button type="submit" class="btn btn-primary">Kod bilan kirish</button>
+      </form>
+
+      <details class="jwt-fallback">
+        <summary>Yoki mavjud Bearer JWT bilan kirish</summary>
+        <form id="jwtLoginForm" class="stack">
+          <label for="jwtInput">JWT Token</label>
+          <textarea id="jwtInput" rows="3" placeholder="eyJhbGciOi..." required></textarea>
+          <button type="submit" class="btn btn-secondary">JWT ni qo'llash</button>
+        </form>
+      </details>
+    </section>
+
+    <section id="dashboardView" hidden>
+      <div class="status-banner" id="globalNotice" role="status" hidden></div>
+
+      <div class="stats-grid" aria-label="7 kunlik statistika">
+        <article class="stat-card">
+          <span class="stat-label">Jami alertlar (7k)</span>
+          <strong class="stat-value" id="statAlertsTotal">-</strong>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">HIGH / CRITICAL</span>
+          <strong class="stat-value" id="statHighCritical">-</strong>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">BAN soni</span>
+          <strong class="stat-value" id="statBans">-</strong>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Xato (FP ulushi)</span>
+          <strong class="stat-value" id="statFp">-</strong>
+        </article>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="Bo'limlar">
+        <button type="button" class="tab is-active" data-tab="suspects">Shubhali a'zolar</button>
+        <button type="button" class="tab" data-tab="sources">Tashqi manbalar</button>
+        <button type="button" class="tab" data-tab="settings">Sozlamalar</button>
+        <button type="button" class="tab" data-tab="audit">Audit log</button>
+      </nav>
+
+      <section id="tab-suspects" class="card tab-panel">
+        <div class="panel-head">
+          <h2>Shubhali a'zolar</h2>
+          <div class="controls">
+            <label for="levelFilter" class="sr-only">Risk darajasi</label>
+            <select id="levelFilter">
+              <option value="">Barchasi</option>
+              <option value="CRITICAL">CRITICAL</option>
+              <option value="HIGH">HIGH</option>
+              <option value="MEDIUM">MEDIUM</option>
+              <option value="LOW">LOW</option>
+            </select>
+            <button type="button" class="btn btn-secondary" id="loadSuspectsBtn">Qidirish</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Risk</th>
+                <th>Telegram ID</th>
+                <th>Username / Ism</th>
+                <th>Holat</th>
+                <th>Sabab</th>
+                <th>Vaqt</th>
+                <th>Amal</th>
+              </tr>
+            </thead>
+            <tbody id="suspectsBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tab-sources" class="card tab-panel" hidden>
+        <div class="panel-head">
+          <h2>Tashqi kuzatiladigan manbalar</h2>
+        </div>
+        <form id="addSourceForm" class="inline-form">
+          <input id="srcChatId" type="number" placeholder="Chat ID (-100...)" required>
+          <input id="srcUsername" type="text" placeholder="Username (ixtiyoriy)">
+          <input id="srcTitle" type="text" placeholder="Manba nomi" required>
+          <select id="srcType">
+            <option value="CHANNEL">CHANNEL</option>
+            <option value="SUPERGROUP">SUPERGROUP</option>
+            <option value="GROUP">GROUP</option>
+          </select>
+          <button type="submit" class="btn btn-primary">Qo'shish</button>
+        </form>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Nomi</th>
+                <th>Chat ID</th>
+                <th>Username</th>
+                <th>Turi</th>
+                <th>Holat</th>
+                <th>Amallar</th>
+              </tr>
+            </thead>
+            <tbody id="sourcesBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tab-settings" class="card tab-panel" hidden>
+        <div class="panel-head">
+          <h2>Aniqlash parametrlari (Detection Thresholds)</h2>
+          <span class="muted" id="settingsVersionLabel"></span>
+        </div>
+        <form id="settingsForm" class="settings-grid">
+          <label>SimHash min similarity (0.50 - 1.00)
+            <input id="setSimhash" type="number" step="0.01" min="0.50" max="1.00" required>
+          </label>
+          <label>Match oynasi (soat)
+            <input id="setMatchWindow" type="number" min="1" required>
+          </label>
+          <label>A2 max kechikish (soniya)
+            <input id="setA2Delay" type="number" min="1" required>
+          </label>
+          <label>A2 min takror (24 soatda)
+            <input id="setA2Count" type="number" min="1" required>
+          </label>
+          <label>B1 join to'lqini (daqiqa)
+            <input id="setB1Window" type="number" min="1" required>
+          </label>
+          <label>B1 min to'lqin soni
+            <input id="setB1Size" type="number" min="1" required>
+          </label>
+          <label>C2 yangi qo'shilgan muddat (soat)
+            <input id="setC2Hours" type="number" min="1" required>
+          </label>
+          <div class="full-row">
+            <button type="submit" class="btn btn-primary">Saqlash</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="tab-audit" class="card tab-panel" hidden>
+        <div class="panel-head">
+          <h2>Admin Audit Log (faqat OWNER)</h2>
+          <button type="button" class="btn btn-secondary" id="loadAuditBtn">Yangilash</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Vaqt</th>
+                <th>Admin</th>
+                <th>Rol</th>
+                <th>Amal</th>
+                <th>Nishon ID</th>
+                <th>Tafsilotlar</th>
+              </tr>
+            </thead>
+            <tbody id="auditBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="memberDialog" class="modal">
+    <div class="modal-head">
+      <h3 id="modalTitle">A'zo tafsilotlari</h3>
+      <button type="button" class="btn btn-secondary" id="closeDialogBtn">Yopish</button>
+    </div>
+    <div id="modalBody" class="stack"></div>
+  </dialog>
+
+  <script src="/admin/app.js" defer></script>
+</body>
+</html>

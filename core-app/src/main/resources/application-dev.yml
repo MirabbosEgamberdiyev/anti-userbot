@@ -1,0 +1,20 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/anti_userbot}
+    username: ${SPRING_DATASOURCE_USERNAME:anti_userbot_owner}
+    password: ${SPRING_DATASOURCE_PASSWORD:anti_userbot_dev}
+
+anti-userbot:
+  telegram:
+    bot-token: ${TELEGRAM_BOT_TOKEN:dev-placeholder-token}
+    webhook-secret-token: ${TELEGRAM_WEBHOOK_SECRET_TOKEN:dev-webhook-secret}
+    monitored-group-id: ${TELEGRAM_MONITORED_GROUP_ID:-1001000000000}
+    admin-chat-id: ${TELEGRAM_ADMIN_CHAT_ID:-1002000000000}
+    admin-panel-base-url: ${ADMIN_PANEL_BASE_URL:https://admin.example.local}
+    polling-enabled: ${TELEGRAM_POLLING_ENABLED:false}
+  security:
+    internal-api-secret: ${INTERNAL_API_SECRET:dev-internal-secret}
+    phone-encryption-key-base64: ${PHONE_ENCRYPTION_KEY_BASE64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+    phone-hmac-key-base64: ${PHONE_HMAC_KEY_BASE64:ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=}
+    callback-hmac-key-base64: ${CALLBACK_HMAC_KEY_BASE64:YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU=}
+    jwt-hmac-secret-base64: ${JWT_HMAC_SECRET_BASE64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}

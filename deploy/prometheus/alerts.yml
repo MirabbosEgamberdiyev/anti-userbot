@@ -1,0 +1,109 @@
+groups:
+  - name: anti-userbot-alerts
+    rules:
+      - alert: CoreAppDown
+        expr: up{job="anti-userbot-core"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Core anti-userbot application is down"
+          description: "Prometheus cannot scrape core-app; Telegram updates are not processed."
+
+      - alert: MonitorWorkerScrapeDown
+        expr: up{job="anti-userbot-worker"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Monitor worker process is not reachable"
+          description: "Prometheus cannot scrape monitor-worker for 5 minutes."
+
+      - alert: MonitorWorkerDown
+        expr: monitor_worker_up == 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Monitor worker heartbeat is stale for 10+ minutes"
+          description: "External Telegram group/channel monitoring has stopped (core-app view)."
+
+      - alert: TelegramRateLimitSpike
+        expr: increase(telegram_api_errors_total{code="429"}[5m]) > 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Telegram 429 rate-limit errors increasing"
+          description: "More than 5 Telegram 429 responses in 5 minutes."
+
+      - alert: TelegramPollingErrors
+        expr: increase(telegram_api_errors_total{code=~"polling|401|404|409"}[10m]) > 10
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Telegram getUpdates keeps failing"
+          description: "Polling errors (network, revoked token 401/404 or 409 conflict) for 10+ minutes."
+
+      - alert: TelegramUpdatesDropped
+        expr: increase(telegram_update_failures_total{outcome="dropped"}[15m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Telegram updates were skipped after repeated processing failures"
+          description: "A poison update failed 5 times and was skipped; check core-app error logs."
+
+      - alert: TelegramUpdateRetries
+        expr: increase(telegram_update_failures_total{outcome="retry"}[10m]) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Telegram update processing is failing and being retried"
+
+      - alert: OutboxTaskPermanentFailures
+        expr: increase(outbox_tasks_failed_total[15m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Telegram outbox tasks failed permanently"
+          description: "One or more outbox tasks transitioned to FAILED in the last 15 minutes."
+
+      - alert: OutboxBacklogStale
+        expr: outbox_oldest_pending_seconds > 600
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Admin alerts are not being delivered"
+          description: "The oldest pending Telegram outbox task is older than 10 minutes."
+
+      - alert: ModerationTelegramFailures
+        expr: increase(moderation_failures_total[15m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "BAN/UNBAN was rejected by Telegram"
+          description: "Check that the bot is an admin with the Ban users right in the monitored group."
+
+      - alert: AdminLoginBruteForce
+        expr: increase(admin_login_attempts_total{outcome="throttled"}[15m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Admin login code exchange is being throttled"
+          description: "Too many wrong one-time codes were submitted to /api/v1/auth/token."
+
+      - alert: WorkerMessagesDropped
+        expr: increase(worker_messages_dropped_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Monitor worker retry queue dropped external messages"
+          description: "External messages were dropped because monitor-worker could not reach core-app."

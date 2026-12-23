@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: anti-userbot
+    orgId: 1
+    folder: Anti-Userbot
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards

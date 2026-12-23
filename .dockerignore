@@ -1,0 +1,17 @@
+# Build context of both images (context: repository root). Keep secrets, backups and build
+# output out of the context: only pom.xml, .mvn, mvnw and the module sources are needed.
+.env
+.env.*
+!.env.example
+**/target
+.git
+.github
+.idea
+.vscode
+*.iml
+*.log
+docs
+deploy/backups
+deploy/**/*.dump
+tdlib-session
+**/tdlib-session

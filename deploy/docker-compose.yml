@@ -1,0 +1,187 @@
+name: anti-userbot
+
+# Every published port is bound to 127.0.0.1: only the host (and its reverse proxy) can reach the
+# services. Public traffic goes through nginx/Caddy (deploy/nginx, deploy/caddy) to core-app.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: anti-userbot-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-anti_userbot}
+      POSTGRES_USER: ${POSTGRES_USER:-anti_userbot_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      APP_DB_USER: ${APP_DB_USER:-anti_userbot_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init-roles.sh:/docker-entrypoint-initdb.d/01-init-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-anti_userbot_owner} -d ${POSTGRES_DB:-anti_userbot}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  core-app:
+    build:
+      context: ..
+      dockerfile: deploy/docker/core-app.Dockerfile
+    container_name: anti-userbot-core
+    restart: unless-stopped
+    stop_grace_period: 40s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-anti_userbot}
+      SPRING_DATASOURCE_USERNAME: ${APP_DB_USER:-anti_userbot_app}
+      SPRING_DATASOURCE_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+      SPRING_FLYWAY_USER: ${POSTGRES_USER:-anti_userbot_owner}
+      SPRING_FLYWAY_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # Actuator (health, prometheus) on a separate port that is never published: the public
+      # port 8080 serves only the webhook, the admin UI and the API.
+      MANAGEMENT_SERVER_PORT: "8090"
+      TELEGRAM_API_BASE_URL: ${TELEGRAM_API_BASE_URL:-https://api.telegram.org}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in .env}
+      TELEGRAM_WEBHOOK_SECRET_TOKEN: ${TELEGRAM_WEBHOOK_SECRET_TOKEN:?set TELEGRAM_WEBHOOK_SECRET_TOKEN in .env}
+      TELEGRAM_MONITORED_GROUP_ID: ${TELEGRAM_MONITORED_GROUP_ID:-0}
+      TELEGRAM_ADMIN_CHAT_ID: ${TELEGRAM_ADMIN_CHAT_ID:?set TELEGRAM_ADMIN_CHAT_ID in .env}
+      TELEGRAM_ADMIN_USER_IDS: ${TELEGRAM_ADMIN_USER_IDS:?set TELEGRAM_ADMIN_USER_IDS in .env}
+      TELEGRAM_MIN_SEND_INTERVAL_MS: ${TELEGRAM_MIN_SEND_INTERVAL_MS:-1000}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}
+      PHONE_ENCRYPTION_KEY_BASE64: ${PHONE_ENCRYPTION_KEY_BASE64:?set PHONE_ENCRYPTION_KEY_BASE64 in .env}
+      PHONE_HMAC_KEY_BASE64: ${PHONE_HMAC_KEY_BASE64:?set PHONE_HMAC_KEY_BASE64 in .env}
+      CALLBACK_HMAC_KEY_BASE64: ${CALLBACK_HMAC_KEY_BASE64:?set CALLBACK_HMAC_KEY_BASE64 in .env}
+      OAUTH2_JWT_ISSUER_URI: ${OAUTH2_JWT_ISSUER_URI:-}
+      OAUTH2_JWT_JWK_SET_URI: ${OAUTH2_JWT_JWK_SET_URI:-}
+      JWT_HMAC_SECRET_BASE64: ${JWT_HMAC_SECRET_BASE64:-}
+      ADMIN_PANEL_BASE_URL: ${ADMIN_PANEL_BASE_URL:-}
+      TELEGRAM_POLLING_ENABLED: ${TELEGRAM_POLLING_ENABLED:-false}
+      TELEGRAM_WEBHOOK_PUBLIC_URL: ${TELEGRAM_WEBHOOK_PUBLIC_URL:-}
+      TELEGRAM_REGISTER_BOT_COMMANDS: ${TELEGRAM_REGISTER_BOT_COMMANDS:-true}
+      MONITOR_WORKER_BASE_URL: ${MONITOR_WORKER_BASE_URL:-http://monitor-worker:8081}
+      OPENAPI_ENABLED: ${OPENAPI_ENABLED:-false}
+    ports:
+      - "127.0.0.1:${CORE_APP_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8090/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+
+  monitor-worker:
+    build:
+      context: ..
+      dockerfile: deploy/docker/monitor-worker.Dockerfile
+    container_name: anti-userbot-worker
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      core-app:
+        condition: service_healthy
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      CORE_APP_BASE_URL: http://core-app:8080
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}
+      MONITOR_WORKER_ID: ${MONITOR_WORKER_ID:-worker-primary}
+      # Off until TDLIB_API_ID/TDLIB_API_HASH/TDLIB_PHONE_NUMBER are configured.
+      TDLIB_ENABLED: ${TDLIB_ENABLED:-false}
+      TDLIB_API_ID: ${TDLIB_API_ID:-0}
+      TDLIB_API_HASH: ${TDLIB_API_HASH:-}
+      TDLIB_PHONE_NUMBER: ${TDLIB_PHONE_NUMBER:-}
+      TDLIB_SESSION_DIR: /var/lib/monitor-worker/tdlib
+    volumes:
+      - tdlib_session:/var/lib/monitor-worker/tdlib
+    # Internal only: core-app reaches it as monitor-worker:8081 on the compose network.
+    expose:
+      - "8081"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: anti-userbot-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/-/ready >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: anti-userbot-grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+volumes:
+  postgres_data:
+  tdlib_session:
+  prometheus_data:
+  grafana_data:

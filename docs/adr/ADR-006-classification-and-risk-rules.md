@@ -1,0 +1,31 @@
+# ADR-006: Xabar Tasnifi (Lotin + Kirill) va Risk Qoidalari
+
+- **Status:** Accepted
+- **Date:** 2026-12-15
+
+## Context
+"CHUST TOSHKENT POP" guruhida e'lonlar o'zbek tilining lotin va kirill alifbolarida, qisqartmalar va sheva shakllarida yoziladi. Shu bilan birga oddiy yo'lovchi va haydovchilarga noto'g'ri shubha qo'ymaslik (false positive = 0 ga intilish) asosiy mezon hisoblanadi.
+
+## Decision
+1. **Qoidaga asoslangan klassifikator (ML'siz):**
+   - Barcha kiruvchi matnlar avval **kirill -> lotin** normalizatsiyasidan (apostrof va sheva shakllarini birlashtirish bilan) o'tkaziladi.
+   - E.164 telefon raqami ajratiladi (`+998XXXXXXXXX` va 9-xonali lokal shakllar `90 123 45 67`, `91-123-45-67`).
+   - Yo'nalishlar (`CHUST`, `POP`, `TOSHKENT`) morfologik qo'shimchalar bilan (`chustdan`, `popga`, `toshkentga`, `tashkent`, `toshken`) va yo'nalish juftligi (`CHUST->TOSHKENT`, `POP->TOSHKENT` va h.k.) ajratiladi.
+   - Toifalar: `PASSENGER_AVAILABLE` ("odam bor", "kishi bor", "yo'lovchi bor", "ketaman", "2 ta odam", "pochta emas" va h.k. — haydovchi/pochta markerlari bo'lmaganda), `DRIVER_OFFER` ("mashina bor", "bosh mashina", "joy bor", "gentra", "cobalt", "damas", "ketamiz"), `PARCEL` ("pochta bor", "yuk bor", "dori berib yuborish"), `OTHER`.
+2. **SimHash (64-bit) barmoq izi:**
+   - Telefon raqami va ortiqcha emojilar tozalangan normallashtirilgan so'z/shingle tokenlaridan 64-bit SimHash hisoblanadi; o'xshashlik `1.0 - (hammingDistance / 64.0)`.
+   - Tashqi xabar bilan solishtirishda avval oxirgi 24 soat ichidagi `phone_hmac` yoki `(route, ad_day)` nomzodlari indekslangan holda olinadi, so'ng SimHash o'xshashligi hisoblanadi.
+3. **Risk darajalari va false-positive himoyasi:**
+   - `CRITICAL`: kamida 2 ta mustaqil `A1` dalili (yoki `A3`).
+   - `A3` (avtomatik nusxa): guruh e'loni tashqi manbaga matni deyarli o'zgarmagan holda (telefon raqami e'tiborga olinmaydi) va inson uchun imkonsiz darajada tez qayta joylangan; yakka o'zi `CRITICAL` beradi.
+   - `HIGH`: 1 ta `A1` dalili.
+   - `MEDIUM`: `A1` yo'q, lekin kamida 1 ta `B` signali (`B1`) + kamida 1 ta boshqa mustaqil `B`/`C` signali (faqat `C` signallari `MEDIUM` ga ko'tarilmaydi — doim `LOW` qoladi).
+   - `LOW`: faqat `C` signallari yoki yakka `B1`.
+   - Oq ro'yxat (`whitelist` / "Xato") va adminlar uchun faqat `A1`/`A3` ogohlantirish chiqaradi; `B`/`C` signallari bostiriladi.
+   - Haydovchi/muallif o'z e'lonini o'zi boshqa guruhga joylasa (`originalAuthorId == externalAuthorId`), `A1` va `leak_matches` umuman yaratilmaydi.
+
+## Alternatives Considered
+- ML/LLM klassifikator: MVP uchun deterministik emas, kechikish va xarajat qo'shadi; qoidaga asoslangan yechim >= 95% aniqlikni testlarda isbotlaydi.
+
+## Consequences
+- Klassifikator to'liq deterministik, millisekund ichida ishlaydi va 300+ test misoli bilan aniq tekshiriladi.

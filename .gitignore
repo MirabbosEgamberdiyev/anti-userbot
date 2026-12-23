@@ -1,0 +1,10 @@
+target/
+.idea/
+*.iml
+.env
+*.log
+tdlib-session/
+.DS_Store
+deploy/backups/
+*.dump
+*.partial

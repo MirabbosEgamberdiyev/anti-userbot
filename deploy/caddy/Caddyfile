@@ -1,0 +1,25 @@
+# Caddy v2 automatic HTTPS reverse proxy for PosbonOnlineBot
+# Replace bot.example.uz with your public domain pointing to this server.
+# core-app is published on 127.0.0.1:${CORE_APP_PORT} (18080 here); actuator is on a separate,
+# unpublished management port.
+
+bot.example.uz {
+    # Worker-only and metrics endpoints are never public. Case-insensitive prefix match, so
+    # /internal, /internal/..., and ;param variants such as /internal;x are all refused.
+    @blocked path /internal* /actuator*
+    respond @blocked 404
+
+    request_body {
+        max_size 1MB
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        -Server
+    }
+
+    # Caddy drops client-supplied X-Forwarded-For (no trusted_proxies set) and sends the TCP peer.
+    reverse_proxy 127.0.0.1:18080
+}

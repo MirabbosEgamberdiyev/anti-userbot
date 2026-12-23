@@ -1,0 +1,43 @@
+spring:
+  application:
+    name: anti-userbot-monitor-worker
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  port: ${WORKER_SERVER_PORT:8081}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+logging:
+  structured:
+    format:
+      console: ecs
+    json:
+      customizer: uz.chustpop.antiuserbot.worker.config.RedactingLogJsonMembersCustomizer
+
+monitor-worker:
+  worker-id: ${MONITOR_WORKER_ID:worker-primary}
+  core-app-base-url: ${CORE_APP_BASE_URL:http://localhost:8080}
+  # Required, no default: must equal core-app INTERNAL_API_SECRET.
+  internal-api-secret: ${INTERNAL_API_SECRET}
+  tdlib:
+    enabled: ${TDLIB_ENABLED:false}
+    api-id: ${TDLIB_API_ID:0}
+    api-hash: ${TDLIB_API_HASH:}
+    phone-number: ${TDLIB_PHONE_NUMBER:}
+    session-dir: ${TDLIB_SESSION_DIR:./tdlib-session}
+    source-refresh-interval-ms: 60000
+    heartbeat-interval-ms: 30000

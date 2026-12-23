@@ -1,0 +1,25 @@
+package uz.chustpop.antiuserbot.moderation.application.port.out;
+
+public interface TelegramModerationClient {
+
+    /**
+     * @throws ModerationGatewayException when Telegram rejects the call or cannot be reached
+     */
+    void banChatMember(long chatId, long telegramUserId);
+
+    /**
+     * @throws ModerationGatewayException when Telegram rejects the call or cannot be reached
+     */
+    void unbanChatMember(long chatId, long telegramUserId);
+
+    /** Best effort: failures are logged, never thrown. */
+    void answerCallbackQuery(String callbackQueryId, String text, boolean showAlert);
+
+    /** A ban/unban call failed; {@link #getMessage()} is safe to show to an admin. */
+    class ModerationGatewayException extends RuntimeException {
+
+        public ModerationGatewayException(String safeMessage) {
+            super(safeMessage);
+        }
+    }
+}
