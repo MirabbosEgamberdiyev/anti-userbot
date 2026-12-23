@@ -1,0 +1,6 @@
+# Shell scripts, Dockerfiles and configs run on Linux: keep LF even on Windows checkouts.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.jar binary
+*.png binary
