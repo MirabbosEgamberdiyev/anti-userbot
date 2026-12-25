@@ -6,6 +6,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -289,6 +290,40 @@ class AlertDeliveryIT extends TelegramFlowTestSupport {
         TELEGRAM_MOCK.verify(0, postRequestedFor(urlPathEqualTo(API + "/editMessageText")));
         postCallback(1696L, "cb-moved", 100001L, 7999L, ban(alertId));
         assertThat(resolution(alertId)).isEqualTo("BANNED");
+    }
+
+    @Test
+    void lateEditOfADecisionKeepsTheButtonsOfAReopenedAlert() {
+        UUID alertId = createDeliveredAlert(66091L, LEAKER, 1790L);
+        TELEGRAM_MOCK.stubFor(
+                post(urlPathEqualTo(API + "/editMessageText"))
+                        .willReturn(aResponse().withStatus(500)));
+        postCallback(
+                1791L,
+                "cb-late",
+                100001L,
+                ALERT_MESSAGE_ID,
+                callbackTokens.sign(alertId, CallbackAction.FALSE_POSITIVE));
+        drainOutbox();
+        jdbcTemplate.update(
+                "UPDATE outbox_tasks SET available_at = now() + interval '5 minutes'"
+                        + " WHERE status = 'PENDING'");
+
+        // Telegram answers again and the member leaks before the old edit is retried.
+        stubOk("/editMessageText", "{\"ok\":true,\"result\":{\"message_id\":1}}");
+        leakAgain(1792L, AD_TWO);
+        drainOutbox();
+        assertThat(resolution(alertId)).isEqualTo("OPEN");
+        makeWaitingTasksDue();
+        drainOutbox();
+
+        List<ServeEvent> edits =
+                TELEGRAM_MOCK.getAllServeEvents().stream()
+                        .filter(e -> e.getRequest().getUrl().endsWith("/editMessageText"))
+                        .toList();
+        // Newest first.
+        assertThat(edits.getFirst().getRequest().getBodyAsString())
+                .contains("Kuzatishda qoldirish");
     }
 
     private void leakAgain(long updateId, String ad) {

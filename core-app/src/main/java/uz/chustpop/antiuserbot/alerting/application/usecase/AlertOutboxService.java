@@ -180,6 +180,10 @@ public class AlertOutboxService {
             return new TelegramSendResult.NotModified();
         }
         StoredAlert alert = alertOpt.get();
+        if ("OPEN".equals(alert.resolutionStatus())) {
+            // Reopened while this edit was waiting: the newer dispatch shows the current state.
+            return new TelegramSendResult.NotModified();
+        }
         TelegramSendResult editRes = editAlertMessage(alert, resolvedKeyboard(alert));
         // The decision is already made and answered; there is no message left to update.
         return isMessageLost(editRes) ? new TelegramSendResult.NotModified() : editRes;
