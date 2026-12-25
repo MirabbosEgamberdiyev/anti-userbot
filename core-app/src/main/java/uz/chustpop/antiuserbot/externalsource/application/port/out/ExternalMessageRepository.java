@@ -8,6 +8,11 @@ public interface ExternalMessageRepository {
 
     Optional<UUID> insertIfAbsent(NewExternalMessage message);
 
+    Optional<StoredContent> findContent(long sourceChatId, long messageId);
+
+    record StoredContent(
+            Instant publishedAt, String route, long simhash, byte[] normalizedTextHash) {}
+
     /**
      * Updates the analysed content of an already stored message after an edit in the source chat;
      * returns its id, or empty when the message was never stored.

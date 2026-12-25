@@ -17,6 +17,10 @@ public interface MemberQueryPort {
 
     long countRecentJoinersSince(Instant since);
 
+    /**
+     * @throws MembershipUnavailableException when the member is unknown here and Telegram did not
+     *     answer
+     */
     Optional<MemberSnapshot> checkAndSyncGroupMembership(
             long telegramUserId, String fallbackUsername);
 

@@ -206,6 +206,27 @@ public class ExternalSourcePersistenceAdapter
     }
 
     @Override
+    public Optional<StoredContent> findContent(long sourceChatId, long messageId) {
+        return jdbcTemplate
+                .query(
+                        """
+                        SELECT published_at, route, simhash, normalized_text_hash
+                        FROM external_messages
+                        WHERE source_chat_id = ? AND message_id = ?
+                        """,
+                        (rs, rowNum) ->
+                                new StoredContent(
+                                        rs.getTimestamp("published_at").toInstant(),
+                                        rs.getString("route"),
+                                        rs.getLong("simhash"),
+                                        rs.getBytes("normalized_text_hash")),
+                        sourceChatId,
+                        messageId)
+                .stream()
+                .findFirst();
+    }
+
+    @Override
     public Optional<UUID> updateEditedContent(NewExternalMessage msg) {
         List<UUID> ids =
                 jdbcTemplate.query(

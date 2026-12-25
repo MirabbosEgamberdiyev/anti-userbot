@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -16,6 +17,7 @@ import uz.chustpop.antiuserbot.classification.application.port.in.ClassifyTextQu
 import uz.chustpop.antiuserbot.externalsource.application.port.in.IngestExternalMessageUseCase;
 import uz.chustpop.antiuserbot.externalsource.application.port.out.ExternalMessageRepository;
 import uz.chustpop.antiuserbot.externalsource.application.port.out.ExternalMessageRepository.NewExternalMessage;
+import uz.chustpop.antiuserbot.externalsource.application.port.out.ExternalMessageRepository.StoredContent;
 import uz.chustpop.antiuserbot.externalsource.application.port.out.ExternalSourceEventPublisher;
 import uz.chustpop.antiuserbot.externalsource.application.port.out.ExternalSourceMetrics;
 import uz.chustpop.antiuserbot.externalsource.application.port.out.ExternalSourceRepository;
@@ -113,6 +115,7 @@ public class IngestExternalMessageService implements IngestExternalMessageUseCas
                 return new IngestResult(true, true, 0);
             }
             // Edited in the source chat: re-analyse; leak matches stay idempotent per pair.
+            publishedAt = contentSince(command, analysis, publishedAt);
             insertedMessageId = messageRepository.updateEditedContent(newMessage);
             if (insertedMessageId.isEmpty()) {
                 return new IngestResult(true, true, 0);
@@ -126,6 +129,30 @@ public class IngestExternalMessageService implements IngestExternalMessageUseCas
                 matchAgainstFingerprints(
                         source, insertedMessageId.get(), command, analysis, publishedAt, now);
         return new IngestResult(true, false, matches);
+    }
+
+    /**
+     * When the edit left the ad itself unchanged, its text has been there since the message was
+     * published; only a replaced text appeared at the time of the edit.
+     */
+    private Instant contentSince(
+            IngestExternalMessageCommand command, TextAnalysis analysis, Instant editedAt) {
+        return messageRepository
+                .findContent(command.sourceChatId(), command.messageId())
+                .filter(before -> isSameAd(before, analysis))
+                .map(StoredContent::publishedAt)
+                .orElse(editedAt);
+    }
+
+    private boolean isSameAd(StoredContent before, TextAnalysis after) {
+        if (before.normalizedTextHash() != null
+                && after.normalizedTextHash() != null
+                && MessageDigest.isEqual(before.normalizedTextHash(), after.normalizedTextHash())) {
+            return true;
+        }
+        return Objects.equals(before.route(), after.route())
+                && classifyTextQueryPort.simhashSimilarity(before.simhash(), after.simhash())
+                        >= settingsProvider.currentThresholds().simhashMinSimilarity();
     }
 
     private int matchAgainstFingerprints(

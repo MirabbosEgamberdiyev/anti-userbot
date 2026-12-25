@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
+import uz.chustpop.antiuserbot.monitoring.application.port.in.MembershipUnavailableException;
 import uz.chustpop.antiuserbot.monitoring.application.port.out.TelegramMembershipClient;
 import uz.chustpop.antiuserbot.monitoring.domain.MembershipStatus;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
@@ -69,6 +70,9 @@ public class TelegramMembershipRestAdapter implements TelegramMembershipClient {
                 return Optional.empty();
             }
             log.warn("Telegram getChatMember client error status={}", status.value());
+            if (status.value() == 401 || status.value() == 429) {
+                throw new MembershipUnavailableException("getChatMember " + status.value());
+            }
             return Optional.empty();
         } catch (HttpServerErrorException ex) {
             meterRegistry
@@ -78,11 +82,11 @@ public class TelegramMembershipRestAdapter implements TelegramMembershipClient {
                             String.valueOf(ex.getStatusCode().value()))
                     .increment();
             log.warn("Telegram getChatMember server error status={}", ex.getStatusCode().value());
-            return Optional.empty();
+            throw new MembershipUnavailableException("getChatMember " + ex.getStatusCode().value());
         } catch (Exception ex) {
             meterRegistry.counter("telegram_api_errors_total", "code", "network").increment();
             log.warn("Telegram getChatMember network failure: {}", LogSanitizer.describe(ex));
-            return Optional.empty();
+            throw new MembershipUnavailableException("getChatMember: no answer");
         }
     }
 

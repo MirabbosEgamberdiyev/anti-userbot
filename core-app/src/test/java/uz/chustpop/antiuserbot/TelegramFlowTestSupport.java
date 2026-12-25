@@ -326,12 +326,22 @@ abstract class TelegramFlowTestSupport {
 
     protected ResponseEntity<String> ingest(
             long msgId, Long authorId, String text, Instant publishedAt) {
+        return ingest(msgId, authorId, text, publishedAt, false);
+    }
+
+    protected ResponseEntity<String> ingestEdited(
+            long msgId, Long authorId, String text, Instant editedAt) {
+        return ingest(msgId, authorId, text, editedAt, true);
+    }
+
+    private ResponseEntity<String> ingest(
+            long msgId, Long authorId, String text, Instant publishedAt, boolean edited) {
         String json =
                 """
                 {"sourceChatId": %d, "messageId": %d, "externalAuthorId": %d,
                  "externalAuthorUsername": %s,
                  "messageLink": "https://t.me/raqobat_taxi/%d", "rawText": "%s",
-                 "publishedAt": "%s"}
+                 "publishedAt": "%s", "edited": %b}
                 """
                         .formatted(
                                 EXTERNAL_GROUP_ID,
@@ -340,7 +350,8 @@ abstract class TelegramFlowTestSupport {
                                 authorId == null ? "null" : "\"leak" + authorId + "\"",
                                 msgId,
                                 text,
-                                publishedAt.toString());
+                                publishedAt.toString(),
+                                edited);
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set("X-Internal-Secret", "test-internal-secret");
