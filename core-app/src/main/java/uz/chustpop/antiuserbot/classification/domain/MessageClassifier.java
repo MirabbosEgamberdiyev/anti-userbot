@@ -20,6 +20,7 @@ public final class MessageClassifier {
                     Pattern.compile("\\b(?:taksi|taxi|mashina|moshina)\\s+kerak\\b"),
                     Pattern.compile("\\bbosh\\s+mashina\\s+bormi\\b"),
                     Pattern.compile("\\bmashina\\s+bormi\\b"),
+                    Pattern.compile("\\bjoy\\s+(?:bormi|kerak)\\b"),
                     Pattern.compile("\\bpochta\\s+emas\\b"),
                     // Russian (after transliteration): "есть человек", "нужна машина", "ищу такси"
                     Pattern.compile(
@@ -62,6 +63,21 @@ public final class MessageClassifier {
                     Pattern.compile(
                             "\\b(?:peredam|voz[a-z]*|beru)\\s+(?:posilk[a-z]*|gruz[a-z]*|pochtu)\\b"),
                     Pattern.compile("\\b(?:posilk[a-z]*|gruz)\\s+(?:est|yest)\\b"));
+
+    /** "2 kishi kerak", "yo'lovchi kerak": people are wanted, so the author is a driver. */
+    private static final Pattern DRIVER_SEEKS_PASSENGERS =
+            Pattern.compile(
+                    "\\b(?:odam|kishi|yo'?lovchi|nafar)\\s+kerak\\b"
+                            + "|\\b(?:nujen|nujn[a-z]*|ishu)\\s+(?:[1-6]\\s+)?"
+                            + "(?:chelovek[a-z]*|passajir[a-z]*)\\b");
+
+    /** "2 kishi, mashina kerak": a car is wanted, so the author is a passenger. */
+    private static final Pattern CAR_WANTED =
+            Pattern.compile("\\b(?:taksi|taxi|mashina|moshina)\\s+kerak\\b");
+
+    /** Whole words only: "joy bormi" and "mashina bormi" are questions, not offers. */
+    private static final Pattern EXPLICIT_DRIVER_OFFER =
+            Pattern.compile("\\b(?:joy|mashina)\\s+bor\\b|olamiz|ketamiz|yuramiz");
 
     private static final Pattern PASSENGER_DRIVER_OVERRIDE =
             Pattern.compile("\\b(?:kerak|bo'?lsa\\s+yaxshi|bo'?lsa|bormi)\\b");
@@ -108,6 +124,10 @@ public final class MessageClassifier {
     }
 
     private MessageType resolveType(String normalized) {
+        if (DRIVER_SEEKS_PASSENGERS.matcher(normalized).find()
+                && !CAR_WANTED.matcher(normalized).find()) {
+            return MessageType.DRIVER_OFFER;
+        }
         boolean matchesPassenger =
                 matchesAny(PASSENGER_PATTERNS, normalized)
                         || matchesAny(extraPassenger, normalized);
@@ -124,12 +144,7 @@ public final class MessageClassifier {
         }
         if (matchesPassenger && matchesDriver) {
             // e.g. "1 ta odam bor, cobalt bo'lsa yaxshi" vs "mashina bor 2 ta joy bor odam olamiz"
-            boolean explicitDriverOffer =
-                    normalized.contains("joy bor")
-                            || normalized.contains("mashina bor")
-                            || normalized.contains("olamiz")
-                            || normalized.contains("ketamiz")
-                            || normalized.contains("yuramiz");
+            boolean explicitDriverOffer = EXPLICIT_DRIVER_OFFER.matcher(normalized).find();
             if (!explicitDriverOffer && PASSENGER_DRIVER_OVERRIDE.matcher(normalized).find()) {
                 return MessageType.PASSENGER_AVAILABLE;
             }

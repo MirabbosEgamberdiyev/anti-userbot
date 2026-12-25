@@ -87,6 +87,35 @@ class RealisticTaxiAdsTest {
                         "Еду из Ташкента в Чуст, есть 3 места, Кобальт. 93 444 55 66",
                         MessageType.DRIVER_OFFER,
                         "+998934445566"),
+                // --- drivers looking for passengers
+                Arguments.of(
+                        "Cobalt, Chustdan Toshkentga 1 ta odam kerak",
+                        MessageType.DRIVER_OFFER,
+                        null),
+                Arguments.of(
+                        "Gentra Popdan Toshkentga 2 kishi kerak",
+                        MessageType.DRIVER_OFFER,
+                        null),
+                Arguments.of("Chustdan Toshkentga 2 kishi kerak", MessageType.DRIVER_OFFER, null),
+                Arguments.of("3 ta odam kerak hozir yuraman", MessageType.DRIVER_OFFER, null),
+                Arguments.of("Popdan Toshkentga yo'lovchi kerak", MessageType.DRIVER_OFFER, null),
+                Arguments.of("2 киши керак кобалт Чустдан", MessageType.DRIVER_OFFER, null),
+                Arguments.of("Нужен 1 человек из Чуста в Ташкент", MessageType.DRIVER_OFFER, null),
+                // --- passengers asking for a car or a seat
+                Arguments.of(
+                        "Bo'sh mashina bormi Toshkentga",
+                        MessageType.PASSENGER_AVAILABLE,
+                        null),
+                Arguments.of(
+                        "Chustdan Toshkentga joy bormi",
+                        MessageType.PASSENGER_AVAILABLE,
+                        null),
+                Arguments.of("2 ta joy kerak Toshkentga", MessageType.PASSENGER_AVAILABLE, null),
+                Arguments.of("Жой борми Попдан Тошкентга", MessageType.PASSENGER_AVAILABLE, null),
+                Arguments.of(
+                        "2 kishi bor, mashina kerak Popdan Toshkentga",
+                        MessageType.PASSENGER_AVAILABLE,
+                        null),
                 // --- parcels
                 Arguments.of(
                         "Pochta bor Toshkentdan Chustga, kichik karobka. 90 765 43 21",
