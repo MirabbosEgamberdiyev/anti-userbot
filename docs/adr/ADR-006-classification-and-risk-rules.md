@@ -23,6 +23,7 @@
    - `MEDIUM`: `A1` yo'q, lekin kamida 1 ta `B` signali (`B1`) + kamida 1 ta boshqa mustaqil `B`/`C` signali (faqat `C` signallari `MEDIUM` ga ko'tarilmaydi — doim `LOW` qoladi).
    - `LOW`: faqat `C` signallari yoki yakka `B1`.
    - Oq ro'yxat (`whitelist` / "Xato") va adminlar uchun faqat `A1`/`A3` ogohlantirish chiqaradi; `B`/`C` signallari bostiriladi. "Xato" qarorigacha yig'ilgan dalillar keyingi hisobga kirmaydi: faqat undan keyingi yangi `A1`/`A3` ogohlantiradi.
+   - **Qaror a'zo haqida:** u tugmasi bosilgan alertga ham, a'zoning joriy alertiga ham qo'llanadi. BAN, "Xato" va oq ro'yxatga qo'shish avvalgi "Kuzatish" jimligini tugatadi.
    - **Kech kelgan guruh e'loni:** uzilishdan keyin nusxa asl e'londan oldin qayta ishlangan bo'lishi mumkin. Shuning uchun har yangi guruh e'loni saqlangandan 30 soniya o'tgach, avval saqlangan va hali mos kelmagan tashqi xabarlar bilan bir marta solishtiriladi.
    - **Tahrirlangan xabar (guruhda ham, tashqarida ham):** e'lon matni o'zgarmagan bo'lsa vaqt asl joylangan paytdan, matn almashtirilgan bo'lsa tahrir vaqtidan olinadi.
    - **Eskirish:** `evidence-relevance-days` (30 kun) dan eski dalil jurnalda qoladi, lekin daraja, ball va manbalar soniga qo'shilmaydi. Istisno: profil signallari (`C1`, `C2`) har a'zoga bir marta yoziladi, shuning uchun hozir yana to'g'ri bo'lsa eski yozuvi hisobga kiradi. Daraja yangi dalil kelganda qayta hisoblanadi.
