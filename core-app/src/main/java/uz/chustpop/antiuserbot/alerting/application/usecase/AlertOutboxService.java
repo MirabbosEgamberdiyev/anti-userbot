@@ -277,7 +277,13 @@ public class AlertOutboxService {
         return switch (failure.statusCode()) {
             case 401, 403, 404 -> true;
             case 400 ->
-                    containsAny(failure.reason(), "chat not found", "upgraded to a supergroup");
+                    containsAny(
+                            failure.reason(),
+                            "chat not found",
+                            "upgraded to a supergroup",
+                            "not enough rights",
+                            "no rights to send",
+                            "chat_write_forbidden");
             default -> false;
         };
     }

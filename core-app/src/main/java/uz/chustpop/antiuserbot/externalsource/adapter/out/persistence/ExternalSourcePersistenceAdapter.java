@@ -386,7 +386,8 @@ public class ExternalSourcePersistenceAdapter
                         .query(
                                 """
                                 SELECT status, down_alert_sent_at IS NOT NULL AS down_alerted,
-                                       alerted_status, status_changed_at
+                                       alerted_status,
+                                       COALESCE(status_changed_at, created_at) AS since
                                 FROM worker_heartbeats WHERE worker_id = ?
                                 """,
                                 (rs, rowNum) ->
@@ -394,7 +395,7 @@ public class ExternalSourcePersistenceAdapter
                                                 rs.getString("status"),
                                                 rs.getBoolean("down_alerted"),
                                                 rs.getString("alerted_status"),
-                                                rs.getTimestamp("status_changed_at").toInstant()),
+                                                rs.getTimestamp("since").toInstant()),
                                 workerId)
                         .stream()
                         .findFirst();

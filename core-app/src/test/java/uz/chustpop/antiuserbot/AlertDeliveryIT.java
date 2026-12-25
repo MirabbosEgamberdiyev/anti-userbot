@@ -193,6 +193,41 @@ class AlertDeliveryIT extends TelegramFlowTestSupport {
     }
 
     @Test
+    void heartbeatOfAWorkerKnownSinceAnOldVersionIsAccepted() {
+        heartbeats.recordHeartbeat("worker-1", "UP", 1);
+        // Rows older than migration V6 have no value here.
+        jdbcTemplate.update("UPDATE worker_heartbeats SET status_changed_at = NULL");
+
+        heartbeats.recordHeartbeat("worker-1", "UP", 2);
+
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT active_sources_count FROM worker_heartbeats",
+                                Integer.class))
+                .isEqualTo(2);
+    }
+
+    @Test
+    void alertWaitsWhileTheBotMayNotWriteInTheAdminChat() {
+        TELEGRAM_MOCK.stubFor(
+                post(urlPathEqualTo(API + "/sendMessage"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(400)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                "{\"ok\":false,\"error_code\":400,"
+                                                        + "\"description\":\"Bad Request: not"
+                                                        + " enough rights to send text messages"
+                                                        + " to the chat\"}")));
+
+        leakAgain(1720L, AD_ONE);
+        drainOutbox();
+
+        assertThat(failedTasks()).isZero();
+    }
+
+    @Test
     void workerThatStaysDownWhileSendingHeartbeatsIsReportedOnce() {
         heartbeats.recordHeartbeat("worker-1", "UP", 1);
         heartbeats.recordHeartbeat("worker-1", "DOWN", 1, "CLOSED", "qayta ulanmoqda");
