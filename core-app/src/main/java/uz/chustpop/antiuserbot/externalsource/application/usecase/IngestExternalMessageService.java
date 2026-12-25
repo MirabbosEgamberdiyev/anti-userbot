@@ -34,7 +34,7 @@ import uz.chustpop.antiuserbot.shared.domain.UuidV7;
 @Service
 public class IngestExternalMessageService implements IngestExternalMessageUseCase {
 
-    /** Words a phone-less ad text needs before a verbatim copy with another phone still counts. */
+    /** Words an ad text needs, without phones, before the text alone identifies the ad. */
     static final int MIN_DISTINCTIVE_TOKENS = 10;
 
     private final ExternalSourceRepository sourceRepository;
@@ -248,6 +248,16 @@ public class IngestExternalMessageService implements IngestExternalMessageUseCas
         if (phoneConflict
                 && !forwardedOriginal
                 && !(exactCopy && analysis.textTokens() >= MIN_DISTINCTIVE_TOKENS)) {
+            return MatchCheck.noMatch();
+        }
+        // The same short text without a common phone says nothing about who wrote it: any two
+        // passengers can post it hours apart. It counts only when it was re-published faster than
+        // a coincidence explains.
+        boolean identifiesTheAd =
+                forwardedOriginal
+                        || phoneMatched
+                        || analysis.textTokens() >= MIN_DISTINCTIVE_TOKENS;
+        if (!identifiesTheAd && delaySeconds > settings.a2MaxDelaySeconds()) {
             return MatchCheck.noMatch();
         }
         String reason;
