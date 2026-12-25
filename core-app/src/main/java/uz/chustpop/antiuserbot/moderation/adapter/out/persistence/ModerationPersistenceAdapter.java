@@ -97,6 +97,15 @@ public class ModerationPersistenceAdapter
     }
 
     @Override
+    public void abandonBanClaim(UUID id, Instant now) {
+        jdbcTemplate.update(
+                "UPDATE moderation_decisions SET pending_until = ?"
+                        + " WHERE id = ? AND pending_until IS NOT NULL",
+                Timestamp.from(now),
+                id);
+    }
+
+    @Override
     public boolean tryClaimUnban(UUID banId, Instant now, Instant pendingUntil) {
         int claimed =
                 jdbcTemplate.update(

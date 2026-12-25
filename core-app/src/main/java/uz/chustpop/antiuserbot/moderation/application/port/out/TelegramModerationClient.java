@@ -18,8 +18,16 @@ public interface TelegramModerationClient {
     /** A ban/unban call failed; {@link #getMessage()} is safe to show to an admin. */
     class ModerationGatewayException extends RuntimeException {
 
-        public ModerationGatewayException(String safeMessage) {
+        private final boolean outcomeUnknown;
+
+        public ModerationGatewayException(String safeMessage, boolean outcomeUnknown) {
             super(safeMessage);
+            this.outcomeUnknown = outcomeUnknown;
+        }
+
+        /** No answer or a server error: Telegram may have applied the request anyway. */
+        public boolean outcomeUnknown() {
+            return outcomeUnknown;
         }
     }
 }

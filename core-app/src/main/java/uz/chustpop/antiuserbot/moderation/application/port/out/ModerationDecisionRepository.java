@@ -35,6 +35,9 @@ public interface ModerationDecisionRepository {
     /** The unban failed, the ban stays in force. */
     void releaseUnbanClaim(UUID banId);
 
+    /** Keeps a claim whose outcome is unknown but lets the next attempt take it over at once. */
+    void abandonBanClaim(UUID id, Instant now);
+
     Optional<ActiveBanRecord> findActiveBan(UUID memberId);
 
     /** False when the ban was already lifted; nothing is recorded then. */

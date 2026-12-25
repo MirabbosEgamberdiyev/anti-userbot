@@ -87,11 +87,12 @@ public class TelegramModerationRestAdapter implements TelegramModerationClient {
             String description = telegramDescription(ex.getResponseBodyAsString());
             log.warn("Telegram {} failed status={} description={}", path, code, description);
             throw new ModerationGatewayException(
-                    "Telegram " + code + (description.isEmpty() ? "" : ": " + description));
+                    "Telegram " + code + (description.isEmpty() ? "" : ": " + description),
+                    ex.getStatusCode().is5xxServerError());
         } catch (RestClientException ex) {
             meterRegistry.counter("telegram_api_errors_total", "code", "network").increment();
             log.warn("Telegram {} network failure: {}", path, LogSanitizer.describe(ex));
-            throw new ModerationGatewayException("Telegram bilan aloqa yo'q");
+            throw new ModerationGatewayException("Telegram bilan aloqa yo'q", true);
         }
     }
 

@@ -37,6 +37,7 @@ import uz.chustpop.antiuserbot.moderation.domain.MemberNotFoundException;
 import uz.chustpop.antiuserbot.moderation.domain.NotAuthorizedAdminException;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberQueryPort;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberQueryPort.MemberSnapshot;
+import uz.chustpop.antiuserbot.monitoring.application.port.in.MembershipUnavailableException;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.UpdateDeduplicationPort;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
 import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService;
@@ -337,7 +338,20 @@ public class ModerationService
                         .map(ban -> ban.abandoned(now))
                         .orElse(false);
         // Check membership before acquiring active ban lock (FR-8 Step 2)
-        if (!finishingAbandonedBan && !isActiveInGroup(member)) {
+        boolean bannable;
+        try {
+            bannable = finishingAbandonedBan || isActiveInGroup(member);
+        } catch (MembershipUnavailableException ex) {
+            return Optional.of(
+                    new DecisionResult(
+                            false,
+                            false,
+                            false,
+                            "TELEGRAM_ERROR",
+                            "Telegram a'zolikni tasdiqlamadi, birozdan keyin qayta bosing",
+                            null));
+        }
+        if (!bannable) {
             return Optional.of(
                     new DecisionResult(
                             false,
@@ -374,7 +388,13 @@ public class ModerationService
         try {
             telegramModerationClient.banChatMember(groupId, member.telegramUserId());
         } catch (ModerationGatewayException ex) {
-            decisionRepository.releaseBanClaim(decisionId);
+            if (ex.outcomeUnknown()) {
+                // Telegram may have applied the ban: the claim stays, so that the next press can
+                // finish it even if the member is already out of the group.
+                decisionRepository.abandonBanClaim(decisionId, clock.instant());
+            } else {
+                decisionRepository.releaseBanClaim(decisionId);
+            }
             meterRegistry.counter("moderation_failures_total", "decision", "BAN").increment();
             log.warn("Telegram BAN failed for memberId={}: {}", member.id(), ex.getMessage());
             return Optional.of(
@@ -383,10 +403,14 @@ public class ModerationService
                             false,
                             false,
                             "TELEGRAM_ERROR",
-                            "BAN bajarilmadi ("
-                                    + ex.getMessage()
-                                    + "). Bot guruhda \"Ban users\" huquqli admin ekanini"
-                                    + " tekshiring.",
+                            ex.outcomeUnknown()
+                                    ? "Telegram javobi kelmadi ("
+                                            + ex.getMessage()
+                                            + "). BAN ni qayta bosing."
+                                    : "BAN bajarilmadi ("
+                                            + ex.getMessage()
+                                            + "). Bot guruhda \"Ban users\" huquqli admin"
+                                            + " ekanini tekshiring.",
                             null));
         }
         return Optional.ofNullable(
@@ -445,15 +469,11 @@ public class ModerationService
         }
         memberQueryPort.markMembershipStatus(member.id(), "KICKED");
 
-        UUID effectiveAlertId =
-                command.adminAlertId() != null
-                        ? command.adminAlertId()
-                        : alertUpdatePort.findOpenAlertIdForMember(member.id()).orElse(null);
-
-        if (effectiveAlertId != null) {
-            alertUpdatePort.markBannedAndEditMessage(
-                    effectiveAlertId, command.actorDisplayName(), now, true);
-        }
+        alertOf(command, () -> alertUpdatePort.findOpenAlertIdForMember(member.id()))
+                .ifPresent(
+                        alertId ->
+                                alertUpdatePort.markBannedAndEditMessage(
+                                        alertId, command.actorDisplayName(), now, true));
         alertUpdatePort.sendAdminNotice(
                 "BAN bajarildi: ID "
                         + member.telegramUserId()
@@ -561,10 +581,11 @@ public class ModerationService
         }
         memberQueryPort.markMembershipStatus(member.id(), "LEFT");
 
-        if (command.adminAlertId() != null) {
-            alertUpdatePort.markUnbannedAndEditMessage(
-                    command.adminAlertId(), command.actorDisplayName(), now);
-        }
+        alertOf(command, () -> alertUpdatePort.findBannedAlertIdForMember(member.id()))
+                .ifPresent(
+                        alertId ->
+                                alertUpdatePort.markUnbannedAndEditMessage(
+                                        alertId, command.actorDisplayName(), now));
         auditLogRepository.append(
                 new NewAuditLog(
                         UuidV7.generate(clock),
@@ -595,13 +616,15 @@ public class ModerationService
                 command.reason(),
                 now);
         Instant watchUntil = now.plus(Duration.ofDays(properties.detection().watchMuteDays()));
-        if (command.adminAlertId() != null) {
-            alertUpdatePort.markResolutionAndEditMessage(
-                    command.adminAlertId(),
-                    "WATCHING",
-                    watchUntil,
-                    "Kuzatishda qoldirildi (7 kun jim) — " + command.actorDisplayName());
-        }
+        alertOf(command, () -> alertUpdatePort.findWatchableAlertIdForMember(member.id()))
+                .ifPresent(
+                        alertId ->
+                                alertUpdatePort.markResolutionAndEditMessage(
+                                        alertId,
+                                        "WATCHING",
+                                        watchUntil,
+                                        "Kuzatishda qoldirildi (7 kun jim) — "
+                                                + command.actorDisplayName()));
         auditLogRepository.append(
                 new NewAuditLog(
                         UuidV7.generate(clock),
@@ -637,13 +660,15 @@ public class ModerationService
                 command.actorDisplayName(),
                 command.reason() != null ? command.reason() : "Admin marked FALSE_POSITIVE",
                 now);
-        if (command.adminAlertId() != null) {
-            alertUpdatePort.markResolutionAndEditMessage(
-                    command.adminAlertId(),
-                    "FALSE_POSITIVE",
-                    null,
-                    "Xato deb belgilandi (oq ro'yxatda) — " + command.actorDisplayName());
-        }
+        alertOf(command, () -> alertUpdatePort.findOpenAlertIdForMember(member.id()))
+                .ifPresent(
+                        alertId ->
+                                alertUpdatePort.markResolutionAndEditMessage(
+                                        alertId,
+                                        "FALSE_POSITIVE",
+                                        null,
+                                        "Xato deb belgilandi (oq ro'yxatda) — "
+                                                + command.actorDisplayName()));
         auditLogRepository.append(
                 new NewAuditLog(
                         UuidV7.generate(clock),
@@ -669,6 +694,13 @@ public class ModerationService
         Optional<ActiveBanRecord> ban = decisionRepository.findActiveBan(memberId);
         // Updates that describe a moment before the ban (late messages) prove nothing, and while
         // the bot is lifting the ban itself they are its own doing.
+        if (ban.isPresent()
+                && ban.get().abandoned(clock.instant())
+                && seenAt.isAfter(ban.get().pendingUntil())) {
+            // The unfinished ban never took effect.
+            decisionRepository.releaseBanClaim(ban.get().decisionId());
+            return;
+        }
         if (ban.isEmpty()
                 || ban.get().pending()
                 || ban.get().beingLifted(clock.instant())
@@ -694,6 +726,14 @@ public class ModerationService
                 "Ban Telegram'da qo'lda bekor qilingan",
                 now);
         log.info("Ban of memberId={} was lifted by hand in Telegram", memberId);
+    }
+
+    /** The web panel and the API name only the member; the decision still belongs to an alert. */
+    private static Optional<UUID> alertOf(
+            ModerationCommand command, Supplier<Optional<UUID>> alertOfMember) {
+        return command.adminAlertId() != null
+                ? Optional.of(command.adminAlertId())
+                : alertOfMember.get();
     }
 
     private static DecisionResult alreadyBanned() {

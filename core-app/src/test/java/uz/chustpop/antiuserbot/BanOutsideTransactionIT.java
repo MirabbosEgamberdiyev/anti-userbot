@@ -1,5 +1,6 @@
 package uz.chustpop.antiuserbot;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
@@ -96,6 +97,29 @@ class BanOutsideTransactionIT extends TelegramFlowTestSupport {
                         .withRequestBody(containing("BAN bajarildi")));
         assertThat(activeBans(LEAKER)).isEqualTo(1);
         assertThat(resolution(alertId)).isEqualTo("BANNED");
+    }
+
+    @Test
+    void banWhoseAnswerWasLostCanBeFinished() {
+        UUID alertId = createDeliveredAlert(67031L, LEAKER, 1760L);
+        TELEGRAM_MOCK.stubFor(
+                post(urlPathEqualTo(API + "/banChatMember"))
+                        .willReturn(aResponse().withStatus(502)));
+        postCallback(1770L, "cb-7", 100001L, ALERT_MESSAGE_ID, ban(alertId));
+        assertThat(resolution(alertId)).isEqualTo("OPEN");
+
+        // Telegram had applied it after all.
+        chatMember(
+                1771L, LEAKER, "leaker", "member", "kicked", Instant.now().getEpochSecond());
+        TELEGRAM_MOCK.stubFor(
+                get(urlPathEqualTo(API + "/getChatMember"))
+                        .withQueryParam("user_id", equalTo(String.valueOf(LEAKER)))
+                        .willReturn(json("{\"ok\":true,\"result\":{\"status\":\"kicked\"}}")));
+        stubOk("/banChatMember", "{\"ok\":true,\"result\":true}");
+        postCallback(1772L, "cb-8", 100001L, ALERT_MESSAGE_ID, ban(alertId));
+
+        assertThat(resolution(alertId)).isEqualTo("BANNED");
+        assertThat(activeBans(LEAKER)).isEqualTo(1);
     }
 
     private void leaveUnfinishedBan(UUID alertId, String pendingUntil) {

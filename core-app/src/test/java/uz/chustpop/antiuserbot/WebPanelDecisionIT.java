@@ -1,0 +1,84 @@
+package uz.chustpop.antiuserbot;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.DecisionAction;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.ModerationCommand;
+
+/** The web panel names the member, not the alert; the decision must reach the alert anyway. */
+class WebPanelDecisionIT extends TelegramFlowTestSupport {
+
+    private static final long LEAKER = 69002L;
+
+    @Autowired private ExecuteModerationDecisionUseCase moderation;
+
+    @Test
+    void memberUnbannedInThePanelIsAlertedAboutAgain() {
+        UUID alertId = createDeliveredAlert(69001L, LEAKER, 1900L);
+        postCallback(1910L, "cb-w1", 100001L, ALERT_MESSAGE_ID, ban(alertId));
+        stubOk("/unbanChatMember", "{\"ok\":true,\"result\":true}");
+        decide(DecisionAction.UNBAN);
+        assertThat(resolution(alertId)).isEqualTo("UNBANNED");
+
+        long nowSec = Instant.now().getEpochSecond();
+        joinMember(1911L, LEAKER, "leaker", nowSec);
+        drainOutbox();
+        int before = sentMessages().size();
+        sendGroupMessage(1912L, 1912L, 69003L, "Vali", AD_TWO, nowSec - 600);
+        ingest(1912L, LEAKER, AD_TWO, Instant.ofEpochSecond(nowSec - 300));
+        drainOutbox();
+
+        assertThat(sentMessages()).hasSize(before + 1);
+    }
+
+    @Test
+    void watchFromThePanelMutesTheAlert() {
+        UUID alertId = createDeliveredAlert(69011L, LEAKER, 1920L);
+
+        decide(DecisionAction.WATCH);
+
+        assertThat(resolution(alertId)).isEqualTo("WATCHING");
+    }
+
+    @Test
+    void watchFromThePanelMutesAfterTheAlertWindowToo() {
+        UUID alertId = createDeliveredAlert(69021L, LEAKER, 1930L);
+        jdbcTemplate.update(
+                "UPDATE admin_alerts SET window_expires_at = now() - interval '1 hour'");
+
+        decide(DecisionAction.WATCH);
+
+        assertThat(resolution(alertId)).isEqualTo("WATCHING");
+    }
+
+    @Test
+    void falsePositiveFromThePanelClosesTheAlert() {
+        UUID alertId = createDeliveredAlert(69031L, LEAKER, 1940L);
+
+        decide(DecisionAction.FALSE_POSITIVE);
+
+        assertThat(resolution(alertId)).isEqualTo("FALSE_POSITIVE");
+    }
+
+    private void decide(DecisionAction action) {
+        assertThat(
+                        moderation
+                                .execute(
+                                        new ModerationCommand(
+                                                LEAKER,
+                                                null,
+                                                action,
+                                                null,
+                                                "web-admin",
+                                                "ADMIN",
+                                                null,
+                                                false))
+                                .applied())
+                .isTrue();
+    }
+}
