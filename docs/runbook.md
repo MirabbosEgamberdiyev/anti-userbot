@@ -6,8 +6,9 @@
 2. Secret manager / `.env` faylida `TELEGRAM_BOT_TOKEN` ni yangilang (hech qachon repoga commit qilmang).
 3. `core-app` ni qayta ishga tushiring:
    ```bash
-   cd deploy && docker compose up -d --no-deps core-app
+   cd deploy && docker compose --env-file ../.env up -d --no-deps core-app alertmanager
    ```
+   (`alertmanager` alohida `ALERTMANAGER_TELEGRAM_BOT_TOKEN` ishlatmasa, u ham shu tokenni oladi.) Token boshqa botga tegishli bo'lsa, ilova buni bot ID sidan biladi va eski botning polling `offset` ini hamda ko'rilgan update'lar ro'yxatini o'zi tozalaydi. Eski bot yuborgan alertlarni yangi bot tahrirlay olmaydi, kerak bo'lganda ular yangi xabar bo'lib keladi.
 4. Webhook ni yangi secret token va majburiy `allowed_updates` bilan ro'yxatdan o'tkazing:
    ```bash
    curl -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
@@ -40,16 +41,21 @@ Simptom: Admin chatga `"DIQQAT: Tashqi kuzatuv to'xtadi"` xabari keladi, `monito
     -H "Content-Type: application/json" \
     -d '{"decision":"UNBAN","reason":"Admin verified mistake"}'
   ```
+- **Telegram'ning o'zida qo'lda unban qilinsa:** bot buni a'zo qaytib qo'shilganda yoki yozganda biladi, qarorlar tarixiga `UNBAN` ("Telegram (qo'lda)") yozadi va keyin qayta ban qilish mumkin bo'ladi.
 - Agar a'zo umuman userbot bo'lmasa, qo'shimcha ravishda `FALSE_POSITIVE` qarorini bering — akkaunt `whitelist` ga qo'shiladi.
 
 ## 4. Alertlarga javob berish tartibi
 
 - **`HIGH` (1 marta A1):** Tashqi xabar havolasini oching, original e'lon va tashqi xabar vaqt farqini solishtiring. Haqiqiy userbot bo'lsa **BAN**, shubhali lekin noaniq bo'lsa **Kuzatishda qoldirish** (7 kun jim), oddiy yo'lovchi/haydovchi bo'lsa **Xato** bosing.
 - **`CRITICAL` (2+ marta A1 yoki A3):** Bir nechta e'lon ko'chirilgan yoki guruh e'loni avtomatik (bir xil matn, juda tez) qayta joylangan — dalillarni ko'rib tezkor **BAN** qarorini qabul qiling.
+- **"Xavf darajasi oshdi" / "Yopilgan alert qayta ochildi":** tahrirlangan alertga javob bo'lib keladigan qisqa xabar (Telegram tahrir haqida bildirishnoma bermaydi). Tugmalar asl alertda.
+- **"DIQQAT: guruh e'loni tashqi manbaga ko'chirildi":** e'lon kanal nomidan yoki guruhda yo'q akkaunt orqali ko'chirilgan, shuning uchun BAN tugmasi yo'q. Bir manba haqida 24 soatda bitta xabar, tezkor nusxalash (A2) boshlansa yana bitta keladi.
+- **"Xato" bosilgandan keyin** faqat shu qarordan keyingi yangi A1/A3 ogohlantiradi; eski dalillar hisobga olinmaydi.
+- **Ban paytida core-app yiqilsa:** 2 daqiqadan keyin **BAN** ni qayta bosing, chala qolgan ban yakunlanadi. Undan oldin tugma "Allaqachon bajarilgan" deb javob beradi.
 - **Ban Telegram tomonidan rad etilsa** (bot admin emas / huquq yo'q): tugma "Telegram xatosi" deb javob beradi, qaror yozilmaydi va alert ochiq qoladi. Bot huquqlarini tiklab, tugmani qayta bosing.
 - **Prometheus alertlari qayerga keladi:** `alertmanager` konteyneri ularni to'g'ridan-to'g'ri Telegram'ga yozadi (core-app o'chiq bo'lsa ham). Manzil `.env` dagi `ALERTMANAGER_TELEGRAM_BOT_TOKEN` va `ALERTMANAGER_TELEGRAM_CHAT_ID`, bo'sh bo'lsa asosiy bot va admin chat. Asosiy bot tokeni bekor qilinsa ham alert kelishi uchun alohida bot tavsiya etiladi (uni admin chatga qo'shing). Sinash: `docker exec anti-userbot-alertmanager amtool alert add Sinov severity=warning --annotation=summary=Sinov --alertmanager.url=http://localhost:9093`, 30 soniya ichida xabar kelishi kerak.
-- **`TelegramPollingErrors`:** core-app `api.telegram.org:443` ga chiqa olmayapti. Serverdan `curl -sS https://api.telegram.org` bilan tekshiring. Ilova HTTP(S) proxy ishlatmaydi: Telegram'ni bloklaydigan korporativ tarmoq yoki proxy orqasida bot ishlamaydi, shuning uchun to'g'ridan-to'g'ri chiqishi bor VPS kerak. Ulanish tiklanganda polling oxirgi saqlangan `offset` dan davom etadi (`bot_runtime_state`), yangilanishlar yo'qolmaydi (Telegram ularni 24 soat saqlaydi).
-- **`OutboxBacklogStale` (`outbox_oldest_pending_seconds > 600`):** Telegram'ga xabar ketmayapti (tarmoq, 401 token yoki bot admin chatdan chiqarilgan). `docker logs anti-userbot-core` da `telegram_api_errors_total` kodini ko'ring; ulanish tiklangach outbox o'zi davom etadi.
+- **`TelegramPollingErrors`:** core-app `api.telegram.org:443` ga chiqa olmayapti. Serverdan `curl -sS https://api.telegram.org` bilan tekshiring. Ilova HTTP(S) proxy ishlatmaydi: Telegram'ni bloklaydigan korporativ tarmoq yoki proxy orqasida bot ishlamaydi, shuning uchun to'g'ridan-to'g'ri chiqishi bor VPS kerak. Ulanish tiklanganda polling oxirgi saqlangan `offset` dan davom etadi (`bot_runtime_state`), yangilanishlar yo'qolmaydi (Telegram ularni 24 soat saqlaydi). Baza uzilganda ham update tashlab yuborilmaydi, baza qaytguncha qayta uriniladi; faqat buzuq update 5 urinishdan keyin tashlanadi.
+- **`OutboxBacklogStale` (`outbox_oldest_pending_seconds > 600`):** Telegram'ga xabar ketmayapti (tarmoq, 401 token yoki bot admin chatdan chiqarilgan). `docker logs anti-userbot-core` da `telegram_api_errors_total` kodini ko'ring; ulanish, token yoki chat tuzatilgach outbox o'zi davom etadi: alertlar 401/403/404 da yo'qolmaydi, har 5 daqiqada qayta uriniladi. O'chirilgan alert xabari yangisi bilan almashtiriladi.
 - **`TelegramRateLimitSpike`:** Outbox `retry_after` bo'yicha avtomatik qayta urinadi; agar 429 uzoq davom etsa `.env` dagi `TELEGRAM_MIN_SEND_INTERVAL_MS` ni oshiring (masalan, 1500 ms).
 
 ## 5. Pilot davrida `getChatMember` ni amaliy tekshirish
@@ -128,3 +134,11 @@ Login kodlari, TDLib OTP/2FA qiymatlari va tokenlar audit jurnaliga **yozilmaydi
   ```
 - **`TelegramPollingErrors` doimiy yonib turadi:** server `api.telegram.org` ga chiqa olmayapti (4-bo'limga qarang).
 - **Reverse proxy:** `deploy/nginx/anti-userbot.conf` ni yoqishdan oldin `nginx -t` bilan tekshiring. `/internal` va `/actuator` yo'llari proksida 404 qaytaradi; `X-Forwarded-For` faqat proksining o'zi tomonidan qo'yiladi.
+
+## 12. Spring Boot'ni yangilash (bajarilmagan)
+
+Loyiha Spring Boot `3.4.5` da turibdi, uning ochiq qo'llovi tugagan. 3.5 qo'llovi 2026-06-30 da tugagan, 4.0 niki 2026-12-31 da tugaydi, shuning uchun maqsad **4.1 yoki undan yangi** (sanalarni yangilashdan oldin `https://spring.io/projects/spring-boot#support` da tekshiring). Bu versiya raqamini almashtirish emas, migratsiya:
+
+1. Avval `3.5.x` ning oxirgi versiyasiga o'ting, `./mvnw verify` ni yurgizing va eskirgan (deprecated) API ogohlantirishlarini yo'qoting.
+2. So'ng 4.x migratsiya qo'llanmasi bo'yicha o'ting. Loyihada ta'sir ehtimoli bor joylar: Jackson (`com.fasterxml.jackson` 21 faylda), `TestRestTemplate`, `HealthIndicator`, `RestClientCustomizer`, `StructuredLoggingJsonMembersCustomizer`, `AutoConfigureObservability` importlari, Flyway va Testcontainers bog'liqliklari, `springdoc` ning mos versiyasi.
+3. `./mvnw spotless:check verify`, `LogRedactionTest` va `MetricsContractIT` (log va metrika nomlari o'zgarishi mumkin) hamda ikkala Docker image yig'ilishi o'tmaguncha merge qilmang.

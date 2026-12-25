@@ -17,6 +17,10 @@ Telegram Bot API da bir qator qat'iy cheklovlar mavjud: `chat_member` va `messag
    - `"1"` (versiya, 1 bayt) + `<actionCode>` (`B`=BAN, `U`=UNBAN, `W`=WATCH, `F`=FALSE_POSITIVE, 1 bayt) + `<alertIdBase64Url>` (22 bayt) + `<sigBase64Url>` (22 bayt) = jami **46 ASCII bayt** (Telegram 64-bayt limitidan ancha kichik).
    - Tekshirish doimiy vaqtda (`MessageDigest.isEqual`) amalga oshiriladi; noto'g'ri imzo rad etiladi va audit/logga yoziladi.
 4. **Rate limiting:** Bitta chatga >= 1000 ms interval (konfiguratsiyada) bilan outbound navbat va `429 retry_after` hurmat qilinadi.
+5. **Telegram chaqiruvi DB tranzaksiyasidan tashqarida:** ban avval qisqa tranzaksiyada band qilinadi (`moderation_decisions.pending_until`, 2 daqiqa), so'ng `banChatMember` chaqiriladi va ikkinchi tranzaksiyada tasdiqlanadi. Rad etilsa band bekor qilinadi, jarayon yiqilsa muddat o'tgach keyingi bosish uni yakunlaydi.
+6. **Alert yo'qolmasligi:** `message to edit not found` da alert yangi xabar qilib yuboriladi; `401/403/404` va `chat not found` da alert va ogohlantirishlar urinishlar hisobisiz kutadi. Tahrir bildirishnoma bermagani uchun daraja oshganda yoki alert qayta ochilganda javob xabari yuboriladi.
+7. **Bot almashishi:** update ID lari har bir botda alohida sanaladi, shuning uchun polling `offset` va `processed_updates` bot ID siga bog'langan.
+8. **Profil rasmi:** update'larda kelmaydi, `username`i yo'q yangi a'zo uchun `getUserProfilePhotos` bilan so'raladi. Javob bo'lmasa qiymat `NULL` (noma'lum) va `C2` berilmaydi.
 
 ## Alternatives Considered
 - `UUID.toString()` + hex HMAC: 36 + 64 = 100+ bayt, Telegram `400 BUTTON_DATA_INVALID` qaytaradi.

@@ -11,17 +11,19 @@
    - Barcha kiruvchi matnlar avval **kirill -> lotin** normalizatsiyasidan (apostrof va sheva shakllarini birlashtirish bilan) o'tkaziladi.
    - E.164 telefon raqami ajratiladi (`+998XXXXXXXXX` va 9-xonali lokal shakllar `90 123 45 67`, `91-123-45-67`).
    - Yo'nalishlar (`CHUST`, `POP`, `TOSHKENT`) morfologik qo'shimchalar bilan (`chustdan`, `popga`, `toshkentga`, `tashkent`, `toshken`) va yo'nalish juftligi (`CHUST->TOSHKENT`, `POP->TOSHKENT` va h.k.) ajratiladi.
-   - Toifalar: `PASSENGER_AVAILABLE` ("odam bor", "kishi bor", "yo'lovchi bor", "ketaman", "2 ta odam", "pochta emas" va h.k. — haydovchi/pochta markerlari bo'lmaganda), `DRIVER_OFFER` ("mashina bor", "bosh mashina", "joy bor", "gentra", "cobalt", "damas", "ketamiz"), `PARCEL` ("pochta bor", "yuk bor", "dori berib yuborish"), `OTHER`.
+   - Toifalar: `PASSENGER_AVAILABLE` ("odam bor", "kishi bor", "yo'lovchi bor", "ketaman", "2 ta odam", "pochta emas" va h.k. — haydovchi/pochta markerlari bo'lmaganda; mashina yoki joy so'rash ham shu yerga kiradi: "bo'sh mashina bormi", "joy bormi", "2 ta joy kerak"), `DRIVER_OFFER` ("mashina bor", "bosh mashina", "joy bor", "gentra", "cobalt", "damas", "ketamiz", yo'lovchi izlash: "1 ta odam kerak", "2 kishi kerak"), `PARCEL` ("pochta bor", "yuk bor", "dori berib yuborish"), `OTHER`.
 2. **SimHash (64-bit) barmoq izi:**
    - Telefon raqami va ortiqcha emojilar tozalangan normallashtirilgan so'z/shingle tokenlaridan 64-bit SimHash hisoblanadi; o'xshashlik `1.0 - (hammingDistance / 64.0)`.
    - Tashqi xabar bilan solishtirishda avval oxirgi 24 soat ichidagi `phone_hmac` yoki `(route, ad_day)` nomzodlari indekslangan holda olinadi, so'ng SimHash o'xshashligi hisoblanadi.
+   - **Kuchsiz moslik:** forward, umumiy telefon raqami yoki kamida 10 token bo'lmasa (qisqa, umumiy e'lon), moslik faqat nusxa `a2-max-delay-seconds` (30 s) ichida chiqsa hisoblanadi: ikki xil odam bir xil qisqa e'lon yozishi oddiy hol.
 3. **Risk darajalari va false-positive himoyasi:**
    - `CRITICAL`: kamida 2 ta mustaqil `A1` dalili (yoki `A3`).
    - `A3` (avtomatik nusxa): guruh e'loni tashqi manbaga matni deyarli o'zgarmagan holda (telefon raqami e'tiborga olinmaydi) va inson uchun imkonsiz darajada tez qayta joylangan; yakka o'zi `CRITICAL` beradi.
    - `HIGH`: 1 ta `A1` dalili.
    - `MEDIUM`: `A1` yo'q, lekin kamida 1 ta `B` signali (`B1`) + kamida 1 ta boshqa mustaqil `B`/`C` signali (faqat `C` signallari `MEDIUM` ga ko'tarilmaydi — doim `LOW` qoladi).
    - `LOW`: faqat `C` signallari yoki yakka `B1`.
-   - Oq ro'yxat (`whitelist` / "Xato") va adminlar uchun faqat `A1`/`A3` ogohlantirish chiqaradi; `B`/`C` signallari bostiriladi.
+   - Oq ro'yxat (`whitelist` / "Xato") va adminlar uchun faqat `A1`/`A3` ogohlantirish chiqaradi; `B`/`C` signallari bostiriladi. "Xato" qarorigacha yig'ilgan dalillar keyingi hisobga kirmaydi: faqat undan keyingi yangi `A1`/`A3` ogohlantiradi.
+   - **Eskirish:** `evidence-relevance-days` (30 kun) dan eski dalil jurnalda qoladi, lekin daraja, ball va manbalar soniga qo'shilmaydi. Istisno `C1`: u profil holati va bir marta yoziladi. Daraja yangi dalil kelganda qayta hisoblanadi.
    - Haydovchi/muallif o'z e'lonini o'zi boshqa guruhga joylasa (`originalAuthorId == externalAuthorId`), `A1` va `leak_matches` umuman yaratilmaydi.
 
 ## Alternatives Considered
