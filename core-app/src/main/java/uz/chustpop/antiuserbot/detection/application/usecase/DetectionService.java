@@ -19,6 +19,7 @@ import uz.chustpop.antiuserbot.detection.domain.RiskDecisionEngine;
 import uz.chustpop.antiuserbot.detection.domain.RiskDecisionEngine.EvidenceItem;
 import uz.chustpop.antiuserbot.detection.domain.RiskDecisionEngine.RiskEvaluationOutcome;
 import uz.chustpop.antiuserbot.detection.domain.RiskLevel;
+import uz.chustpop.antiuserbot.detection.domain.SignalCode;
 import uz.chustpop.antiuserbot.detection.domain.SignalEvaluator;
 import uz.chustpop.antiuserbot.detection.domain.SignalEvaluator.LeakSignalInput;
 import uz.chustpop.antiuserbot.detection.domain.SignalEvaluator.SignalEvaluationContext;
@@ -29,6 +30,7 @@ import uz.chustpop.antiuserbot.externalsource.domain.event.LeakDetectedEvent;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberQueryPort;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberQueryPort.MemberSnapshot;
 import uz.chustpop.antiuserbot.monitoring.domain.event.MemberActivityRecordedEvent;
+import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
 import uz.chustpop.antiuserbot.shared.domain.DetectionSettingsProvider;
 import uz.chustpop.antiuserbot.shared.domain.DetectionSettingsProvider.DetectionThresholds;
 import uz.chustpop.antiuserbot.shared.domain.UuidV7;
@@ -46,6 +48,7 @@ public class DetectionService {
     private final WhitelistLookup whitelistLookup;
     private final DetectionSettingsProvider settingsProvider;
     private final DetectionEventPublisher eventPublisher;
+    private final AntiUserbotProperties properties;
     private final Clock clock;
 
     public DetectionService(
@@ -56,6 +59,7 @@ public class DetectionService {
             WhitelistLookup whitelistLookup,
             DetectionSettingsProvider settingsProvider,
             DetectionEventPublisher eventPublisher,
+            AntiUserbotProperties properties,
             Clock clock) {
         this.signalEvaluators = signalEvaluators;
         this.evidenceRepository = evidenceRepository;
@@ -64,6 +68,7 @@ public class DetectionService {
         this.whitelistLookup = whitelistLookup;
         this.settingsProvider = settingsProvider;
         this.eventPublisher = eventPublisher;
+        this.properties = properties;
         this.clock = clock;
     }
 
@@ -116,7 +121,9 @@ public class DetectionService {
         // count twice, otherwise B2 fires for a single source).
         long distinctSourcesEstimate =
                 evidenceRepository.countDistinctLeakSourcesForMember(
-                        member.id(), event.externalSourceId());
+                        member.id(),
+                        event.externalSourceId(),
+                        latest(clearedAt(member.id()), relevantSince(now)));
 
         LeakSignalInput leakInput =
                 new LeakSignalInput(
@@ -189,10 +196,17 @@ public class DetectionService {
             return;
         }
 
-        Optional<Instant> clearedAt = whitelistLookup.findClearedAt(memberId);
+        Instant clearedAt = clearedAt(memberId);
+        Instant relevantSince = latest(clearedAt, relevantSince(now));
         List<StoredEvidence> stored =
                 evidenceRepository.findByMemberId(memberId).stream()
-                        .filter(e -> clearedAt.isEmpty() || e.createdAt().isAfter(clearedAt.get()))
+                        .filter(
+                                e ->
+                                        e.createdAt()
+                                                .isAfter(
+                                                        describesProfile(e)
+                                                                ? clearedAt
+                                                                : relevantSince))
                         .toList();
         List<EvidenceItem> items =
                 stored.stream()
@@ -253,5 +267,23 @@ public class DetectionService {
                             recentLines,
                             now));
         }
+    }
+
+    /** Evidence up to the last FALSE_POSITIVE decision was judged and dismissed by an admin. */
+    private Instant clearedAt(UUID memberId) {
+        return whitelistLookup.findClearedAt(memberId).orElse(Instant.EPOCH);
+    }
+
+    private Instant relevantSince(Instant now) {
+        return now.minus(Duration.ofDays(properties.detection().evidenceRelevanceDays()));
+    }
+
+    /** A link in the profile is recorded once and stays true, so it does not age like an event. */
+    private static boolean describesProfile(StoredEvidence evidence) {
+        return evidence.signalCode() == SignalCode.C1;
+    }
+
+    private static Instant latest(Instant a, Instant b) {
+        return a.isAfter(b) ? a : b;
     }
 }

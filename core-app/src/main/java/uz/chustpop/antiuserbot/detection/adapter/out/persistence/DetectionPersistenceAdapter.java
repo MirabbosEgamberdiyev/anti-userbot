@@ -78,14 +78,15 @@ public class DetectionPersistenceAdapter implements EvidenceRepository, RiskAsse
     }
 
     @Override
-    public long countDistinctLeakSourcesForMember(UUID memberId, UUID currentSourceId) {
+    public long countDistinctLeakSourcesForMember(
+            UUID memberId, UUID currentSourceId, Instant since) {
         Long count =
                 jdbcTemplate.queryForObject(
                         """
                 SELECT count(DISTINCT source_id) FROM (
                     SELECT details->>'externalSourceId' AS source_id
                     FROM evidence
-                    WHERE member_id = ? AND signal_code = 'A1'
+                    WHERE member_id = ? AND signal_code = 'A1' AND created_at > ?
                     UNION ALL
                     SELECT CAST(? AS text)
                 ) s
@@ -93,6 +94,7 @@ public class DetectionPersistenceAdapter implements EvidenceRepository, RiskAsse
                 """,
                         Long.class,
                         memberId,
+                        Timestamp.from(since),
                         currentSourceId == null ? null : currentSourceId.toString());
         return count != null ? count : 0L;
     }

@@ -32,7 +32,7 @@ class HmacCallbackTokenServiceTest {
                                     "YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU=",
                                     null),
                             new AntiUserbotProperties.DetectionProperties(
-                                    0.85, 24, 30, 3, 5, 5, 72, 24, 7, 24, 10, 90, 365, 10L),
+                                    0.85, 24, 30, 3, 5, 5, 72, 24, 7, 24, 10, 90, 365, 10L, 30),
                             null,
                             null));
 

@@ -77,9 +77,11 @@ public record AntiUserbotProperties(
             @Positive int workerHeartbeatTimeoutMinutes,
             @Positive int retentionMessagesDays,
             @Positive int retentionEvidenceDays,
-            long a3MaxDelaySeconds) {
+            long a3MaxDelaySeconds,
+            int evidenceRelevanceDays) {
         public DetectionProperties {
             a3MaxDelaySeconds = a3MaxDelaySeconds <= 0 ? 10L : a3MaxDelaySeconds;
+            evidenceRelevanceDays = evidenceRelevanceDays <= 0 ? 30 : evidenceRelevanceDays;
         }
     }
 

@@ -12,8 +12,11 @@ public interface EvidenceRepository {
 
     List<StoredEvidence> findByMemberId(UUID memberId);
 
-    /** Distinct external sources with A1 evidence for the member, counting the current one. */
-    long countDistinctLeakSourcesForMember(UUID memberId, UUID currentSourceId);
+    /**
+     * Distinct external sources with A1 evidence recorded for the member after {@code since},
+     * counting the current one.
+     */
+    long countDistinctLeakSourcesForMember(UUID memberId, UUID currentSourceId, Instant since);
 
     record NewEvidence(
             UUID id,

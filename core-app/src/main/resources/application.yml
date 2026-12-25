@@ -120,6 +120,8 @@ anti-userbot:
     worker-heartbeat-timeout-minutes: 10
     retention-messages-days: 90
     retention-evidence-days: 365
+    # Evidence older than this stays on record but no longer raises the risk level.
+    evidence-relevance-days: 30
     a3-max-delay-seconds: 10
   ops:
     monitor-worker-base-url: ${MONITOR_WORKER_BASE_URL:}
