@@ -323,6 +323,11 @@ public class AlertOutboxService {
                 outboxRepository.deferWithoutAttempt(
                         task.id(), retryAt, "429 retry_after=" + rl.retryAfterSeconds(), now);
             }
+            case TelegramSendResult.TransientFailure tf
+                    when mustDeliver(task) && task.attempts() >= MAX_ATTEMPTS ->
+                    // An outage, however long, says nothing about the task itself.
+                    outboxRepository.deferWithoutAttempt(
+                            task.id(), now.plus(REJECTED_RETRY_DELAY), tf.reason(), now);
             case TelegramSendResult.TransientFailure tf ->
                     scheduleRetryOrFail(task, tf.reason(), now);
             case TelegramSendResult.PermanentFailure pf

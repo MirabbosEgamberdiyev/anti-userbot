@@ -157,6 +157,24 @@ class AlertDeliveryIT extends TelegramFlowTestSupport {
     }
 
     @Test
+    void alertSurvivesALongTelegramOutage() {
+        TELEGRAM_MOCK.stubFor(
+                post(urlPathEqualTo(API + "/sendMessage")).willReturn(aResponse().withStatus(503)));
+        leakAgain(1700L, AD_ONE);
+        jdbcTemplate.update("UPDATE outbox_tasks SET attempts = 25 WHERE status = 'PENDING'");
+        makeWaitingTasksDue();
+        drainOutbox();
+        assertThat(failedTasks()).isZero();
+
+        TELEGRAM_MOCK.resetRequests();
+        stubOk("/sendMessage", "{\"ok\":true,\"result\":{\"message_id\":7777}}");
+        makeWaitingTasksDue();
+        drainOutbox();
+
+        assertThat(sentMessages()).anySatisfy(body -> assertThat(body).contains("Risk: "));
+    }
+
+    @Test
     void waitingAlertFollowsTheAdminChatToItsNewId() {
         UUID alertId = createDeliveredAlert(66031L, LEAKER, 1690L);
         jdbcTemplate.update("UPDATE admin_alerts SET admin_chat_id = -42");
