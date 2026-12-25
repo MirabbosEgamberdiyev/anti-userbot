@@ -8,6 +8,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -19,14 +20,19 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.sql.SQLException;
+import java.sql.SQLTransientConnectionException;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.client.RestClient;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.ProcessTelegramUpdateUseCase;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.ProcessTelegramUpdateUseCase.TelegramUpdateCommand;
@@ -316,6 +322,58 @@ class TelegramPollingRunnerTest {
                                 .counter()
                                 .count())
                 .isEqualTo(1.0);
+    }
+
+    @Test
+    void databaseOutageNeverCostsAnUpdateHoweverLongItLasts() {
+        int outagePolls = UpdateFailureTracker.MAX_ATTEMPTS * 3;
+        AtomicInteger calls = new AtomicInteger();
+        when(processUseCase.process(any()))
+                .thenAnswer(
+                        inv -> {
+                            if (calls.incrementAndGet() <= outagePolls) {
+                                throw new CannotCreateTransactionException(
+                                        "Could not open JDBC Connection for transaction",
+                                        new SQLTransientConnectionException("pool timeout"));
+                            }
+                            return true;
+                        });
+        stubUpdates(0, "[" + groupMessage(810, 4) + "]");
+
+        for (int i = 0; i < outagePolls; i++) {
+            assertThatThrownBy(() -> poller.pollOnce(0))
+                    .isInstanceOf(TelegramPollingRunner.UpdateRetryPendingException.class);
+        }
+        verify(runtimeStateRepository, never()).savePollingNextOffset(anyLong(), any());
+
+        assertThat(poller.pollOnce(0)).isEqualTo(1);
+        verify(runtimeStateRepository).savePollingNextOffset(eq(811L), any());
+    }
+
+    @Test
+    void outageAttemptsDoNotUseUpTheAttemptsOfAPoisonUpdate() {
+        AtomicInteger calls = new AtomicInteger();
+        when(processUseCase.process(any()))
+                .thenAnswer(
+                        inv -> {
+                            if (calls.incrementAndGet() <= UpdateFailureTracker.MAX_ATTEMPTS) {
+                                throw new DataAccessResourceFailureException(
+                                        "terminating connection",
+                                        new SQLException("admin shutdown", "57P01"));
+                            }
+                            // A value PostgreSQL can never store: Spring reports it as a resource
+                            // failure too, but the update itself is at fault.
+                            throw new DataAccessResourceFailureException(
+                                    "program limit", new SQLException("index row size", "54000"));
+                        });
+        stubUpdates(0, "[" + groupMessage(820, 5) + "]");
+
+        for (int i = 1; i < UpdateFailureTracker.MAX_ATTEMPTS * 2; i++) {
+            assertThatThrownBy(() -> poller.pollOnce(0))
+                    .isInstanceOf(TelegramPollingRunner.UpdateRetryPendingException.class);
+        }
+        assertThat(poller.pollOnce(0)).isZero();
+        verify(runtimeStateRepository).savePollingNextOffset(eq(821L), any());
     }
 
     @Test

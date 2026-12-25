@@ -13,6 +13,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.CannotCreateTransactionException;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
 
 class TelegramWebhookControllerTest {
@@ -86,6 +87,18 @@ class TelegramWebhookControllerTest {
                                 .counter()
                                 .count())
                 .isEqualTo(1.0);
+    }
+
+    @Test
+    void databaseOutageIsAnsweredWith500UntilTelegramCanDeliverTheUpdate() {
+        doThrow(new CannotCreateTransactionException("no connection"))
+                .when(dispatcher)
+                .dispatch(any());
+
+        for (int i = 0; i < UpdateFailureTracker.MAX_ATTEMPTS * 3; i++) {
+            assertThat(controller.handleWebhook("hook-secret", update(43)).getStatusCode())
+                    .isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        }
     }
 
     @Test

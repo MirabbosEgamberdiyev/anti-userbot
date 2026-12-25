@@ -18,7 +18,7 @@ import uz.chustpop.antiuserbot.shared.domain.LogSanitizer;
  * Telegram webhook endpoint. A failed update is answered with 500 so that Telegram redelivers it
  * (processing is idempotent per {@code update_id}); after {@link UpdateFailureTracker#MAX_ATTEMPTS}
  * failures of the same update it is acknowledged with 200 so a poison update cannot block the queue
- * forever.
+ * forever. Failures caused by a database outage are not counted.
  */
 @RestController
 @RequestMapping("/telegram")
@@ -57,7 +57,7 @@ public class TelegramWebhookController {
             failureTracker.clear(payload.updateId());
             return ResponseEntity.ok().build();
         } catch (RuntimeException ex) {
-            boolean retry = failureTracker.recordFailure(payload.updateId(), "webhook");
+            boolean retry = failureTracker.recordFailure(payload.updateId(), "webhook", ex);
             log.error(
                     "Failed processing Telegram updateId={} (redeliver={}): {}",
                     payload.updateId(),

@@ -237,7 +237,7 @@ public class TelegramPollingRunner implements SmartLifecycle {
                 failureTracker.clear(updateId);
                 processed++;
             } catch (RuntimeException ex) {
-                if (failureTracker.recordFailure(updateId, "polling")) {
+                if (failureTracker.recordFailure(updateId, "polling", ex)) {
                     // Keep the offset at this update so getUpdates redelivers it (and everything
                     // after it, in order) on the next poll.
                     log.warn(
