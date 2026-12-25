@@ -3,9 +3,11 @@ package uz.chustpop.antiuserbot.worker.tdlib;
 import it.tdlight.client.GenericResultHandler;
 import it.tdlight.jni.TdApi;
 import java.util.Collection;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
 import uz.chustpop.antiuserbot.worker.client.CoreAppHttpClient.ActiveSourceDto;
 
 /**
@@ -14,9 +16,13 @@ import uz.chustpop.antiuserbot.worker.client.CoreAppHttpClient.ActiveSourceDto;
  */
 final class SourceChatOpener {
 
+    /** One failed refresh may be a passing network error. */
+    private static final int FAILURES_TO_REPORT = 3;
+
     private final RequestSender sender;
     private final BiConsumer<String, TdApi.Error> errorHandler;
     private final Set<Long> openedChatIds = ConcurrentHashMap.newKeySet();
+    private final Map<Long, Integer> failuresInARow = new ConcurrentHashMap<>();
 
     SourceChatOpener(RequestSender sender, BiConsumer<String, TdApi.Error> errorHandler) {
         this.sender = sender;
@@ -24,6 +30,9 @@ final class SourceChatOpener {
     }
 
     void openMissing(Collection<ActiveSourceDto> sources) {
+        failuresInARow
+                .keySet()
+                .retainAll(sources.stream().map(ActiveSourceDto::telegramChatId).toList());
         for (ActiveSourceDto source : sources) {
             if (!openedChatIds.add(source.telegramChatId())) {
                 continue;
@@ -34,6 +43,14 @@ final class SourceChatOpener {
                 open(source);
             }
         }
+    }
+
+    /** Sources that keep failing to open: nothing posted there reaches the worker. */
+    Set<Long> unopenedChatIds() {
+        return failuresInARow.entrySet().stream()
+                .filter(e -> e.getValue() >= FAILURES_TO_REPORT)
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     /** A new TDLib session has no open chats. */
@@ -61,6 +78,9 @@ final class SourceChatOpener {
                     if (result.isError()) {
                         errorHandler.accept("OpenChat", result.getError());
                         openedChatIds.remove(source.telegramChatId());
+                        failuresInARow.merge(source.telegramChatId(), 1, Integer::sum);
+                    } else {
+                        failuresInARow.remove(source.telegramChatId());
                     }
                 });
     }

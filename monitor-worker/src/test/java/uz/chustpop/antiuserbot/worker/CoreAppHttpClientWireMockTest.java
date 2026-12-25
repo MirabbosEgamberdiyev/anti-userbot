@@ -3,6 +3,7 @@ package uz.chustpop.antiuserbot.worker;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
@@ -14,6 +15,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -102,10 +104,14 @@ class CoreAppHttpClientWireMockTest {
                 post(urlPathEqualTo("/internal/v1/monitor-worker/heartbeat"))
                         .willReturn(aResponse().withStatus(200)));
 
+        relay.registerUnopenedSources(() -> Set.of(-100555L));
         relay.sendHeartbeatAndDrainRetries();
         assertThat(relay.queuedMessages()).isZero();
         wireMock.verify(2, postRequestedFor(urlPathEqualTo("/internal/v1/external-messages")));
         wireMock.verify(
-                1, postRequestedFor(urlPathEqualTo("/internal/v1/monitor-worker/heartbeat")));
+                1,
+                postRequestedFor(urlPathEqualTo("/internal/v1/monitor-worker/heartbeat"))
+                        .withRequestBody(
+                                matchingJsonPath("$.unopenedSourceChatIds[?(@ == -100555)]")));
     }
 }

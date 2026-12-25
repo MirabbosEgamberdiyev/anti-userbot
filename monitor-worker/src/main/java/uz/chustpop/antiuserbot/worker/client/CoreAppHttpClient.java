@@ -2,6 +2,7 @@ package uz.chustpop.antiuserbot.worker.client;
 
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -44,7 +45,7 @@ public class CoreAppHttpClient {
     }
 
     public void sendHeartbeat(String workerId, String status, int activeSourcesCount) {
-        sendHeartbeat(workerId, status, activeSourcesCount, null, null);
+        sendHeartbeat(workerId, status, activeSourcesCount, null, null, null);
     }
 
     public void sendHeartbeat(
@@ -52,13 +53,21 @@ public class CoreAppHttpClient {
             String status,
             int activeSourcesCount,
             String authState,
-            String detail) {
+            String detail,
+            Collection<Long> unopenedSourceChatIds) {
         restClient
                 .post()
                 .uri("/internal/v1/monitor-worker/heartbeat")
                 .header(SECRET_HEADER, internalSecret)
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(new HeartbeatPayload(workerId, status, activeSourcesCount, authState, detail))
+                .body(
+                        new HeartbeatPayload(
+                                workerId,
+                                status,
+                                activeSourcesCount,
+                                authState,
+                                detail,
+                                unopenedSourceChatIds))
                 .retrieve()
                 .toBodilessEntity();
     }
@@ -112,5 +121,6 @@ public class CoreAppHttpClient {
             String status,
             int activeSourcesCount,
             String authState,
-            String detail) {}
+            String detail,
+            Collection<Long> unopenedSourceChatIds) {}
 }

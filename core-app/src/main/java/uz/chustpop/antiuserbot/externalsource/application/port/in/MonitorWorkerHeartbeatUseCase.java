@@ -1,6 +1,7 @@
 package uz.chustpop.antiuserbot.externalsource.application.port.in;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 public interface MonitorWorkerHeartbeatUseCase {
@@ -17,6 +18,9 @@ public interface MonitorWorkerHeartbeatUseCase {
             int activeSourcesCount,
             String authState,
             String detail);
+
+    /** Reports sources that a connected worker cannot open; each failure is announced once. */
+    void recordUnopenedSources(List<Long> chatIds);
 
     Optional<WorkerStatusView> latestStatus();
 

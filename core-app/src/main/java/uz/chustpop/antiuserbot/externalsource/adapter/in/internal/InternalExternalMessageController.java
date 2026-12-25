@@ -66,6 +66,9 @@ public class InternalExternalMessageController {
                 request.activeSourcesCount(),
                 request.authState(),
                 request.detail());
+        if (request.unopenedSourceChatIds() != null) {
+            heartbeatUseCase.recordUnopenedSources(request.unopenedSourceChatIds());
+        }
     }
 
     public record ExternalMessageRequest(
@@ -85,5 +88,6 @@ public class InternalExternalMessageController {
             @NotBlank @Pattern(regexp = "STARTING|UP|DOWN|AUTH_REQUIRED|DEGRADED") String status,
             @PositiveOrZero int activeSourcesCount,
             @Size(max = 64) String authState,
-            @Size(max = 500) String detail) {}
+            @Size(max = 500) String detail,
+            List<@NotNull Long> unopenedSourceChatIds) {}
 }

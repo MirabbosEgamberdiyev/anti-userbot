@@ -23,6 +23,7 @@ import java.util.concurrent.LinkedBlockingDeque;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -67,6 +68,7 @@ public class PassiveExternalMessageRelay {
     private final AtomicReference<String> tdlibDetail;
     private final AtomicReference<Consumer<List<ActiveSourceDto>>> sourcesUpdatedListener =
             new AtomicReference<>();
+    private volatile Supplier<Set<Long>> unopenedSources = Set::of;
     // Heartbeats triggered by TDLib state changes run here, never on the TDLib callback thread.
     private final ExecutorService heartbeatExecutor =
             Executors.newSingleThreadExecutor(
@@ -120,7 +122,8 @@ public class PassiveExternalMessageRelay {
                     tdlibStatus.get(),
                     activeSourcesRef.get().size(),
                     tdlibAuthState.get(),
-                    tdlibDetail.get());
+                    tdlibDetail.get(),
+                    unopenedSources.get());
         } catch (Exception ex) {
             log.debug("Immediate heartbeat push skipped: {}", ex.getMessage());
         }
@@ -140,6 +143,11 @@ public class PassiveExternalMessageRelay {
 
     public void registerSourcesUpdatedListener(Consumer<List<ActiveSourceDto>> listener) {
         sourcesUpdatedListener.set(listener);
+    }
+
+    /** Heartbeats name the sources that cannot be opened, so that admins hear about them. */
+    public void registerUnopenedSources(Supplier<Set<Long>> supplier) {
+        unopenedSources = supplier;
     }
 
     public Set<Long> trackedChatIds() {
@@ -296,7 +304,8 @@ public class PassiveExternalMessageRelay {
                     tdlibStatus.get(),
                     activeSourcesRef.get().size(),
                     tdlibAuthState.get(),
-                    tdlibDetail.get());
+                    tdlibDetail.get(),
+                    unopenedSources.get());
         } catch (Exception ex) {
             log.warn("Failed sending heartbeat to core-app: {}", ex.getMessage());
         }

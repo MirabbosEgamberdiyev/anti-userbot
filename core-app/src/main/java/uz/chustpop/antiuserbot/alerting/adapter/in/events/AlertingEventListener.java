@@ -6,6 +6,7 @@ import uz.chustpop.antiuserbot.alerting.application.usecase.AlertingService;
 import uz.chustpop.antiuserbot.alerting.application.usecase.SourceLeakNoticeService;
 import uz.chustpop.antiuserbot.detection.domain.event.RiskEvaluatedEvent;
 import uz.chustpop.antiuserbot.externalsource.domain.event.LeakDetectedEvent;
+import uz.chustpop.antiuserbot.externalsource.domain.event.SourcesUnavailableEvent;
 import uz.chustpop.antiuserbot.externalsource.domain.event.WorkerHealthChangedEvent;
 
 @Component
@@ -33,6 +34,15 @@ public class AlertingEventListener {
         if (event.externalAuthorMemberId() == null || !event.externalAuthorInGroup()) {
             sourceLeakNoticeService.notifyAdmins(event);
         }
+    }
+
+    @EventListener
+    public void onSourcesUnavailable(SourcesUnavailableEvent event) {
+        alertingService.sendAdminWarning(
+                "DIQQAT: worker quyidagi tashqi manbalarni ocha olmayapti, ular kuzatilmayapti:\n- "
+                        + String.join("\n- ", event.sources())
+                        + "\n\nYopiq manbaga worker akkauntini qo'lda a'zo qiling. Username"
+                        + " o'zgargan bo'lsa manbani /add_source bilan qayta qo'shing.");
     }
 
     @EventListener

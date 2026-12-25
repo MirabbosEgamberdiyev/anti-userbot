@@ -110,6 +110,7 @@ public class TdlibPassiveMonitorClient {
 
         clientFactory = new SimpleTelegramClientFactory();
         relay.registerSourcesUpdatedListener(this::ensureSourcesOpened);
+        relay.registerUnopenedSources(chatOpener::unopenedChatIds);
         authCoordinator.registerRetrySender(this::sendAuthAnswer);
         buildClient();
         log.info("TDLib passive monitor client initialized with headless auth coordinator");

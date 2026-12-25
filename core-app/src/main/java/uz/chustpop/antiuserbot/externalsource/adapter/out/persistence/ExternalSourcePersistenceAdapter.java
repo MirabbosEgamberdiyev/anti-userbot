@@ -482,6 +482,28 @@ public class ExternalSourcePersistenceAdapter
     }
 
     @Override
+    public List<String> markUnopenedSources(List<Long> chatIds, Instant now) {
+        Long[] unopened = chatIds.toArray(Long[]::new);
+        jdbcTemplate.update(
+                """
+                UPDATE external_sources SET unopened_notified_at = NULL
+                WHERE unopened_notified_at IS NOT NULL AND telegram_chat_id <> ALL (?)
+                """,
+                (Object) unopened);
+        return jdbcTemplate.queryForList(
+                """
+                UPDATE external_sources SET unopened_notified_at = ?
+                WHERE telegram_chat_id = ANY (?)
+                  AND status = 'ACTIVE'
+                  AND unopened_notified_at IS NULL
+                RETURNING title || COALESCE(' (@' || username || ')', '')
+                """,
+                String.class,
+                Timestamp.from(now),
+                unopened);
+    }
+
+    @Override
     public Optional<WorkerStatusView> findLatest() {
         return jdbcTemplate
                 .query(

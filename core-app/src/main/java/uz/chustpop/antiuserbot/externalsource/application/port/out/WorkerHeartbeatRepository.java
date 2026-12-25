@@ -20,6 +20,13 @@ public interface WorkerHeartbeatRepository {
             Instant stuckSince,
             Instant now);
 
+    /**
+     * Remembers which active sources the worker cannot open.
+     *
+     * @return labels of those that admins were not told about yet
+     */
+    List<String> markUnopenedSources(List<Long> chatIds, Instant now);
+
     Optional<WorkerStatusView> findLatest();
 
     boolean tryAcquireStaleCheckLock();

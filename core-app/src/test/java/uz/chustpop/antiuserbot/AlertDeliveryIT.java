@@ -193,6 +193,23 @@ class AlertDeliveryIT extends TelegramFlowTestSupport {
     }
 
     @Test
+    void sourceTheWorkerCannotOpenIsReportedOncePerFailure() {
+        long chatId =
+                jdbcTemplate.queryForObject(
+                        "SELECT telegram_chat_id FROM external_sources LIMIT 1", Long.class);
+        heartbeats.recordUnopenedSources(List.of(chatId));
+        heartbeats.recordUnopenedSources(List.of(chatId));
+        drainOutbox();
+        assertThat(sentMessages()).hasSize(1);
+        assertThat(sentMessages().getFirst()).contains("@raqobat_taxi");
+
+        heartbeats.recordUnopenedSources(List.of());
+        heartbeats.recordUnopenedSources(List.of(chatId));
+        drainOutbox();
+        assertThat(sentMessages()).hasSize(2);
+    }
+
+    @Test
     void everyLoginStepOfTheWorkerIsAnnouncedOnce() {
         heartbeats.recordHeartbeat("worker-1", "AUTH_REQUIRED", 1, "WAIT_CODE", "kod kutilmoqda");
         heartbeats.recordHeartbeat("worker-1", "AUTH_REQUIRED", 1, "WAIT_CODE", "kod kutilmoqda");

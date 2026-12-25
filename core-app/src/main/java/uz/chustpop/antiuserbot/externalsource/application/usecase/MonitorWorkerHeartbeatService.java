@@ -12,6 +12,7 @@ import uz.chustpop.antiuserbot.externalsource.application.port.out.ExternalSourc
 import uz.chustpop.antiuserbot.externalsource.application.port.out.ExternalSourceMetrics;
 import uz.chustpop.antiuserbot.externalsource.application.port.out.WorkerHeartbeatRepository;
 import uz.chustpop.antiuserbot.externalsource.application.port.out.WorkerHeartbeatRepository.HeartbeatTransition;
+import uz.chustpop.antiuserbot.externalsource.domain.event.SourcesUnavailableEvent;
 import uz.chustpop.antiuserbot.externalsource.domain.event.WorkerHealthChangedEvent;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
 
@@ -69,6 +70,15 @@ public class MonitorWorkerHeartbeatService implements MonitorWorkerHeartbeatUseC
         } else if (transition.newlyUnhealthyAlert()) {
             eventPublisher.publishWorkerHealthChanged(
                     new WorkerHealthChangedEvent(workerId, false, status, authState, detail, now));
+        }
+    }
+
+    @Override
+    @Transactional
+    public void recordUnopenedSources(List<Long> chatIds) {
+        List<String> newlyUnopened = repository.markUnopenedSources(chatIds, clock.instant());
+        if (!newlyUnopened.isEmpty()) {
+            eventPublisher.publishSourcesUnavailable(new SourcesUnavailableEvent(newlyUnopened));
         }
     }
 

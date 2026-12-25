@@ -70,6 +70,21 @@ class SourceChatOpenerTest {
         assertThat(openedIds()).containsExactly(CHAT_ID);
     }
 
+    @Test
+    void sourceThatKeepsFailingIsReportedUntilItOpens() {
+        telegram = request -> new TdApi.Error(400, "Chat not found");
+        refreshSources();
+        assertThat(opener.unopenedChatIds()).isEmpty();
+        refreshSources();
+        refreshSources();
+        assertThat(opener.unopenedChatIds()).containsExactly(CHAT_ID);
+
+        telegram =
+                request -> request instanceof TdApi.SearchPublicChat ? chat() : new TdApi.Ok();
+        refreshSources();
+        assertThat(opener.unopenedChatIds()).isEmpty();
+    }
+
     private List<Long> openedIds() {
         return requests.stream()
                 .filter(TdApi.OpenChat.class::isInstance)
