@@ -1,6 +1,8 @@
 package uz.chustpop.antiuserbot.shared.domain;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 
@@ -24,12 +26,18 @@ public final class PhoneNumberScanner {
                     "90", "91", "93", "94", "95", "97", "98", "99", "88", "77", "50", "55", "33",
                     "20", "71", "78");
 
+    /** How people group the nine digits, see {@link #grouping}. */
+    private static final Set<String> USUAL_GROUPINGS = Set.of("9", "27", "234", "2322", "522");
+
     private static final int MAX_SEPARATORS_BETWEEN_DIGITS = 4;
 
     /** A phone found in the text: {@code [start, end)} char range and the E.164 form. */
     public record PhoneMatch(int start, int end, String e164) {}
 
     private record DigitToken(int digit, int start, int end, int group) {}
+
+    /** One way to cut a phone out of a digit run; a higher score looks more like a phone. */
+    private record Candidate(int from, int length, String national, int score) {}
 
     private PhoneNumberScanner() {}
 
@@ -61,54 +69,94 @@ public final class PhoneNumberScanner {
         return result;
     }
 
+    /**
+     * Times, dates and counts often stand right before a phone ("20:00 +998 90 123 45 67"), so one
+     * run can be cut into nine digits in several ways. The most phone-like cut wins, not the
+     * leftmost one.
+     */
     private static void findInRun(
             List<DigitToken> run, boolean requireKnownOperator, List<PhoneMatch> out) {
-        int i = 0;
-        while (i < run.size()) {
-            if (!startsGroup(run, i)) {
-                i++;
-                continue;
+        List<Candidate> candidates = new ArrayList<>();
+        for (int i = 0; i < run.size(); i++) {
+            if (startsGroup(run, i)) {
+                addCandidate(run, i, 12, requireKnownOperator, candidates);
+                addCandidate(run, i, 9, requireKnownOperator, candidates);
             }
-            int consumed = tryMatch(run, i, 12, true, requireKnownOperator, out);
-            if (consumed == 0) {
-                consumed = tryMatch(run, i, 9, false, requireKnownOperator, out);
+        }
+        candidates.sort(
+                Comparator.comparingInt(Candidate::score)
+                        .reversed()
+                        .thenComparingInt(Candidate::from));
+        boolean[] taken = new boolean[run.size()];
+        List<Candidate> chosen = new ArrayList<>();
+        for (Candidate candidate : candidates) {
+            if (isFree(taken, candidate)) {
+                Arrays.fill(taken, candidate.from(), candidate.from() + candidate.length(), true);
+                chosen.add(candidate);
             }
-            i += consumed == 0 ? 1 : consumed;
+        }
+        chosen.sort(Comparator.comparingInt(Candidate::from));
+        for (Candidate c : chosen) {
+            out.add(
+                    new PhoneMatch(
+                            run.get(c.from()).start(),
+                            run.get(c.from() + c.length() - 1).end(),
+                            "+998" + c.national()));
         }
     }
 
-    private static int tryMatch(
+    private static boolean isFree(boolean[] taken, Candidate candidate) {
+        for (int k = candidate.from(); k < candidate.from() + candidate.length(); k++) {
+            if (taken[k]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void addCandidate(
             List<DigitToken> run,
             int from,
             int length,
-            boolean withCountryCode,
             boolean requireKnownOperator,
-            List<PhoneMatch> out) {
+            List<Candidate> out) {
         if (from + length > run.size() || !endsGroup(run, from + length - 1)) {
-            return 0;
+            return;
         }
         StringBuilder digits = new StringBuilder(length);
         for (int k = from; k < from + length; k++) {
             digits.append(run.get(k).digit());
         }
-        String national;
+        boolean withCountryCode = length == 12;
+        if (withCountryCode && !digits.toString().startsWith("998")) {
+            return;
+        }
+        String national = withCountryCode ? digits.substring(3) : digits.toString();
+        boolean knownOperator = OPERATOR_PREFIXES.contains(national.substring(0, 2));
+        if (requireKnownOperator && !knownOperator) {
+            return;
+        }
+        int score = knownOperator ? 1 : 0;
         if (withCountryCode) {
-            if (!digits.toString().startsWith("998")) {
-                return 0;
+            score += 4;
+        } else if (USUAL_GROUPINGS.contains(grouping(run, from, length))) {
+            score += 2;
+        }
+        out.add(new Candidate(from, length, national, score));
+    }
+
+    /** Sizes of the digit groups, e.g. "2322" for {@code 90 123 45 67}. */
+    private static String grouping(List<DigitToken> run, int from, int length) {
+        StringBuilder sizes = new StringBuilder();
+        int size = 0;
+        for (int k = from; k < from + length; k++) {
+            size++;
+            if (endsGroup(run, k)) {
+                sizes.append(size);
+                size = 0;
             }
-            national = digits.substring(3);
-        } else {
-            national = digits.toString();
         }
-        if (requireKnownOperator && !OPERATOR_PREFIXES.contains(national.substring(0, 2))) {
-            return 0;
-        }
-        out.add(
-                new PhoneMatch(
-                        run.get(from).start(),
-                        run.get(from + length - 1).end(),
-                        "+998" + national));
-        return length;
+        return sizes.toString();
     }
 
     private static boolean startsGroup(List<DigitToken> run, int index) {

@@ -12,6 +12,18 @@ class GenericAdMatchIT extends TelegramFlowTestSupport {
     private static final String GENERIC_AD = "Odam bor 1 kishi Chustdan Toshkentga";
 
     @Test
+    void sameDepartureTimeDoesNotMakeTwoAdsShareAPhone() {
+        long nowSec = Instant.now().getEpochSecond();
+        String ad = "Chustdan Toshkentga 1 kishi bor 20:00 +998 90 ";
+        sendGroupMessage(2200L, 2200L, 72001L, "Ali", ad + "111 22 33", nowSec - 600);
+
+        ingest(2200L, 72002L, ad + "777 88 99", Instant.ofEpochSecond(nowSec - 300));
+
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM leak_matches", Integer.class))
+                .isZero();
+    }
+
+    @Test
     void twoPassengersPostingTheSameShortAdWithoutPhonesAreNotALeak() {
         long nowSec = Instant.now().getEpochSecond();
         sendGroupMessage(1100L, 1100L, 61001L, "Ali", GENERIC_AD, nowSec - 1200);
