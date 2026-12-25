@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.DecisionAction;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.ModerationCommand;
+import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService.CallbackAction;
 
 /** The web panel names the member, not the alert; the decision must reach the alert anyway. */
 class WebPanelDecisionIT extends TelegramFlowTestSupport {
@@ -63,6 +64,31 @@ class WebPanelDecisionIT extends TelegramFlowTestSupport {
         decide(DecisionAction.FALSE_POSITIVE);
 
         assertThat(resolution(alertId)).isEqualTo("FALSE_POSITIVE");
+    }
+
+    @Test
+    void staleButtonDoesNotReopenABannedAlert() {
+        UUID alertId = createDeliveredAlert(69041L, LEAKER, 1950L);
+        postCallback(1960L, "cb-w2", 100001L, ALERT_MESSAGE_ID, ban(alertId));
+
+        // The other admin still sees the old keyboard.
+        postCallback(
+                1961L,
+                "cb-w3",
+                100001L,
+                ALERT_MESSAGE_ID,
+                callbackTokens.sign(alertId, CallbackAction.FALSE_POSITIVE));
+        postCallback(
+                1962L,
+                "cb-w4",
+                100001L,
+                ALERT_MESSAGE_ID,
+                callbackTokens.sign(alertId, CallbackAction.WATCH));
+
+        assertThat(resolution(alertId)).isEqualTo("BANNED");
+        assertThat(activeBans(LEAKER)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM whitelist", Integer.class))
+                .isZero();
     }
 
     private void decide(DecisionAction action) {

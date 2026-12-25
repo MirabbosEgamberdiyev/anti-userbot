@@ -313,10 +313,36 @@ public class ModerationService
         return switch (command.action()) {
             case BAN -> applyBan(member, command, now, firstDelivery);
             case UNBAN -> applyUnban(member, command, now, firstDelivery);
-            case WATCH -> decideOnce(firstDelivery, () -> applyWatch(member, command, now));
+            case WATCH ->
+                    decideOnce(
+                            firstDelivery,
+                            () -> unlessBanned(member, () -> applyWatch(member, command, now)));
             case FALSE_POSITIVE ->
-                    decideOnce(firstDelivery, () -> applyFalsePositive(member, command, now));
+                    decideOnce(
+                            firstDelivery,
+                            () ->
+                                    unlessBanned(
+                                            member,
+                                            () -> applyFalsePositive(member, command, now)));
         };
+    }
+
+    /** An old keyboard or page can still offer these; they would hide that the ban is in force. */
+    private DecisionResult unlessBanned(MemberSnapshot member, Supplier<DecisionResult> decision) {
+        boolean banned =
+                decisionRepository
+                        .findActiveBan(member.id())
+                        .filter(ban -> !ban.abandoned(clock.instant()))
+                        .isPresent();
+        return banned
+                ? new DecisionResult(
+                        false,
+                        true,
+                        false,
+                        "ALREADY_BANNED",
+                        "A'zo ban qilingan. Avval bandan chiqaring",
+                        null)
+                : decision.get();
     }
 
     private Optional<DecisionResult> decideOnce(
