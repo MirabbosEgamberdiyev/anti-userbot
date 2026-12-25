@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -224,5 +225,24 @@ class PassiveExternalMessageRelayTest {
                 // Same instant after the spool round trip (ISO or epoch, depending on the mapper).
                 .containsAnyOf(
                         "\"publishedAt\":\"2026-12-15T10:00:00Z\"", "\"publishedAt\":1797328800.0");
+    }
+
+    @Test
+    void sourcesAreKnownAfterARestartWhileCoreAppIsDown() {
+        wireMock.stubFor(
+                get(urlPathEqualTo("/internal/v1/external-sources/active"))
+                        .willReturn(aResponse().withStatus(503)));
+        PassiveExternalMessageRelay restarted =
+                new PassiveExternalMessageRelay(client, props, new SimpleMeterRegistry());
+        List<Long> toOpen = new ArrayList<>();
+        restarted.registerSourcesUpdatedListener(
+                sources -> sources.forEach(s -> toOpen.add(s.telegramChatId())));
+        restarted.refreshActiveSources();
+
+        restarted.onIncomingExternalMessage(message(-100777L, 9L));
+
+        assertThat(restarted.queuedMessages()).isEqualTo(1);
+        assertThat(restarted.findTrackedSource(-100777L).username()).isEqualTo("tracked");
+        assertThat(toOpen).containsExactly(-100777L);
     }
 }

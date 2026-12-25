@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -48,6 +49,7 @@ public class PassiveExternalMessageRelay {
     static final int MAX_QUEUE = 10_000;
     private static final int MAX_PER_DRAIN = 500;
     private static final String SPOOL_FILE = "relay-spool.jsonl";
+    private static final String SOURCES_FILE = "active-sources.json";
 
     private final CoreAppHttpClient coreClient;
     private final MonitorWorkerProperties properties;
@@ -93,6 +95,7 @@ public class PassiveExternalMessageRelay {
         meterRegistry.counter("worker_messages_rejected_total");
         meterRegistry.counter("worker_messages_dropped_total");
         loadSpool();
+        loadSources();
     }
 
     public void updateTdlibStatus(String status) {
@@ -226,14 +229,62 @@ public class PassiveExternalMessageRelay {
             for (ActiveSourceDto src : latest) {
                 next.put(src.telegramChatId(), src);
             }
-            activeSourcesRef.set(Map.copyOf(next));
-            Consumer<List<ActiveSourceDto>> listener = sourcesUpdatedListener.get();
-            if (listener != null) {
-                listener.accept(latest);
+            Map<Long, ActiveSourceDto> previous = activeSourcesRef.getAndSet(Map.copyOf(next));
+            if (!previous.equals(next)) {
+                saveSources(latest);
             }
+            notifySourcesListener(latest);
         } catch (Exception ex) {
             log.warn("Failed refreshing active sources from core-app: {}", ex.getMessage());
+            // The chats known from before the restart are watched even while core-app is down.
+            notifySourcesListener(List.copyOf(activeSourcesRef.get().values()));
         }
+    }
+
+    private void notifySourcesListener(List<ActiveSourceDto> sources) {
+        Consumer<List<ActiveSourceDto>> listener = sourcesUpdatedListener.get();
+        if (listener == null) {
+            return;
+        }
+        try {
+            listener.accept(sources);
+        } catch (RuntimeException ex) {
+            log.warn("Opening the source chats failed: {}", ex.getMessage());
+        }
+    }
+
+    private void saveSources(List<ActiveSourceDto> sources) {
+        Path file = sourcesPath();
+        try {
+            Files.createDirectories(file.getParent());
+            Path temporary = file.resolveSibling(SOURCES_FILE + ".tmp");
+            spoolMapper.writeValue(temporary.toFile(), sources);
+            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException ex) {
+            log.warn("Could not remember the active sources: {}", ex.getMessage());
+        }
+    }
+
+    /** Without this every message would be ignored until core-app answers after a restart. */
+    private void loadSources() {
+        Path file = sourcesPath();
+        if (!Files.isRegularFile(file)) {
+            return;
+        }
+        try {
+            Map<Long, ActiveSourceDto> known = new HashMap<>();
+            for (ActiveSourceDto source :
+                    spoolMapper.readValue(file.toFile(), ActiveSourceDto[].class)) {
+                known.put(source.telegramChatId(), source);
+            }
+            activeSourcesRef.set(Map.copyOf(known));
+        } catch (IOException | RuntimeException ex) {
+            log.warn("Could not read the remembered sources: {}", ex.getMessage());
+        }
+    }
+
+    private Path sourcesPath() {
+        return Path.of(properties.tdlib().sessionDir()).resolve(SOURCES_FILE);
     }
 
     @Scheduled(fixedDelayString = "${monitor-worker.tdlib.heartbeat-interval-ms:30000}")

@@ -82,7 +82,7 @@ Deploydan so'ng test guruhida bot hech qachon ko'rmagan `user_id` bilan `getChat
 4. Admin chatda `/tdlib_code 12345` yuboring (bot xabarni avtomatik o'chiradi va worker'ga uzatadi). Agar 2FA parol yoqilgan bo'lsa `/tdlib_password <parol>` yuboring.
 5. Sessiya `tdlib_session` Docker volume'ida saqlanadi; keyingi restartlarda qayta login so'ramaydi.
 6. Sessiya boshqa qurilmadan yopilsa (`AuthorizationStateClosed`) worker klientni avtomatik qayta quradi (15 s dan 10 daqiqagacha backoff) va admin chatga yana `WAIT_CODE` keladi. `FLOOD_WAIT` da worker `DEGRADED` holatga o'tadi va kutish tugagach o'zi `UP` ga qaytadi.
-7. Core-app vaqtincha ishlamasa worker xabarlarni xotirada navbatda saqlaydi (10 000 tagacha) va to'xtatilganda `tdlib_session` ichidagi `relay-spool.jsonl` ga yozib, keyingi startda qayta yuboradi.
+7. Core-app vaqtincha ishlamasa worker xabarlarni xotirada navbatda saqlaydi (10 000 tagacha) va to'xtatilganda `tdlib_session` ichidagi `relay-spool.jsonl` ga yozib, keyingi startda qayta yuboradi. Kuzatiladigan manbalar ro'yxati ham shu yerda (`active-sources.json`) saqlanadi, shuning uchun worker core-app'siz qayta ishga tushsa ham xabarlarni yig'averadi.
 
 ## 8. HTTPS Webhook + Reverse Proxy + Web Admin Panel
 
