@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -465,7 +466,7 @@ public class ModerationService
         } else if (!ban.pending() && ban.decidedAt().plus(BAN_SETTLE_TIME).isBefore(now)) {
             // Lifted by hand while the bot missed the update: Telegram just confirmed that the
             // member is in the group.
-            recordManualUnban(memberId, now);
+            recordManualUnban(memberId, now, now);
         } else {
             return false;
         }
@@ -495,11 +496,12 @@ public class ModerationService
         }
         memberQueryPort.markMembershipStatus(member.id(), "KICKED");
 
-        alertOf(command, () -> alertUpdatePort.findOpenAlertIdForMember(member.id()))
-                .ifPresent(
-                        alertId ->
-                                alertUpdatePort.markBannedAndEditMessage(
-                                        alertId, command.actorDisplayName(), now, true));
+        forDecidedAlerts(
+                command,
+                () -> alertUpdatePort.findAlertToBanForMember(member.id()),
+                alertId ->
+                        alertUpdatePort.markBannedAndEditMessage(
+                                alertId, command.actorDisplayName(), now, true));
         alertUpdatePort.endWatches(member.id());
         alertUpdatePort.sendAdminNotice(
                 "BAN bajarildi: ID "
@@ -608,11 +610,12 @@ public class ModerationService
         }
         memberQueryPort.markMembershipStatus(member.id(), "LEFT");
 
-        alertOf(command, () -> alertUpdatePort.findBannedAlertIdForMember(member.id()))
-                .ifPresent(
-                        alertId ->
-                                alertUpdatePort.markUnbannedAndEditMessage(
-                                        alertId, command.actorDisplayName(), now));
+        forDecidedAlerts(
+                command,
+                () -> alertUpdatePort.findBannedAlertIdForMember(member.id()),
+                alertId ->
+                        alertUpdatePort.markUnbannedAndEditMessage(
+                                alertId, command.actorDisplayName(), now));
         auditLogRepository.append(
                 new NewAuditLog(
                         UuidV7.generate(clock),
@@ -643,15 +646,16 @@ public class ModerationService
                 command.reason(),
                 now);
         Instant watchUntil = now.plus(Duration.ofDays(properties.detection().watchMuteDays()));
-        alertOf(command, () -> alertUpdatePort.findWatchableAlertIdForMember(member.id()))
-                .ifPresent(
-                        alertId ->
-                                alertUpdatePort.markResolutionAndEditMessage(
-                                        alertId,
-                                        "WATCHING",
-                                        watchUntil,
-                                        "Kuzatishda qoldirildi (7 kun jim) — "
-                                                + command.actorDisplayName()));
+        forDecidedAlerts(
+                command,
+                () -> alertUpdatePort.findWatchableAlertIdForMember(member.id()),
+                alertId ->
+                        alertUpdatePort.markResolutionAndEditMessage(
+                                alertId,
+                                "WATCHING",
+                                watchUntil,
+                                "Kuzatishda qoldirildi (7 kun jim) — "
+                                        + command.actorDisplayName()));
         auditLogRepository.append(
                 new NewAuditLog(
                         UuidV7.generate(clock),
@@ -745,16 +749,10 @@ public class ModerationService
                 || !seenAt.isAfter(ban.get().decidedAt())) {
             return;
         }
-        recordManualUnban(memberId, clock.instant());
-        alertUpdatePort
-                .findBannedAlertIdForMember(memberId)
-                .ifPresent(
-                        alertId ->
-                                alertUpdatePort.markUnbannedAndEditMessage(
-                                        alertId, MANUAL_UNBAN_ACTOR, seenAt));
+        recordManualUnban(memberId, seenAt, clock.instant());
     }
 
-    private void recordManualUnban(UUID memberId, Instant now) {
+    private void recordManualUnban(UUID memberId, Instant seenAt, Instant now) {
         decisionRepository.deactivateActiveBanAndRecordUnban(
                 UuidV7.generate(clock),
                 memberId,
@@ -763,15 +761,28 @@ public class ModerationService
                 MANUAL_UNBAN_ACTOR,
                 "Ban Telegram'da qo'lda bekor qilingan",
                 now);
+        alertUpdatePort
+                .findBannedAlertIdForMember(memberId)
+                .ifPresent(
+                        alertId ->
+                                alertUpdatePort.markUnbannedAndEditMessage(
+                                        alertId, MANUAL_UNBAN_ACTOR, seenAt));
         log.info("Ban of memberId={} was lifted by hand in Telegram", memberId);
     }
 
-    /** The web panel and the API name only the member; the decision still belongs to an alert. */
-    private static Optional<UUID> alertOf(
-            ModerationCommand command, Supplier<Optional<UUID>> alertOfMember) {
-        return command.adminAlertId() != null
-                ? Optional.of(command.adminAlertId())
-                : alertOfMember.get();
+    /**
+     * A decision is about the member. It is written on the alert whose button was pressed, if any,
+     * and on the member's current one: that is the alert the next leak is compared with.
+     */
+    private static void forDecidedAlerts(
+            ModerationCommand command,
+            Supplier<Optional<UUID>> currentAlert,
+            Consumer<UUID> update) {
+        UUID pressed = command.adminAlertId();
+        if (pressed != null) {
+            update.accept(pressed);
+        }
+        currentAlert.get().filter(alertId -> !alertId.equals(pressed)).ifPresent(update);
     }
 
     private static DecisionResult alreadyBanned() {

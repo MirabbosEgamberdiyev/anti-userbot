@@ -1,5 +1,7 @@
 package uz.chustpop.antiuserbot;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,6 +55,25 @@ class ManualUnbanIT extends TelegramFlowTestSupport {
 
         TELEGRAM_MOCK.verify(2, postRequestedFor(urlPathEqualTo(API + "/banChatMember")));
         assertThat(activeBans(LEAKER)).isEqualTo(1);
+    }
+
+    @Test
+    void refusedBanAfterAnUnheardManualUnbanDoesNotKeepTheAlertClosed() {
+        UUID alertId = createDeliveredAlert(63031L, LEAKER, 1360L);
+        postCallback(1361L, "cb-ban-7", 100001L, ALERT_MESSAGE_ID, ban(alertId));
+        jdbcTemplate.update(
+                "UPDATE moderation_decisions SET decided_at = decided_at - interval '10 minutes'");
+        TELEGRAM_MOCK.stubFor(
+                post(urlPathEqualTo(API + "/banChatMember"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(400)
+                                        .withBody("{\"ok\":false,\"error_code\":400}")));
+        postCallback(1362L, "cb-ban-8", 100001L, ALERT_MESSAGE_ID, ban(alertId));
+
+        // Nobody is banned now, so the alert must not say so: it would silence new leaks.
+        assertThat(activeBans(LEAKER)).isZero();
+        assertThat(resolution(alertId)).isEqualTo("UNBANNED");
     }
 
     @Test

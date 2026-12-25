@@ -116,6 +116,54 @@ class WebPanelDecisionIT extends TelegramFlowTestSupport {
                 .isEqualTo(1);
     }
 
+    @Test
+    void banAndUnbanFromAnOlderAlertReachTheCurrentOne() {
+        UUID older = createDeliveredAlert(69061L, LEAKER, 1980L);
+        UUID current = newerAlert(older, 69062L, 1981L);
+
+        postCallback(1982L, "cb-w5", 100001L, ALERT_MESSAGE_ID, ban(older));
+        assertThat(resolution(current)).isEqualTo("BANNED");
+        stubOk("/unbanChatMember", "{\"ok\":true,\"result\":true}");
+        postCallback(
+                1983L,
+                "cb-w6",
+                100001L,
+                ALERT_MESSAGE_ID,
+                callbackTokens.sign(older, CallbackAction.UNBAN));
+
+        // Anything but UNBANNED would keep the member's next leak silent.
+        assertThat(resolution(older)).isEqualTo("UNBANNED");
+        assertThat(resolution(current)).isEqualTo("UNBANNED");
+    }
+
+    @Test
+    void watchFromAnOlderAlertMutesAtTheCurrentLevel() {
+        UUID older = createDeliveredAlert(69071L, LEAKER, 1984L);
+        UUID current = newerAlert(older, 69072L, 1985L);
+
+        postCallback(
+                1986L,
+                "cb-w7",
+                100001L,
+                ALERT_MESSAGE_ID,
+                callbackTokens.sign(older, CallbackAction.WATCH));
+
+        assertThat(resolution(current)).isEqualTo("WATCHING");
+    }
+
+    /** The member leaks again after the 24 h window of the first alert. */
+    private UUID newerAlert(UUID older, long poster, long updateId) {
+        jdbcTemplate.update(
+                "UPDATE admin_alerts SET window_expires_at = now() - interval '1 hour',"
+                        + " alert_window = alert_window - 90000");
+        long nowSec = Instant.now().getEpochSecond();
+        sendGroupMessage(updateId, updateId, poster, "Vali", AD_TWO, nowSec - 600);
+        ingest(updateId, LEAKER, AD_TWO, Instant.ofEpochSecond(nowSec - 300));
+        drainOutbox();
+        return jdbcTemplate.queryForObject(
+                "SELECT id FROM admin_alerts WHERE id <> ?", UUID.class, older);
+    }
+
     private void decide(DecisionAction action) {
         assertThat(
                         moderation

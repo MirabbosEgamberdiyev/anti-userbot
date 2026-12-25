@@ -23,6 +23,9 @@ public interface AlertUpdatePort {
     void markResolutionAndEditMessage(
             UUID alertId, String resolutionStatus, Instant watchUntil, String footerLine);
 
+    /** The member's alert in the current window, whatever was decided about it before a ban. */
+    Optional<UUID> findAlertToBanForMember(UUID memberId);
+
     /** Ends "watch" mutes: the member was cleared, so the next leak must be announced. */
     void endWatches(UUID memberId);
 
