@@ -57,6 +57,22 @@ public interface ProcessTelegramUpdateUseCase {
                     actorBio,
                     null);
         }
+
+        public TelegramUpdateCommand withProfilePhoto(Boolean hasProfilePhoto) {
+            return new TelegramUpdateCommand(
+                    updateId,
+                    kind,
+                    chatId,
+                    messageId,
+                    senderChatId,
+                    actor,
+                    text,
+                    eventTime,
+                    newChatMemberStatus,
+                    hasProfilePhoto,
+                    actorBio,
+                    oldChatMemberStatus);
+        }
     }
 
     record TelegramActor(

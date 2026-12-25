@@ -25,7 +25,7 @@ public interface SignalEvaluator {
             String firstName,
             String lastName,
             String bio,
-            boolean hasProfilePhoto,
+            Boolean hasProfilePhoto,
             Instant joinedAt,
             boolean joinEvent,
             long recentJoinersCount,

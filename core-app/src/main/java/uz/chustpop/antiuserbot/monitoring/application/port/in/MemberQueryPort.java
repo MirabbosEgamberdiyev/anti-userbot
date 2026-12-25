@@ -31,7 +31,7 @@ public interface MemberQueryPort {
             String firstName,
             String lastName,
             String bio,
-            boolean hasProfilePhoto,
+            Boolean hasProfilePhoto,
             Instant joinedAt,
             String membershipStatus,
             boolean activeInGroup,

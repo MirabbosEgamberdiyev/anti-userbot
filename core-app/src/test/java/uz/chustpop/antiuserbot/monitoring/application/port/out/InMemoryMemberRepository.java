@@ -43,7 +43,7 @@ class InMemoryMemberRepository implements MemberRepository {
                         cmd.bio() != null ? cmd.bio() : (existing != null ? existing.bio() : null),
                         cmd.hasProfilePhoto() != null
                                 ? cmd.hasProfilePhoto()
-                                : (existing != null && existing.hasProfilePhoto()),
+                                : (existing != null ? existing.hasProfilePhoto() : null),
                         existing != null && existing.joinedAt() != null
                                 ? existing.joinedAt()
                                 : cmd.joinedAt(),

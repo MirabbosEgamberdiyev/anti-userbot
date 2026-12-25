@@ -31,7 +31,7 @@ public class MonitoringPersistenceAdapter
                         rs.getString("first_name"),
                         rs.getString("last_name"),
                         rs.getString("bio"),
-                        rs.getBoolean("has_profile_photo"),
+                        rs.getObject("has_profile_photo", Boolean.class),
                         joinedTs != null ? joinedTs.toInstant() : null,
                         MembershipStatus.valueOf(rs.getString("membership_status")),
                         rs.getTimestamp("first_seen_at").toInstant(),
@@ -92,10 +92,8 @@ public class MonitoringPersistenceAdapter
                         THEN EXCLUDED.last_name
                         ELSE COALESCE(EXCLUDED.last_name, members.last_name) END,
                     bio = COALESCE(EXCLUDED.bio, members.bio),
-                    has_profile_photo = CASE
-                        WHEN CAST(? AS boolean) IS NOT NULL THEN EXCLUDED.has_profile_photo
-                        ELSE members.has_profile_photo
-                    END,
+                    has_profile_photo =
+                        COALESCE(EXCLUDED.has_profile_photo, members.has_profile_photo),
                     joined_at = COALESCE(EXCLUDED.joined_at, members.joined_at),
                     membership_status = CASE
                         WHEN EXCLUDED.membership_status = 'UNKNOWN' THEN members.membership_status
@@ -114,7 +112,7 @@ public class MonitoringPersistenceAdapter
                 cmd.firstName(),
                 cmd.lastName(),
                 cmd.bio(),
-                Boolean.TRUE.equals(cmd.hasProfilePhoto()),
+                cmd.hasProfilePhoto(),
                 joinedTs,
                 initialStatus.name(),
                 seenTs,
@@ -124,7 +122,6 @@ public class MonitoringPersistenceAdapter
                 cmd.profileAuthoritative(),
                 cmd.profileAuthoritative(),
                 cmd.profileAuthoritative(),
-                cmd.hasProfilePhoto(),
                 cmd.statusInferred());
 
         MemberProfile current =

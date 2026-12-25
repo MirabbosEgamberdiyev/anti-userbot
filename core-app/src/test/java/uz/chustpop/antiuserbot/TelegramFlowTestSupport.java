@@ -97,6 +97,7 @@ abstract class TelegramFlowTestSupport {
         stubOk("/answerCallbackQuery", "{\"ok\":true,\"result\":true}");
         stubOk("/banChatMember", "{\"ok\":true,\"result\":true}");
         stubMemberStatus("administrator");
+        stubProfilePhotos(0);
         manageExternalSources.registerOrReactivate(
                 new RegisterExternalSourceCommand(
                         EXTERNAL_GROUP_ID, "raqobat_taxi", "Raqobat Taxi", "GROUP", null));
@@ -148,6 +149,16 @@ abstract class TelegramFlowTestSupport {
                 .sorted(Comparator.comparing(r -> r.getLoggedDate()))
                 .map(r -> r.getBodyAsString())
                 .toList();
+    }
+
+    protected static void stubProfilePhotos(int totalCount) {
+        TELEGRAM_MOCK.stubFor(
+                get(urlPathEqualTo(API + "/getUserProfilePhotos"))
+                        .willReturn(
+                                json(
+                                        "{\"ok\":true,\"result\":{\"total_count\":"
+                                                + totalCount
+                                                + ",\"photos\":[]}}")));
     }
 
     protected static void stubMemberStatus(String status) {

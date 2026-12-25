@@ -87,6 +87,13 @@ class FullFlowIntegrationIT {
                     members, processed_updates, api_idempotency_keys CASCADE
                 """);
         TELEGRAM_MOCK.stubFor(
+                get(urlPathEqualTo("/bottest-bot-token/getUserProfilePhotos"))
+                        .willReturn(
+                                aResponse()
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                "{\"ok\":true,\"result\":{\"total_count\":0}}")));
+        TELEGRAM_MOCK.stubFor(
                 post(urlPathEqualTo("/bottest-bot-token/sendMessage"))
                         .willReturn(
                                 aResponse()

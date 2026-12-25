@@ -10,7 +10,7 @@ public record MemberProfile(
         String firstName,
         String lastName,
         String bio,
-        boolean hasProfilePhoto,
+        Boolean hasProfilePhoto,
         Instant joinedAt,
         MembershipStatus membershipStatus,
         Instant firstSeenAt,

@@ -101,7 +101,7 @@ public class ProcessTelegramUpdateService implements ProcessTelegramUpdateUseCas
      * restrictions of an existing member are not joins and must not reset "recently joined"
      * signals. When Telegram does not send the old status the update is treated as a join.
      */
-    private static boolean isJoin(TelegramUpdateCommand command) {
+    static boolean isJoin(TelegramUpdateCommand command) {
         if (command.kind() != UpdateKind.CHAT_MEMBER || command.newChatMemberStatus() == null) {
             return false;
         }

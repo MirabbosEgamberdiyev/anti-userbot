@@ -9,7 +9,8 @@ public final class C2WeakProfileSignalEvaluator implements SignalEvaluator {
     @Override
     public Optional<SignalFinding> evaluate(SignalEvaluationContext context) {
         boolean noUsername = context.username() == null || context.username().isBlank();
-        boolean noPhoto = !context.hasProfilePhoto();
+        // null = Telegram was not asked or did not answer, which proves nothing.
+        boolean noPhoto = Boolean.FALSE.equals(context.hasProfilePhoto());
         boolean recentJoin =
                 context.joinedAt() != null
                         && Duration.between(context.joinedAt(), context.now()).toHours()
