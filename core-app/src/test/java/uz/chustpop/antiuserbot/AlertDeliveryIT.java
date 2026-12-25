@@ -193,6 +193,20 @@ class AlertDeliveryIT extends TelegramFlowTestSupport {
     }
 
     @Test
+    void everyLoginStepOfTheWorkerIsAnnouncedOnce() {
+        heartbeats.recordHeartbeat("worker-1", "AUTH_REQUIRED", 1, "WAIT_CODE", "kod kutilmoqda");
+        heartbeats.recordHeartbeat("worker-1", "AUTH_REQUIRED", 1, "WAIT_CODE", "kod kutilmoqda");
+        drainOutbox();
+        int before = sentMessages().size();
+
+        heartbeats.recordHeartbeat("worker-1", "AUTH_REQUIRED", 1, "WAIT_PASSWORD", "2FA parol");
+        heartbeats.recordHeartbeat("worker-1", "AUTH_REQUIRED", 1, "WAIT_PASSWORD", "2FA parol");
+        drainOutbox();
+
+        assertThat(sentMessages()).hasSize(before + 1);
+    }
+
+    @Test
     void heartbeatOfAWorkerKnownSinceAnOldVersionIsAccepted() {
         heartbeats.recordHeartbeat("worker-1", "UP", 1);
         // Rows older than migration V6 have no value here.

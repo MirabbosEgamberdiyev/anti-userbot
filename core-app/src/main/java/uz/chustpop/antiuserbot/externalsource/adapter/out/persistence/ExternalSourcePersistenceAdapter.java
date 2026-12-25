@@ -380,12 +380,17 @@ public class ExternalSourcePersistenceAdapter
             Instant stuckSince,
             Instant now) {
         record PreviousHeartbeat(
-                String status, boolean wasDownAlerted, String alertedStatus, Instant since) {}
+                String status,
+                String authState,
+                boolean wasDownAlerted,
+                String alertedStatus,
+                Instant since) {}
         Optional<PreviousHeartbeat> prev =
                 jdbcTemplate
                         .query(
                                 """
-                                SELECT status, down_alert_sent_at IS NOT NULL AS down_alerted,
+                                SELECT status, auth_state,
+                                       down_alert_sent_at IS NOT NULL AS down_alerted,
                                        alerted_status,
                                        COALESCE(status_changed_at, created_at) AS since
                                 FROM worker_heartbeats WHERE worker_id = ?
@@ -393,6 +398,7 @@ public class ExternalSourcePersistenceAdapter
                                 (rs, rowNum) ->
                                         new PreviousHeartbeat(
                                                 rs.getString("status"),
+                                                rs.getString("auth_state"),
                                                 rs.getBoolean("down_alerted"),
                                                 rs.getString("alerted_status"),
                                                 rs.getTimestamp("since").toInstant()),
@@ -406,11 +412,18 @@ public class ExternalSourcePersistenceAdapter
                         && prev.filter(p -> status.equalsIgnoreCase(p.status()))
                                 .filter(p -> p.since().isBefore(stuckSince))
                                 .isPresent();
+        // Code, then password: each step waits for something else from the admin.
+        boolean newLoginStep =
+                "AUTH_REQUIRED".equalsIgnoreCase(status)
+                        && authState != null
+                        && prev.map(p -> !authState.equalsIgnoreCase(p.authState())).orElse(true);
         boolean shouldAlertUnhealthy =
-                (stuck
-                                || "AUTH_REQUIRED".equalsIgnoreCase(status)
-                                || "DEGRADED".equalsIgnoreCase(status))
-                        && prev.map(p -> !status.equalsIgnoreCase(p.alertedStatus())).orElse(true);
+                newLoginStep
+                        || (stuck
+                                        || "AUTH_REQUIRED".equalsIgnoreCase(status)
+                                        || "DEGRADED".equalsIgnoreCase(status))
+                                && prev.map(p -> !status.equalsIgnoreCase(p.alertedStatus()))
+                                        .orElse(true);
         boolean recoveredToUp =
                 healthy
                         && prev.map(
