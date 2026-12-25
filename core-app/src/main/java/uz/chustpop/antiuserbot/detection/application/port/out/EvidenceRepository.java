@@ -32,5 +32,6 @@ public interface EvidenceRepository {
             String dedupKey,
             Instant occurredAt,
             String externalLink,
-            String summary) {}
+            String summary,
+            Instant createdAt) {}
 }

@@ -597,6 +597,12 @@ public class ModerationService
 
     @Override
     @Transactional(readOnly = true)
+    public Optional<Instant> findClearedAt(UUID memberId) {
+        return whitelistRepository.findClearedAt(memberId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<AuditLogEntry> listRecent(int limit) {
         return auditLogRepository.findRecent(Math.max(1, Math.min(limit, 200)));
     }

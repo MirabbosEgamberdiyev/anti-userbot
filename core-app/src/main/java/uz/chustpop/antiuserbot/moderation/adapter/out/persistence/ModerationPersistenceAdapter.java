@@ -169,6 +169,22 @@ public class ModerationPersistenceAdapter
     }
 
     @Override
+    public Optional<Instant> findClearedAt(UUID memberId) {
+        Timestamp clearedAt =
+                jdbcTemplate.queryForObject(
+                        """
+                        SELECT greatest(
+                            (SELECT updated_at FROM whitelist WHERE member_id = ? AND active = true),
+                            (SELECT max(decided_at) FROM moderation_decisions
+                             WHERE member_id = ? AND decision_type = 'FALSE_POSITIVE'))
+                        """,
+                        Timestamp.class,
+                        memberId,
+                        memberId);
+        return Optional.ofNullable(clearedAt).map(Timestamp::toInstant);
+    }
+
+    @Override
     public void upsertWhitelist(
             UUID id, UUID memberId, String addedByActor, String reason, Instant now) {
         Timestamp ts = Timestamp.from(now);

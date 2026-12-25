@@ -59,7 +59,8 @@ public class DetectionPersistenceAdapter implements EvidenceRepository, RiskAsse
     public List<StoredEvidence> findByMemberId(UUID memberId) {
         return jdbcTemplate.query(
                 """
-                SELECT id, signal_code, dedup_key, occurred_at, external_link, summary
+                SELECT id, signal_code, dedup_key, occurred_at, external_link, summary,
+                       created_at
                 FROM evidence
                 WHERE member_id = ?
                 ORDER BY occurred_at DESC
@@ -71,7 +72,8 @@ public class DetectionPersistenceAdapter implements EvidenceRepository, RiskAsse
                                 rs.getString("dedup_key"),
                                 rs.getTimestamp("occurred_at").toInstant(),
                                 rs.getString("external_link"),
-                                rs.getString("summary")),
+                                rs.getString("summary"),
+                                rs.getTimestamp("created_at").toInstant()),
                 memberId);
     }
 

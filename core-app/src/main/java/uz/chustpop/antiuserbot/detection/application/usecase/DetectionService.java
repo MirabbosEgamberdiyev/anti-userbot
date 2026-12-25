@@ -189,7 +189,11 @@ public class DetectionService {
             return;
         }
 
-        List<StoredEvidence> stored = evidenceRepository.findByMemberId(memberId);
+        Optional<Instant> clearedAt = whitelistLookup.findClearedAt(memberId);
+        List<StoredEvidence> stored =
+                evidenceRepository.findByMemberId(memberId).stream()
+                        .filter(e -> clearedAt.isEmpty() || e.createdAt().isAfter(clearedAt.get()))
+                        .toList();
         List<EvidenceItem> items =
                 stored.stream()
                         .map(

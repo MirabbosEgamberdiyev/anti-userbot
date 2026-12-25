@@ -244,6 +244,22 @@ abstract class TelegramFlowTestSupport {
         chatMember(updateId, userId, username, "left", "member", dateSec);
     }
 
+    /** A join without username, which adds a weak-profile (C) signal. */
+    protected void joinWithoutUsername(long updateId, long userId, long dateSec) {
+        postWebhook(
+                """
+                {"update_id": %d, "chat_member": {
+                  "chat": {"id": %d, "type": "supergroup"},
+                  "from": {"id": %d, "is_bot": false, "first_name": "Ali"},
+                  "date": %d,
+                  "old_chat_member": {"user": {"id": %d, "is_bot": false, "first_name": "Ali"},
+                     "status": "left"},
+                  "new_chat_member": {"user": {"id": %d, "is_bot": false, "first_name": "Ali"},
+                     "status": "member"}}}
+                """
+                        .formatted(updateId, MONITORED_GROUP_ID, userId, dateSec, userId, userId));
+    }
+
     protected void chatMember(
             long updateId,
             long userId,
