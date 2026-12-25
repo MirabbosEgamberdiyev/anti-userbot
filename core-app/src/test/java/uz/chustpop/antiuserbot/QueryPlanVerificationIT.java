@@ -85,24 +85,31 @@ class QueryPlanVerificationIT {
         assertIndexed(
                 "fingerprint candidates",
                 """
-                SELECT f.id, f.group_message_id, f.member_id, f.telegram_user_id,
-                       f.route, f.phone_hmac, f.simhash, f.normalized_text_hash,
-                       gm.sent_at, f.created_at
-                FROM ad_fingerprints f
-                JOIN group_messages gm ON gm.id = f.group_message_id
-                WHERE gm.sent_at >= ? AND gm.sent_at <= ?
-                  AND f.created_at >= ?
-                  AND ((CAST(? AS bytea) IS NOT NULL AND f.phone_hmac = CAST(? AS bytea))
-                       OR f.normalized_text_hash = ?
-                       OR bit_count(CAST((f.simhash # ?) AS bit(64))) <= ?)
-                ORDER BY (CAST(? AS bytea) IS NOT NULL AND f.phone_hmac = CAST(? AS bytea)) DESC,
-                         (f.normalized_text_hash = ?) DESC,
-                         gm.sent_at DESC
+                SELECT c.* FROM (
+                    SELECT f.*, gm.sent_at AS text_since
+                    FROM ad_fingerprints f
+                    JOIN group_messages gm ON gm.id = f.group_message_id
+                    WHERE f.content_since IS NULL
+                      AND gm.sent_at >= ? AND gm.sent_at <= ?
+                      AND f.created_at >= ?
+                    UNION ALL
+                    SELECT f.*, f.content_since AS text_since
+                    FROM ad_fingerprints f
+                    WHERE f.content_since >= ? AND f.content_since <= ?
+                ) c
+                WHERE ((CAST(? AS bytea) IS NOT NULL AND c.phone_hmac = CAST(? AS bytea))
+                       OR c.normalized_text_hash = ?
+                       OR bit_count(CAST((c.simhash # ?) AS bit(64))) <= ?)
+                ORDER BY (CAST(? AS bytea) IS NOT NULL AND c.phone_hmac = CAST(? AS bytea)) DESC,
+                         (c.normalized_text_hash = ?) DESC,
+                         c.text_since DESC
                 LIMIT 300
                 """,
                 dayAgo,
                 now,
                 Timestamp.from(dayAgo.toInstant().minus(1, ChronoUnit.HOURS)),
+                dayAgo,
+                now,
                 phone,
                 phone,
                 textHash,

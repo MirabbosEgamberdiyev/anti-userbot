@@ -16,6 +16,12 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
 
     private static final java.time.Duration FINGERPRINT_CLOCK_SKEW = java.time.Duration.ofHours(1);
 
+    /** The edit left the ad as it was, apart from a few characters. */
+    private static final String SAME_AD =
+            "(ad_fingerprints.normalized_text_hash = EXCLUDED.normalized_text_hash"
+                    + " OR (ad_fingerprints.route = EXCLUDED.route AND bit_count("
+                    + "CAST((ad_fingerprints.simhash # EXCLUDED.simhash) AS bit(64))) <= 6))";
+
     private static final RowMapper<AdFingerprintCandidate> CANDIDATE_MAPPER =
             (rs, rowNum) ->
                     new AdFingerprintCandidate(
@@ -27,7 +33,7 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
                             rs.getBytes("phone_hmac"),
                             rs.getLong("simhash"),
                             rs.getBytes("normalized_text_hash"),
-                            rs.getTimestamp("sent_at").toInstant(),
+                            rs.getTimestamp("text_since").toInstant(),
                             rs.getTimestamp("created_at").toInstant());
 
     private final JdbcTemplate jdbcTemplate;
@@ -43,8 +49,10 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
                 INSERT INTO ad_fingerprints (
                     id, group_message_id, member_id, telegram_user_id, route, ad_day,
                     passenger_count, time_window, phone_encrypted, phone_hmac,
-                    simhash, normalized_text_hash, created_at, external_check_pending
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, true)
+                    simhash, normalized_text_hash, created_at, external_check_pending,
+                    content_since
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, true,
+                    NULLIF(?, (SELECT sent_at FROM group_messages WHERE id = ?)))
                 ON CONFLICT (group_message_id) DO UPDATE SET
                     route = EXCLUDED.route,
                     passenger_count = EXCLUDED.passenger_count,
@@ -52,8 +60,13 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
                     phone_encrypted = EXCLUDED.phone_encrypted,
                     phone_hmac = EXCLUDED.phone_hmac,
                     simhash = EXCLUDED.simhash,
-                    normalized_text_hash = EXCLUDED.normalized_text_hash
-                """,
+                    normalized_text_hash = EXCLUDED.normalized_text_hash,
+                    content_since = CASE WHEN %1$s
+                        THEN ad_fingerprints.content_since ELSE EXCLUDED.content_since END,
+                    external_check_pending =
+                        ad_fingerprints.external_check_pending OR NOT (%1$s)
+                """
+                        .formatted(SAME_AD),
                 ps -> {
                     ps.setObject(1, fp.id());
                     ps.setObject(2, fp.groupMessageId());
@@ -80,6 +93,8 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
                     ps.setLong(11, fp.simhash());
                     ps.setBytes(12, fp.normalizedTextHash());
                     ps.setObject(13, java.sql.Timestamp.from(fp.createdAt()));
+                    ps.setTimestamp(14, java.sql.Timestamp.from(fp.contentSince()));
+                    ps.setObject(15, fp.groupMessageId());
                 });
     }
 
@@ -88,7 +103,8 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
         return jdbcTemplate.queryForList(
                 """
                 SELECT id FROM ad_fingerprints
-                WHERE external_check_pending AND created_at <= ?
+                WHERE external_check_pending
+                  AND GREATEST(created_at, content_since) <= ?
                 ORDER BY created_at
                 LIMIT ?
                 """,
@@ -109,7 +125,8 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
                           AND gm.id = f.group_message_id
                         RETURNING f.id, f.group_message_id, f.member_id, f.telegram_user_id,
                                   f.route, f.phone_hmac, f.simhash, f.normalized_text_hash,
-                                  gm.sent_at, f.created_at
+                                  COALESCE(f.content_since, gm.sent_at) AS text_since,
+                                  f.created_at
                         """,
                         CANDIDATE_MAPPER,
                         fingerprintId)
@@ -129,19 +146,24 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
         byte[] phone = phoneHmac.orElse(null);
         return jdbcTemplate.query(
                 """
-                SELECT f.id, f.group_message_id, f.member_id, f.telegram_user_id,
-                       f.route, f.phone_hmac, f.simhash, f.normalized_text_hash,
-                       gm.sent_at, f.created_at
-                FROM ad_fingerprints f
-                JOIN group_messages gm ON gm.id = f.group_message_id
-                WHERE gm.sent_at >= ? AND gm.sent_at <= ?
-                  AND f.created_at >= ?
-                  AND ((CAST(? AS bytea) IS NOT NULL AND f.phone_hmac = CAST(? AS bytea))
-                       OR f.normalized_text_hash = ?
-                       OR bit_count(CAST((f.simhash # ?) AS bit(64))) <= ?)
-                ORDER BY (CAST(? AS bytea) IS NOT NULL AND f.phone_hmac = CAST(? AS bytea)) DESC,
-                         (f.normalized_text_hash = ?) DESC,
-                         gm.sent_at DESC
+                SELECT c.* FROM (
+                    SELECT f.*, gm.sent_at AS text_since
+                    FROM ad_fingerprints f
+                    JOIN group_messages gm ON gm.id = f.group_message_id
+                    WHERE f.content_since IS NULL
+                      AND gm.sent_at >= ? AND gm.sent_at <= ?
+                      AND f.created_at >= ?
+                    UNION ALL
+                    SELECT f.*, f.content_since AS text_since
+                    FROM ad_fingerprints f
+                    WHERE f.content_since >= ? AND f.content_since <= ?
+                ) c
+                WHERE ((CAST(? AS bytea) IS NOT NULL AND c.phone_hmac = CAST(? AS bytea))
+                       OR c.normalized_text_hash = ?
+                       OR bit_count(CAST((c.simhash # ?) AS bit(64))) <= ?)
+                ORDER BY (CAST(? AS bytea) IS NOT NULL AND c.phone_hmac = CAST(? AS bytea)) DESC,
+                         (c.normalized_text_hash = ?) DESC,
+                         c.text_since DESC
                 LIMIT 300
                 """,
                 CANDIDATE_MAPPER,
@@ -151,6 +173,8 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
                 // sent: this bound lets ix_ad_fingerprints_created_at cut the scan to the window
                 // (the SimHash OR cannot use an index). One hour of slack covers clock skew.
                 java.sql.Timestamp.from(windowStart.minus(FINGERPRINT_CLOCK_SKEW)),
+                java.sql.Timestamp.from(windowStart),
+                java.sql.Timestamp.from(windowEnd),
                 phone,
                 phone,
                 normalizedTextHash,

@@ -1,0 +1,77 @@
+package uz.chustpop.antiuserbot;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Instant;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import uz.chustpop.antiuserbot.externalsource.application.usecase.LateGroupAdService;
+
+/** An ad exists since its text appeared, which for an edited message is later than its sending. */
+class EditedGroupAdIT extends TelegramFlowTestSupport {
+
+    private static final long LEAKER = 73002L;
+
+    @Autowired private LateGroupAdService lateGroupAds;
+
+    @Test
+    void copyOfATextAddedByAnEditIsMeasuredFromTheEdit() {
+        long nowSec = Instant.now().getEpochSecond();
+        sendGroupMessage(2300L, 2300L, 73001L, "Ali", "Assalomu alaykum hammaga", nowSec - 700);
+        editGroupMessage(2301L, 2300L, 73001L, AD_ONE, nowSec - 700, nowSec - 100);
+
+        ingest(2300L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 95));
+
+        assertThat(delays()).isEqualTo("5");
+    }
+
+    @Test
+    void replacedAdIsMeasuredFromTheEditAndACosmeticEditIsNot() {
+        long nowSec = Instant.now().getEpochSecond();
+        sendGroupMessage(2310L, 2310L, 73011L, "Ali", AD_TWO, nowSec - 700);
+        editGroupMessage(2311L, 2310L, 73011L, AD_THREE, nowSec - 700, nowSec - 100);
+        editGroupMessage(2312L, 2310L, 73011L, AD_THREE + " !!!", nowSec - 700, nowSec - 50);
+
+        ingest(2310L, LEAKER, AD_THREE, Instant.ofEpochSecond(nowSec - 95));
+
+        assertThat(delays()).isEqualTo("5");
+    }
+
+    @Test
+    void whoPostedOutsideBeforeTheEditIsNotAccused() {
+        long nowSec = Instant.now().getEpochSecond();
+        sendGroupMessage(2320L, 2320L, 73021L, "Vali", "Assalomu alaykum", nowSec - 705);
+        ingest(2320L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 700));
+
+        editGroupMessage(2321L, 2320L, 73021L, AD_ONE, nowSec - 705, nowSec - 100);
+        jdbcTemplate.update("UPDATE ad_fingerprints SET created_at = now() - interval '1 minute'");
+        lateGroupAds.matchPendingAds();
+
+        assertThat(delays()).isNull();
+    }
+
+    private void editGroupMessage(
+            long updateId, long msgId, long userId, String text, long dateSec, long editSec) {
+        postWebhook(
+                """
+                {"update_id": %d, "edited_message": {"message_id": %d,
+                  "from": {"id": %d, "is_bot": false, "first_name": "A", "username": "u%d"},
+                  "chat": {"id": %d, "type": "supergroup"},
+                  "date": %d, "edit_date": %d, "text": "%s"}}
+                """
+                        .formatted(
+                                updateId,
+                                msgId,
+                                userId,
+                                userId,
+                                MONITORED_GROUP_ID,
+                                dateSec,
+                                editSec,
+                                text));
+    }
+
+    private String delays() {
+        return jdbcTemplate.queryForObject(
+                "SELECT string_agg(delay_seconds::text, ',') FROM leak_matches", String.class);
+    }
+}

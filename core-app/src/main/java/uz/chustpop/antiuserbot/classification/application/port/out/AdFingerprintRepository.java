@@ -24,6 +24,9 @@ public interface AdFingerprintRepository {
 
     Optional<AdFingerprintCandidate> claimExternalCheck(UUID fingerprintId);
 
+    /**
+     * @param contentSince when this text appeared: the sending, or the edit that brought it
+     */
     record NewAdFingerprint(
             UUID id,
             UUID groupMessageId,
@@ -37,5 +40,6 @@ public interface AdFingerprintRepository {
             byte[] phoneHmac,
             long simhash,
             byte[] normalizedTextHash,
+            Instant contentSince,
             Instant createdAt) {}
 }

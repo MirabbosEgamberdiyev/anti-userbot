@@ -77,6 +77,7 @@ public class ClassificationService
                             phoneHmac.orElse(null),
                             details.simhash(),
                             sha256(details.normalizedTextForHash()),
+                            command.sentAt(),
                             clock.instant());
             fingerprintRepository.saveIfAbsent(fingerprint);
         }
