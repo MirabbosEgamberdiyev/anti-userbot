@@ -686,6 +686,7 @@ public class ModerationService
                 command.actorDisplayName(),
                 command.reason() != null ? command.reason() : "Admin marked FALSE_POSITIVE",
                 now);
+        alertUpdatePort.endWatches(member.id());
         alertOf(command, () -> alertUpdatePort.findOpenAlertIdForMember(member.id()))
                 .ifPresent(
                         alertId ->
@@ -814,6 +815,7 @@ public class ModerationService
                 actorDisplayName,
                 reason != null && !reason.isBlank() ? reason : "Admin Telegram whitelist command",
                 now);
+        alertUpdatePort.endWatches(member.id());
         auditLogRepository.append(
                 new NewAuditLog(
                         UuidV7.generate(clock),

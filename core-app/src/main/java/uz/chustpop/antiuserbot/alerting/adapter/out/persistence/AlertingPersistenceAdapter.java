@@ -214,6 +214,21 @@ public class AlertingPersistenceAdapter
     }
 
     @Override
+    public void endWatches(UUID memberId, Instant now) {
+        Timestamp ts = Timestamp.from(now);
+        jdbcTemplate.update(
+                """
+                UPDATE admin_alerts
+                SET watch_until = ?, updated_at = ?, version = version + 1
+                WHERE member_id = ? AND resolution_status = 'WATCHING' AND watch_until > ?
+                """,
+                ts,
+                ts,
+                memberId,
+                ts);
+    }
+
+    @Override
     public void markResolution(
             UUID alertId,
             String resolutionStatus,

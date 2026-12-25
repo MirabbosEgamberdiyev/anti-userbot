@@ -34,6 +34,8 @@ public interface AdminAlertRepository {
             String renderedText,
             Instant now);
 
+    void endWatches(UUID memberId, Instant now);
+
     boolean tryAcquireDigestLock();
 
     List<DigestRow> findDigestCandidatesSince(Instant since);

@@ -356,6 +356,12 @@ public class AlertingService implements AlertUpdatePort {
 
     @Override
     @Transactional
+    public void endWatches(UUID memberId) {
+        alertRepository.endWatches(memberId, clock.instant());
+    }
+
+    @Override
+    @Transactional
     public void sendAdminNotice(String messageText) {
         Instant now = clock.instant();
         outboxRepository.enqueue(

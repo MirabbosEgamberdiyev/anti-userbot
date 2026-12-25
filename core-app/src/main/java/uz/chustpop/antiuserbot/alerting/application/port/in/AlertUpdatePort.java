@@ -23,6 +23,9 @@ public interface AlertUpdatePort {
     void markResolutionAndEditMessage(
             UUID alertId, String resolutionStatus, Instant watchUntil, String footerLine);
 
+    /** Ends "watch" mutes: the member was cleared, so the next leak must be announced. */
+    void endWatches(UUID memberId);
+
     void sendAdminNotice(String messageText);
 
     /** Kept until delivered, however long Telegram is unreachable or rejects the token or chat. */

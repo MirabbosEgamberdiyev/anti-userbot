@@ -6,12 +6,18 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.DecisionAction;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.ModerationCommand;
 import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService.CallbackAction;
 
 /** "Xato" closes the evidence it was pressed on; only later A1/A3 evidence may alert again. */
 class FalsePositiveDecisionIT extends TelegramFlowTestSupport {
 
     private static final long LEAKER = 62002L;
+
+    @Autowired private ExecuteModerationDecisionUseCase moderation;
 
     @Test
     void weakSignalAfterFalsePositiveDoesNotReopenTheOldLeak() {
@@ -41,6 +47,41 @@ class FalsePositiveDecisionIT extends TelegramFlowTestSupport {
         assertThat(resolution(alertId)).isEqualTo("OPEN");
         // One leak since the decision is HIGH; counting the dismissed one would make it CRITICAL.
         assertThat(currentRisk(LEAKER).get("risk_level")).isEqualTo("HIGH");
+    }
+
+    @Test
+    void falsePositiveEndsAnEarlierMuteOfTheMember() {
+        UUID watched = createDeliveredAlert(62021L, LEAKER, 1240L);
+        postCallback(
+                1250L,
+                "cb-w",
+                100001L,
+                ALERT_MESSAGE_ID,
+                callbackTokens.sign(watched, CallbackAction.WATCH));
+        // Days later the member is cleared in the web panel, which names no alert.
+        jdbcTemplate.update(
+                "UPDATE admin_alerts SET window_expires_at = now() - interval '1 hour'");
+        moderation.execute(
+                new ModerationCommand(
+                        LEAKER,
+                        null,
+                        DecisionAction.FALSE_POSITIVE,
+                        null,
+                        "web-admin",
+                        "ADMIN",
+                        null,
+                        false));
+
+        long nowSec = Instant.now().getEpochSecond();
+        sendGroupMessage(1251L, 1251L, 62022L, "Vali", AD_TWO, nowSec - 600);
+        ingest(2251L, LEAKER, AD_TWO, Instant.ofEpochSecond(nowSec - 300));
+
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT count(*) FROM admin_alerts WHERE resolution_status ="
+                                        + " 'OPEN'",
+                                Integer.class))
+                .isEqualTo(1);
     }
 
     private String falsePositive(UUID alertId) {
