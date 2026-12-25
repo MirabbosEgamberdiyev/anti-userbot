@@ -5,6 +5,8 @@ import it.tdlight.Log;
 import it.tdlight.Slf4JLogMessageHandler;
 import it.tdlight.client.APIToken;
 import it.tdlight.client.AuthenticationSupplier;
+import it.tdlight.client.InputParameter;
+import it.tdlight.client.Result;
 import it.tdlight.client.SimpleTelegramClient;
 import it.tdlight.client.SimpleTelegramClientBuilder;
 import it.tdlight.client.SimpleTelegramClientFactory;
@@ -108,6 +110,7 @@ public class TdlibPassiveMonitorClient {
 
         clientFactory = new SimpleTelegramClientFactory();
         relay.registerSourcesUpdatedListener(this::ensureSourcesOpened);
+        authCoordinator.registerRetrySender(this::sendAuthAnswer);
         buildClient();
         log.info("TDLib passive monitor client initialized with headless auth coordinator");
     }
@@ -132,6 +135,36 @@ public class TdlibPassiveMonitorClient {
         SimpleTelegramClient current = client;
         if (current != null) {
             current.send(function, handler);
+        }
+    }
+
+    /** The login is the one non-passive thing the worker does, always on an admin's command. */
+    private void sendAuthAnswer(InputParameter parameter, String value) {
+        SimpleTelegramClient current = client;
+        if (current == null) {
+            return;
+        }
+        if (parameter == InputParameter.ASK_CODE) {
+            current.send(
+                    new TdApi.CheckAuthenticationCode(value),
+                    result -> onAuthAnswer(current, "WAIT_CODE", result));
+        } else {
+            current.send(
+                    new TdApi.CheckAuthenticationPassword(value),
+                    result -> onAuthAnswer(current, "WAIT_PASSWORD", result));
+        }
+    }
+
+    private void onAuthAnswer(SimpleTelegramClient current, String state, Result<TdApi.Ok> result) {
+        if (!result.isError()) {
+            return;
+        }
+        String reason = result.getError().message;
+        log.warn("TDLib refused the login answer: {}", reason);
+        relay.updateTdlibState("AUTH_REQUIRED", state, "Qabul qilinmadi: " + reason);
+        if (reason != null && reason.contains("EXPIRED")) {
+            // Only a new login attempt makes Telegram send a new code; closing starts one.
+            current.sendClose();
         }
     }
 

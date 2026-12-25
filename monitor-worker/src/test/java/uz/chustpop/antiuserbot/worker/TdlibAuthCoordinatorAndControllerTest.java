@@ -9,6 +9,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import it.tdlight.client.InputParameter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -61,5 +63,35 @@ class TdlibAuthCoordinatorAndControllerTest {
                 .andExpect(jsonPath("$.accepted").value(true));
 
         assertThat(codeFuture.get()).isEqualTo("12345");
+    }
+
+    @Test
+    void mistypedCodeAndPasswordCanBeEnteredAgain() {
+        MonitorWorkerProperties props =
+                new MonitorWorkerProperties(
+                        "worker-1",
+                        "http://localhost:8080",
+                        "top-secret",
+                        new TdlibProperties(
+                                true, 123, "hash", "+998901234567", "./tmp", 60000L, 30000L));
+        PassiveExternalMessageRelay relay =
+                new PassiveExternalMessageRelay(
+                        mock(CoreAppHttpClient.class), props, new SimpleMeterRegistry());
+        TdlibAuthCoordinator coordinator = new TdlibAuthCoordinator(relay);
+        List<String> resent = new ArrayList<>();
+        coordinator.registerRetrySender((parameter, value) -> resent.add(parameter + ":" + value));
+
+        // TDLib does not ask again after a wrong code; it just stays in the same state.
+        coordinator.onParameterRequest(InputParameter.ASK_CODE, null);
+        assertThat(coordinator.submitCode("11111").accepted()).isTrue();
+        assertThat(coordinator.submitCode("22 222").accepted()).isTrue();
+        coordinator.onParameterRequest(InputParameter.ASK_PASSWORD, null);
+        assertThat(coordinator.submitPassword("wrong").accepted()).isTrue();
+        assertThat(coordinator.submitPassword("right").accepted()).isTrue();
+        assertThat(resent).containsExactly("ASK_CODE:22222", "ASK_PASSWORD:right");
+
+        relay.updateTdlibState("UP", "READY", "");
+        assertThat(coordinator.submitCode("33333").accepted()).isFalse();
+        assertThat(coordinator.submitPassword("late").accepted()).isFalse();
     }
 }

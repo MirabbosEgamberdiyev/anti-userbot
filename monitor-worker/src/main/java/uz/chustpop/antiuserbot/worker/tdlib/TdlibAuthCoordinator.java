@@ -5,6 +5,7 @@ import it.tdlight.client.InputParameter;
 import it.tdlight.client.ParameterInfo;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -24,8 +25,18 @@ public class TdlibAuthCoordinator implements ClientInteraction {
     private final AtomicReference<CompletableFuture<String>> pendingPassword =
             new AtomicReference<>();
 
+    private volatile BiConsumer<InputParameter, String> retrySender;
+
     public TdlibAuthCoordinator(PassiveExternalMessageRelay relay) {
         this.relay = relay;
+    }
+
+    /**
+     * After a wrong code or password TDLib stays in the same state and nothing is asked again; the
+     * next value goes to TDLib through this sender.
+     */
+    public void registerRetrySender(BiConsumer<InputParameter, String> sender) {
+        retrySender = sender;
     }
 
     @Override
@@ -65,6 +76,9 @@ public class TdlibAuthCoordinator implements ClientInteraction {
         String sanitized = rawCode.replaceAll("\\s+", "");
         CompletableFuture<String> future = pendingCode.getAndSet(null);
         if (future == null || future.isDone()) {
+            if (resend(InputParameter.ASK_CODE, "WAIT_CODE", sanitized)) {
+                return new AuthSubmissionResult(true, "OTP kod TDLib ga qayta yuborildi");
+            }
             return new AuthSubmissionResult(
                     false, "Hozir TDLib OTP kod kutmayapti (" + relay.currentAuthState() + ")");
         }
@@ -79,12 +93,25 @@ public class TdlibAuthCoordinator implements ClientInteraction {
         }
         CompletableFuture<String> future = pendingPassword.getAndSet(null);
         if (future == null || future.isDone()) {
+            if (resend(InputParameter.ASK_PASSWORD, "WAIT_PASSWORD", rawPassword)) {
+                return new AuthSubmissionResult(true, "2FA parol TDLib ga qayta yuborildi");
+            }
             return new AuthSubmissionResult(
                     false, "Hozir TDLib 2FA parol kutmayapti (" + relay.currentAuthState() + ")");
         }
         future.complete(rawPassword);
         log.info("Delivered 2FA password to pending TDLib authentication flow");
         return new AuthSubmissionResult(true, "2FA parol TDLib ga yuborildi");
+    }
+
+    private boolean resend(InputParameter parameter, String expectedState, String value) {
+        BiConsumer<InputParameter, String> sender = retrySender;
+        if (sender == null || !expectedState.equals(relay.currentAuthState())) {
+            return false;
+        }
+        sender.accept(parameter, value);
+        log.info("Sent another {} answer to TDLib", parameter);
+        return true;
     }
 
     public WorkerAuthStatus currentStatus() {
