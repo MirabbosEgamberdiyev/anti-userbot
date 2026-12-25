@@ -8,13 +8,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.interceptor.TransactionAspectSupport;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import uz.chustpop.antiuserbot.alerting.application.port.in.AlertUpdatePort;
 import uz.chustpop.antiuserbot.alerting.application.port.in.AlertUpdatePort.AlertTarget;
 import uz.chustpop.antiuserbot.moderation.application.port.in.AuditLogQueryPort;
@@ -61,6 +63,9 @@ public class ModerationService
     /** A younger ban may simply not have reached the membership data yet. */
     private static final Duration BAN_SETTLE_TIME = Duration.ofMinutes(5);
 
+    /** Longer than Telegram can keep a request waiting; after it a claim counts as abandoned. */
+    private static final Duration BAN_CLAIM_TIME = Duration.ofMinutes(2);
+
     private final UpdateDeduplicationPort updateDeduplicationPort;
     private final CallbackTokenService callbackTokens;
     private final AlertUpdatePort alertUpdatePort;
@@ -74,6 +79,7 @@ public class ModerationService
     private final AntiUserbotProperties properties;
     private final MeterRegistry meterRegistry;
     private final Clock clock;
+    private final TransactionTemplate transaction;
 
     public ModerationService(
             UpdateDeduplicationPort updateDeduplicationPort,
@@ -88,7 +94,8 @@ public class ModerationService
             TelegramModerationClient telegramModerationClient,
             AntiUserbotProperties properties,
             MeterRegistry meterRegistry,
-            Clock clock) {
+            Clock clock,
+            PlatformTransactionManager transactionManager) {
         this.updateDeduplicationPort = updateDeduplicationPort;
         this.callbackTokens = callbackTokens;
         this.alertUpdatePort = alertUpdatePort;
@@ -102,6 +109,7 @@ public class ModerationService
         this.properties = properties;
         this.meterRegistry = meterRegistry;
         this.clock = clock;
+        this.transaction = new TransactionTemplate(transactionManager);
         // Registered at 0 so dashboards and alerts see the series before the first decision.
         for (String decision : new String[] {"BAN", "UNBAN", "WATCH", "FALSE_POSITIVE"}) {
             meterRegistry.counter("moderation_decisions_total", "decision", decision);
@@ -111,34 +119,42 @@ public class ModerationService
         }
     }
 
+    /**
+     * Not transactional: Telegram is asked and answered here, and a slow answer must not keep a
+     * database connection. Each database step below is a transaction of its own.
+     */
     @Override
-    @Transactional
     public void handleCallback(ModerationCallbackCommand command) {
         // Version '2' callbacks belong to admin setup flows (e.g. linking monitored group)
         if (command.callbackData() != null && command.callbackData().startsWith("2")) {
             return;
         }
-        if (!updateDeduplicationPort.markUpdateIfNew(
-                command.updateId(), "CALLBACK_QUERY", command.receivedAt())) {
-            return;
-        }
+        BooleanSupplier firstDelivery =
+                () ->
+                        updateDeduplicationPort.markUpdateIfNew(
+                                command.updateId(), "CALLBACK_QUERY", command.receivedAt());
         Optional<VerifiedCallback> verifiedOpt = callbackTokens.verify(command.callbackData());
         if (verifiedOpt.isEmpty()) {
             log.warn(
                     "Rejected forged callback_data from telegramUserId={}",
                     command.fromTelegramUserId());
-            auditLogRepository.append(
-                    new NewAuditLog(
-                            UuidV7.generate(clock),
-                            command.fromTelegramUserId(),
-                            command.fromUsername(),
-                            "UNKNOWN",
-                            "INVALID_CALLBACK_SIGNATURE",
-                            null,
-                            null,
-                            Map.of("chatId", command.chatId()),
-                            MDC.get("traceId"),
-                            clock.instant()));
+            boolean recorded =
+                    auditOnce(
+                            firstDelivery,
+                            new NewAuditLog(
+                                    UuidV7.generate(clock),
+                                    command.fromTelegramUserId(),
+                                    command.fromUsername(),
+                                    "UNKNOWN",
+                                    "INVALID_CALLBACK_SIGNATURE",
+                                    null,
+                                    null,
+                                    Map.of("chatId", command.chatId()),
+                                    MDC.get("traceId"),
+                                    clock.instant()));
+            if (!recorded) {
+                return;
+            }
             telegramModerationClient.answerCallbackQuery(
                     command.callbackQueryId(), "Noto'g'ri yoki soxta tugma!", true);
             return;
@@ -150,22 +166,27 @@ public class ModerationService
                     "Unauthorized moderation callback attempt by telegramUserId={} in chatId={}",
                     command.fromTelegramUserId(),
                     command.chatId());
-            auditLogRepository.append(
-                    new NewAuditLog(
-                            UuidV7.generate(clock),
-                            command.fromTelegramUserId(),
-                            command.fromUsername(),
-                            "UNAUTHORIZED",
-                            "UNAUTHORIZED_MODERATION_ATTEMPT",
-                            null,
-                            null,
-                            Map.of(
-                                    "chatId",
-                                    command.chatId(),
-                                    "alertId",
-                                    verifiedOpt.get().alertId().toString()),
-                            MDC.get("traceId"),
-                            clock.instant()));
+            boolean recorded =
+                    auditOnce(
+                            firstDelivery,
+                            new NewAuditLog(
+                                    UuidV7.generate(clock),
+                                    command.fromTelegramUserId(),
+                                    command.fromUsername(),
+                                    "UNAUTHORIZED",
+                                    "UNAUTHORIZED_MODERATION_ATTEMPT",
+                                    null,
+                                    null,
+                                    Map.of(
+                                            "chatId",
+                                            command.chatId(),
+                                            "alertId",
+                                            verifiedOpt.get().alertId().toString()),
+                                    MDC.get("traceId"),
+                                    clock.instant()));
+            if (!recorded) {
+                return;
+            }
             telegramModerationClient.answerCallbackQuery(
                     command.callbackQueryId(), "Ruxsat yo'q: siz guruh admini emassiz", true);
             return;
@@ -218,7 +239,7 @@ public class ModerationService
                         ? "@" + command.fromUsername()
                         : String.valueOf(command.fromTelegramUserId());
 
-        DecisionResult result =
+        Optional<DecisionResult> outcome =
                 executeInternal(
                         new ModerationCommand(
                                 targetOpt.get().telegramUserId(),
@@ -228,14 +249,31 @@ public class ModerationService
                                 actorDisplay,
                                 "TELEGRAM_ADMIN",
                                 "Telegram inline button",
-                                false));
+                                false),
+                        firstDelivery);
 
-        telegramModerationClient.answerCallbackQuery(
-                command.callbackQueryId(), result.message(), result.alreadyCompleted());
+        outcome.ifPresent(
+                result ->
+                        telegramModerationClient.answerCallbackQuery(
+                                command.callbackQueryId(),
+                                result.message(),
+                                result.alreadyCompleted()));
+    }
+
+    /** False for a redelivered update, which was audited and answered the first time. */
+    private boolean auditOnce(BooleanSupplier firstDelivery, NewAuditLog entry) {
+        return Boolean.TRUE.equals(
+                transaction.execute(
+                        tx -> {
+                            if (!firstDelivery.getAsBoolean()) {
+                                return false;
+                            }
+                            auditLogRepository.append(entry);
+                            return true;
+                        }));
     }
 
     @Override
-    @Transactional
     public DecisionResult execute(ModerationCommand command) {
         if (command.verifyTelegramAdmin()
                 && (command.actorTelegramUserId() == null
@@ -255,10 +293,12 @@ public class ModerationService
             throw new NotAuthorizedAdminException(
                     "Admin authorization failed for moderation action");
         }
-        return executeInternal(command);
+        return executeInternal(command, () -> true).orElseThrow();
     }
 
-    private DecisionResult executeInternal(ModerationCommand command) {
+    /** Empty when {@code firstDelivery} says this very update was already handled. */
+    private Optional<DecisionResult> executeInternal(
+            ModerationCommand command, BooleanSupplier firstDelivery) {
         MemberSnapshot member =
                 memberQueryPort
                         .findByTelegramUserId(command.targetTelegramUserId())
@@ -270,79 +310,138 @@ public class ModerationService
         Instant now = clock.instant();
 
         return switch (command.action()) {
-            case BAN -> applyBan(member, command, now);
-            case UNBAN -> applyUnban(member, command, now);
-            case WATCH -> applyWatch(member, command, now);
-            case FALSE_POSITIVE -> applyFalsePositive(member, command, now);
+            case BAN -> applyBan(member, command, now, firstDelivery);
+            case UNBAN -> applyUnban(member, command, now, firstDelivery);
+            case WATCH -> decideOnce(firstDelivery, () -> applyWatch(member, command, now));
+            case FALSE_POSITIVE ->
+                    decideOnce(firstDelivery, () -> applyFalsePositive(member, command, now));
         };
     }
 
-    private DecisionResult applyBan(MemberSnapshot member, ModerationCommand command, Instant now) {
+    private Optional<DecisionResult> decideOnce(
+            BooleanSupplier firstDelivery, Supplier<DecisionResult> decision) {
+        return Optional.ofNullable(
+                transaction.execute(tx -> firstDelivery.getAsBoolean() ? decision.get() : null));
+    }
+
+    private Optional<DecisionResult> applyBan(
+            MemberSnapshot member,
+            ModerationCommand command,
+            Instant now,
+            BooleanSupplier firstDelivery) {
+        // An abandoned claim may already have removed the member from the group, so the membership
+        // check would refuse to finish it.
+        boolean finishingAbandonedBan =
+                decisionRepository
+                        .findActiveBan(member.id())
+                        .map(ban -> ban.abandoned(now))
+                        .orElse(false);
         // Check membership before acquiring active ban lock (FR-8 Step 2)
-        Optional<MemberSnapshot> liveMember =
-                memberQueryPort.checkAndSyncGroupMembership(
-                        member.telegramUserId(), member.currentUsername());
-        if (liveMember.isEmpty() || !liveMember.get().activeInGroup()) {
-            return new DecisionResult(
-                    false, false, false, "MEMBER_NOT_ACTIVE", "A'zo guruhda faol emas", null);
+        if (!finishingAbandonedBan && !isActiveInGroup(member)) {
+            return Optional.of(
+                    new DecisionResult(
+                            false,
+                            false,
+                            false,
+                            "MEMBER_NOT_ACTIVE",
+                            "A'zo guruhda faol emas",
+                            null));
         }
 
         long groupId = monitoredGroupProvider.monitoredGroupId();
         if (groupId == 0L) {
-            return new DecisionResult(
-                    false, false, false, "GROUP_NOT_LINKED", "Kuzatiladigan guruh ulanmagan", null);
+            return Optional.of(groupNotLinked());
         }
 
         UUID decisionId = UuidV7.generate(clock);
-        Instant unbanUntil = now.plus(Duration.ofHours(properties.detection().unbanWindowHours()));
-
-        boolean acquiredBanLock =
-                decisionRepository.tryInsertActiveBan(
-                        decisionId,
-                        member.id(),
-                        command.adminAlertId(),
-                        command.actorTelegramUserId(),
-                        command.actorDisplayName(),
-                        command.reason(),
-                        unbanUntil,
-                        now);
-        if (!acquiredBanLock && isStaleBan(member.id(), now)) {
-            // Lifted by hand while the bot missed the update: Telegram just confirmed that the
-            // member is in the group.
-            recordManualUnban(member.id(), now);
-            decisionId = UuidV7.generate(clock);
-            acquiredBanLock =
-                    decisionRepository.tryInsertActiveBan(
-                            decisionId,
-                            member.id(),
-                            command.adminAlertId(),
-                            command.actorTelegramUserId(),
-                            command.actorDisplayName(),
-                            command.reason(),
-                            unbanUntil,
-                            now);
+        BanClaim claim =
+                transaction.execute(
+                        tx -> {
+                            if (!firstDelivery.getAsBoolean()) {
+                                return BanClaim.REDELIVERED;
+                            }
+                            return claimBan(decisionId, member.id(), command, now)
+                                    ? BanClaim.ACQUIRED
+                                    : BanClaim.HELD_BY_ANOTHER;
+                        });
+        if (claim == BanClaim.REDELIVERED) {
+            return Optional.empty();
         }
-        if (!acquiredBanLock) {
-            return new DecisionResult(
-                    false, true, false, "ALREADY_BANNED", "Allaqachon bajarilgan", null);
+        if (claim == BanClaim.HELD_BY_ANOTHER) {
+            return Optional.of(alreadyBanned());
         }
 
         try {
             telegramModerationClient.banChatMember(groupId, member.telegramUserId());
         } catch (ModerationGatewayException ex) {
-            // Undo the active-ban row (and the callback dedup mark) but still answer the admin.
-            markRollbackOnly();
+            decisionRepository.releaseBanClaim(decisionId);
             meterRegistry.counter("moderation_failures_total", "decision", "BAN").increment();
             log.warn("Telegram BAN failed for memberId={}: {}", member.id(), ex.getMessage());
-            return new DecisionResult(
-                    false,
-                    false,
-                    false,
-                    "TELEGRAM_ERROR",
-                    "BAN bajarilmadi ("
-                            + ex.getMessage()
-                            + "). Bot guruhda \"Ban users\" huquqli admin ekanini tekshiring.",
-                    null);
+            return Optional.of(
+                    new DecisionResult(
+                            false,
+                            false,
+                            false,
+                            "TELEGRAM_ERROR",
+                            "BAN bajarilmadi ("
+                                    + ex.getMessage()
+                                    + "). Bot guruhda \"Ban users\" huquqli admin ekanini"
+                                    + " tekshiring.",
+                            null));
+        }
+        return Optional.ofNullable(
+                transaction.execute(tx -> recordBan(decisionId, member, command)));
+    }
+
+    private boolean isActiveInGroup(MemberSnapshot member) {
+        return memberQueryPort
+                .checkAndSyncGroupMembership(member.telegramUserId(), member.currentUsername())
+                .map(MemberSnapshot::activeInGroup)
+                .orElse(false);
+    }
+
+    private boolean claimBan(
+            UUID decisionId, UUID memberId, ModerationCommand command, Instant now) {
+        if (insertBanClaim(decisionId, memberId, command, now)) {
+            return true;
+        }
+        Optional<ActiveBanRecord> current = decisionRepository.findActiveBan(memberId);
+        if (current.isEmpty()) {
+            return false;
+        }
+        ActiveBanRecord ban = current.get();
+        if (ban.abandoned(now)) {
+            decisionRepository.releaseBanClaim(ban.decisionId());
+        } else if (!ban.pending() && ban.decidedAt().plus(BAN_SETTLE_TIME).isBefore(now)) {
+            // Lifted by hand while the bot missed the update: Telegram just confirmed that the
+            // member is in the group.
+            recordManualUnban(memberId, now);
+        } else {
+            return false;
+        }
+        return insertBanClaim(decisionId, memberId, command, now);
+    }
+
+    private boolean insertBanClaim(
+            UUID decisionId, UUID memberId, ModerationCommand command, Instant now) {
+        return decisionRepository.tryClaimBan(
+                decisionId,
+                memberId,
+                command.adminAlertId(),
+                command.actorTelegramUserId(),
+                command.actorDisplayName(),
+                command.reason(),
+                now.plus(Duration.ofHours(properties.detection().unbanWindowHours())),
+                now,
+                now.plus(BAN_CLAIM_TIME));
+    }
+
+    private DecisionResult recordBan(
+            UUID decisionId, MemberSnapshot member, ModerationCommand command) {
+        // The time Telegram confirmed it: whatever the member did before proves no manual unban.
+        Instant now = clock.instant();
+        if (!decisionRepository.confirmBan(decisionId, now)) {
+            return alreadyBanned();
         }
         memberQueryPort.markMembershipStatus(member.id(), "KICKED");
 
@@ -378,54 +477,77 @@ public class ModerationService
         return new DecisionResult(true, false, false, "BANNED", "BAN bajarildi", decisionId);
     }
 
-    private DecisionResult applyUnban(
-            MemberSnapshot member, ModerationCommand command, Instant now) {
+    private Optional<DecisionResult> applyUnban(
+            MemberSnapshot member,
+            ModerationCommand command,
+            Instant now,
+            BooleanSupplier firstDelivery) {
         Optional<ActiveBanRecord> activeBanOpt = decisionRepository.findActiveBan(member.id());
         if (activeBanOpt.isEmpty()) {
-            return new DecisionResult(false, true, false, "NOT_BANNED", "Faol ban topilmadi", null);
+            return Optional.of(notBanned());
         }
         ActiveBanRecord activeBan = activeBanOpt.get();
+        if (activeBan.pending() && !activeBan.abandoned(now)) {
+            return Optional.of(
+                    new DecisionResult(
+                            false,
+                            false,
+                            false,
+                            "BAN_IN_PROGRESS",
+                            "BAN hali bajarilmoqda, birozdan keyin qayta bosing",
+                            null));
+        }
         if (command.adminAlertId() != null
                 && activeBan.unbanAvailableUntil() != null
                 && now.isAfter(activeBan.unbanAvailableUntil())) {
-            return new DecisionResult(
-                    false,
-                    false,
-                    false,
-                    "UNBAN_WINDOW_EXPIRED",
-                    "24 soatlik unban muddati tugagan",
-                    null);
+            return Optional.of(
+                    new DecisionResult(
+                            false,
+                            false,
+                            false,
+                            "UNBAN_WINDOW_EXPIRED",
+                            "24 soatlik unban muddati tugagan",
+                            null));
         }
 
         long groupId = monitoredGroupProvider.monitoredGroupId();
         if (groupId == 0L) {
-            return new DecisionResult(
-                    false, false, false, "GROUP_NOT_LINKED", "Kuzatiladigan guruh ulanmagan", null);
+            return Optional.of(groupNotLinked());
         }
 
-        UUID decisionId = UuidV7.generate(clock);
         try {
             telegramModerationClient.unbanChatMember(groupId, member.telegramUserId());
         } catch (ModerationGatewayException ex) {
-            markRollbackOnly();
             meterRegistry.counter("moderation_failures_total", "decision", "UNBAN").increment();
             log.warn("Telegram UNBAN failed for memberId={}: {}", member.id(), ex.getMessage());
-            return new DecisionResult(
-                    false,
-                    false,
-                    false,
-                    "TELEGRAM_ERROR",
-                    "UNBAN bajarilmadi (" + ex.getMessage() + ")",
-                    null);
+            return Optional.of(
+                    new DecisionResult(
+                            false,
+                            false,
+                            false,
+                            "TELEGRAM_ERROR",
+                            "UNBAN bajarilmadi (" + ex.getMessage() + ")",
+                            null));
         }
-        decisionRepository.deactivateActiveBanAndRecordUnban(
-                decisionId,
-                member.id(),
-                command.adminAlertId(),
-                command.actorTelegramUserId(),
-                command.actorDisplayName(),
-                command.reason(),
-                now);
+        // Repeating an unban is harmless, so it needs no claim: the first one to record it wins.
+        return decideOnce(firstDelivery, () -> recordUnban(member, command));
+    }
+
+    private DecisionResult recordUnban(MemberSnapshot member, ModerationCommand command) {
+        Instant now = clock.instant();
+        UUID decisionId = UuidV7.generate(clock);
+        boolean lifted =
+                decisionRepository.deactivateActiveBanAndRecordUnban(
+                        decisionId,
+                        member.id(),
+                        command.adminAlertId(),
+                        command.actorTelegramUserId(),
+                        command.actorDisplayName(),
+                        command.reason(),
+                        now);
+        if (!lifted) {
+            return notBanned();
+        }
         memberQueryPort.markMembershipStatus(member.id(), "LEFT");
 
         if (command.adminAlertId() != null) {
@@ -535,7 +657,7 @@ public class ModerationService
     public void handleMemberSeenOutsideBan(UUID memberId, Instant seenAt) {
         Optional<ActiveBanRecord> ban = decisionRepository.findActiveBan(memberId);
         // Updates that describe a moment before the ban (late messages) prove nothing.
-        if (ban.isEmpty() || !seenAt.isAfter(ban.get().decidedAt())) {
+        if (ban.isEmpty() || ban.get().pending() || !seenAt.isAfter(ban.get().decidedAt())) {
             return;
         }
         recordManualUnban(memberId, clock.instant());
@@ -545,13 +667,6 @@ public class ModerationService
                         alertId ->
                                 alertUpdatePort.markUnbannedAndEditMessage(
                                         alertId, MANUAL_UNBAN_ACTOR, seenAt));
-    }
-
-    private boolean isStaleBan(UUID memberId, Instant now) {
-        return decisionRepository
-                .findActiveBan(memberId)
-                .map(ban -> ban.decidedAt().plus(BAN_SETTLE_TIME).isBefore(now))
-                .orElse(false);
     }
 
     private void recordManualUnban(UUID memberId, Instant now) {
@@ -566,10 +681,24 @@ public class ModerationService
         log.info("Ban of memberId={} was lifted by hand in Telegram", memberId);
     }
 
-    private static void markRollbackOnly() {
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
-        }
+    private static DecisionResult alreadyBanned() {
+        return new DecisionResult(
+                false, true, false, "ALREADY_BANNED", "Allaqachon bajarilgan", null);
+    }
+
+    private static DecisionResult notBanned() {
+        return new DecisionResult(false, true, false, "NOT_BANNED", "Faol ban topilmadi", null);
+    }
+
+    private static DecisionResult groupNotLinked() {
+        return new DecisionResult(
+                false, false, false, "GROUP_NOT_LINKED", "Kuzatiladigan guruh ulanmagan", null);
+    }
+
+    private enum BanClaim {
+        ACQUIRED,
+        HELD_BY_ANOTHER,
+        REDELIVERED
     }
 
     private boolean isAuthorizedTelegramAdmin(long telegramUserId) {

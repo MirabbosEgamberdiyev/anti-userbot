@@ -66,8 +66,8 @@ public class MemberQueryService implements MemberQueryPort {
         return memberRepository.countJoinersSince(since);
     }
 
+    /** Not transactional: waits for Telegram. */
     @Override
-    @Transactional
     public Optional<MemberSnapshot> checkAndSyncGroupMembership(
             long telegramUserId, String fallbackUsername) {
         Optional<MemberProfile> existing = memberRepository.findByTelegramUserId(telegramUserId);
@@ -100,8 +100,8 @@ public class MemberQueryService implements MemberQueryPort {
         return Optional.of(toSnapshot(saved));
     }
 
+    /** Not transactional: waits for Telegram. */
     @Override
-    @Transactional(readOnly = true)
     public boolean isLiveGroupAdmin(long telegramUserId) {
         long groupId = monitoredGroupProvider.monitoredGroupId();
         if (groupId == 0L) {

@@ -31,7 +31,7 @@ public class ModerationPersistenceAdapter
     }
 
     @Override
-    public boolean tryInsertActiveBan(
+    public boolean tryClaimBan(
             UUID id,
             UUID memberId,
             UUID adminAlertId,
@@ -39,7 +39,8 @@ public class ModerationPersistenceAdapter
             String decidedByActor,
             String reason,
             Instant unbanAvailableUntil,
-            Instant decidedAt) {
+            Instant decidedAt,
+            Instant pendingUntil) {
         Timestamp ts = Timestamp.from(decidedAt);
         int inserted =
                 jdbcTemplate.update(
@@ -48,8 +49,8 @@ public class ModerationPersistenceAdapter
                     id, member_id, admin_alert_id, decision_type,
                     decided_by_telegram_id, decided_by_actor, reason,
                     is_active_ban, unban_available_until, decided_at,
-                    created_at, updated_at, version
-                ) VALUES (?, ?, ?, 'BAN', ?, ?, ?, true, ?, ?, ?, ?, 0)
+                    created_at, updated_at, pending_until, version
+                ) VALUES (?, ?, ?, 'BAN', ?, ?, ?, true, ?, ?, ?, ?, ?, 0)
                 ON CONFLICT (member_id) WHERE is_active_ban = true DO NOTHING
                 """,
                         ps -> {
@@ -67,8 +68,32 @@ public class ModerationPersistenceAdapter
                             ps.setTimestamp(8, ts);
                             ps.setTimestamp(9, ts);
                             ps.setTimestamp(10, ts);
+                            ps.setTimestamp(11, Timestamp.from(pendingUntil));
                         });
         return inserted > 0;
+    }
+
+    @Override
+    public boolean confirmBan(UUID id, Instant decidedAt) {
+        Timestamp ts = Timestamp.from(decidedAt);
+        int confirmed =
+                jdbcTemplate.update(
+                        """
+                        UPDATE moderation_decisions
+                        SET pending_until = NULL, decided_at = ?, updated_at = ?,
+                            version = version + 1
+                        WHERE id = ? AND is_active_ban = true AND pending_until IS NOT NULL
+                        """,
+                        ts,
+                        ts,
+                        id);
+        return confirmed > 0;
+    }
+
+    @Override
+    public void releaseBanClaim(UUID id) {
+        jdbcTemplate.update(
+                "DELETE FROM moderation_decisions WHERE id = ? AND pending_until IS NOT NULL", id);
     }
 
     @Override
@@ -76,16 +101,18 @@ public class ModerationPersistenceAdapter
         return jdbcTemplate
                 .query(
                         """
-                        SELECT id, unban_available_until, decided_at
+                        SELECT id, unban_available_until, decided_at, pending_until
                         FROM moderation_decisions
                         WHERE member_id = ? AND is_active_ban = true
                         """,
                         (rs, rowNum) -> {
                             Timestamp until = rs.getTimestamp("unban_available_until");
+                            Timestamp pending = rs.getTimestamp("pending_until");
                             return new ActiveBanRecord(
                                     rs.getObject("id", UUID.class),
                                     until != null ? until.toInstant() : null,
-                                    rs.getTimestamp("decided_at").toInstant());
+                                    rs.getTimestamp("decided_at").toInstant(),
+                                    pending != null ? pending.toInstant() : null);
                         },
                         memberId)
                 .stream()
@@ -93,7 +120,7 @@ public class ModerationPersistenceAdapter
     }
 
     @Override
-    public void deactivateActiveBanAndRecordUnban(
+    public boolean deactivateActiveBanAndRecordUnban(
             UUID unbanDecisionId,
             UUID memberId,
             UUID adminAlertId,
@@ -102,14 +129,19 @@ public class ModerationPersistenceAdapter
             String reason,
             Instant decidedAt) {
         Timestamp ts = Timestamp.from(decidedAt);
-        jdbcTemplate.update(
-                """
-                UPDATE moderation_decisions
-                SET is_active_ban = false, updated_at = ?, version = version + 1
-                WHERE member_id = ? AND is_active_ban = true
-                """,
-                ts,
-                memberId);
+        int lifted =
+                jdbcTemplate.update(
+                        """
+                        UPDATE moderation_decisions
+                        SET is_active_ban = false, pending_until = NULL, updated_at = ?,
+                            version = version + 1
+                        WHERE member_id = ? AND is_active_ban = true
+                        """,
+                        ts,
+                        memberId);
+        if (lifted == 0) {
+            return false;
+        }
         insertNonBanDecision(
                 unbanDecisionId,
                 memberId,
@@ -119,6 +151,7 @@ public class ModerationPersistenceAdapter
                 decidedByActor,
                 reason,
                 decidedAt);
+        return true;
     }
 
     @Override

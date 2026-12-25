@@ -11,7 +11,8 @@ public interface ModerationDecisionRepository {
 
     List<ModerationDecisionView> findDecisionsForMember(UUID memberId);
 
-    boolean tryInsertActiveBan(
+    /** Reserves the member's single active-ban slot until Telegram has answered. */
+    boolean tryClaimBan(
             UUID id,
             UUID memberId,
             UUID adminAlertId,
@@ -19,11 +20,19 @@ public interface ModerationDecisionRepository {
             String decidedByActor,
             String reason,
             Instant unbanAvailableUntil,
-            Instant decidedAt);
+            Instant decidedAt,
+            Instant pendingUntil);
+
+    /** Turns the claim into a ban in force; false when another attempt took the claim over. */
+    boolean confirmBan(UUID id, Instant decidedAt);
+
+    /** Removes a claim whose ban Telegram refused or that nobody finished. */
+    void releaseBanClaim(UUID id);
 
     Optional<ActiveBanRecord> findActiveBan(UUID memberId);
 
-    void deactivateActiveBanAndRecordUnban(
+    /** False when the ban was already lifted; nothing is recorded then. */
+    boolean deactivateActiveBanAndRecordUnban(
             UUID unbanDecisionId,
             UUID memberId,
             UUID adminAlertId,
@@ -42,5 +51,16 @@ public interface ModerationDecisionRepository {
             String reason,
             Instant decidedAt);
 
-    record ActiveBanRecord(UUID decisionId, Instant unbanAvailableUntil, Instant decidedAt) {}
+    /** {@code pendingUntil} is null once Telegram has confirmed the ban. */
+    record ActiveBanRecord(
+            UUID decisionId, Instant unbanAvailableUntil, Instant decidedAt, Instant pendingUntil) {
+
+        public boolean pending() {
+            return pendingUntil != null;
+        }
+
+        public boolean abandoned(Instant now) {
+            return pending() && !pendingUntil.isAfter(now);
+        }
+    }
 }

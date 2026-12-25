@@ -1,0 +1,102 @@
+package uz.chustpop.antiuserbot;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import org.junit.jupiter.api.Test;
+import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService.CallbackAction;
+
+/** A slow Telegram answer must not keep a database transaction open. */
+class BanOutsideTransactionIT extends TelegramFlowTestSupport {
+
+    private static final long LEAKER = 67002L;
+    private static final int TELEGRAM_DELAY_MS = 2_000;
+
+    @Test
+    void noTransactionIsOpenWhileTelegramHandlesTheBanAndTheUnban() throws Exception {
+        UUID alertId = createDeliveredAlert(67001L, LEAKER, 1700L);
+
+        slowOk("/banChatMember");
+        assertNoOpenTransactionDuring(
+                "/banChatMember",
+                () -> postCallback(1710L, "cb-1", 100001L, ALERT_MESSAGE_ID, ban(alertId)));
+        assertThat(activeBans(LEAKER)).isEqualTo(1);
+        assertThat(resolution(alertId)).isEqualTo("BANNED");
+
+        slowOk("/unbanChatMember");
+        String unban = callbackTokens.sign(alertId, CallbackAction.UNBAN);
+        assertNoOpenTransactionDuring(
+                "/unbanChatMember",
+                () -> postCallback(1711L, "cb-2", 100001L, ALERT_MESSAGE_ID, unban));
+        assertThat(activeBans(LEAKER)).isZero();
+        assertThat(resolution(alertId)).isEqualTo("UNBANNED");
+    }
+
+    @Test
+    void banInterruptedByACrashIsFinishedByTheNextPress() {
+        UUID alertId = createDeliveredAlert(67011L, LEAKER, 1720L);
+        // What a crash right after banChatMember leaves behind: a claim nobody finished.
+        leaveUnfinishedBan(alertId, "now() + interval '1 minute'");
+        jdbcTemplate.update(
+                "UPDATE members SET membership_status = 'KICKED' WHERE telegram_user_id = ?",
+                LEAKER);
+        TELEGRAM_MOCK.stubFor(
+                get(urlPathEqualTo(API + "/getChatMember"))
+                        .withQueryParam("user_id", equalTo(String.valueOf(LEAKER)))
+                        .willReturn(json("{\"ok\":true,\"result\":{\"status\":\"kicked\"}}")));
+
+        postCallback(1730L, "cb-3", 100001L, ALERT_MESSAGE_ID, ban(alertId));
+        TELEGRAM_MOCK.verify(0, postRequestedFor(urlPathEqualTo(API + "/banChatMember")));
+
+        jdbcTemplate.update(
+                "UPDATE moderation_decisions SET pending_until = now() - interval '1 second'");
+        postCallback(1731L, "cb-4", 100001L, ALERT_MESSAGE_ID, ban(alertId));
+
+        TELEGRAM_MOCK.verify(1, postRequestedFor(urlPathEqualTo(API + "/banChatMember")));
+        TELEGRAM_MOCK.verify(
+                postRequestedFor(urlPathEqualTo(API + "/answerCallbackQuery"))
+                        .withRequestBody(containing("BAN bajarildi")));
+        assertThat(activeBans(LEAKER)).isEqualTo(1);
+        assertThat(resolution(alertId)).isEqualTo("BANNED");
+    }
+
+    private void leaveUnfinishedBan(UUID alertId, String pendingUntil) {
+        jdbcTemplate.update(
+                "INSERT INTO moderation_decisions (id, member_id, admin_alert_id, decision_type,"
+                        + " decided_by_actor, is_active_ban, pending_until, decided_at,"
+                        + " created_at, updated_at)"
+                        + " SELECT gen_random_uuid(), member_id, id, 'BAN', '@admin', true, "
+                        + pendingUntil
+                        + ", now(), now(), now() FROM admin_alerts WHERE id = ?",
+                alertId);
+    }
+
+    private static void slowOk(String path) {
+        TELEGRAM_MOCK.stubFor(
+                post(urlPathEqualTo(API + path))
+                        .willReturn(
+                                json("{\"ok\":true,\"result\":true}")
+                                        .withFixedDelay(TELEGRAM_DELAY_MS)));
+    }
+
+    private void assertNoOpenTransactionDuring(String path, Runnable action) throws Exception {
+        CompletableFuture<Void> running = CompletableFuture.runAsync(action);
+        Thread.sleep(TELEGRAM_DELAY_MS / 2);
+        assertThat(running).as("%s is still being answered", path).isNotDone();
+        Integer openTransactions =
+                jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM pg_stat_activity"
+                                + " WHERE datname = current_database()"
+                                + " AND state = 'idle in transaction'",
+                        Integer.class);
+        running.get();
+        assertThat(openTransactions).as("open transactions during %s", path).isZero();
+    }
+}

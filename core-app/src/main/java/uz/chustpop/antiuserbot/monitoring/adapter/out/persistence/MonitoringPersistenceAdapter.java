@@ -10,6 +10,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 import uz.chustpop.antiuserbot.monitoring.application.port.out.GroupMessageRepository;
 import uz.chustpop.antiuserbot.monitoring.application.port.out.MemberRepository;
 import uz.chustpop.antiuserbot.monitoring.application.port.out.ProcessedUpdateRepository;
@@ -63,6 +64,7 @@ public class MonitoringPersistenceAdapter
     }
 
     @Override
+    @Transactional
     public MemberProfile upsertMember(UpsertMemberCommand cmd) {
         Optional<MemberProfile> existingBefore = findByTelegramUserId(cmd.telegramUserId());
         UUID candidateId =
