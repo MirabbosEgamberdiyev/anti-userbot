@@ -1,0 +1,74 @@
+package uz.chustpop.antiuserbot;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Instant;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import uz.chustpop.antiuserbot.externalsource.application.usecase.LateGroupAdService;
+
+/** After an outage the external copy can be processed before the group ad it was copied from. */
+class LateGroupAdIT extends TelegramFlowTestSupport {
+
+    private static final long LEAKER = 71002L;
+
+    @Autowired private LateGroupAdService lateGroupAds;
+
+    @Test
+    void copyProcessedBeforeItsOriginalIsStillReported() {
+        long nowSec = Instant.now().getEpochSecond();
+        ingest(2100L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 597));
+        sendGroupMessage(2100L, 2100L, 71001L, "Ali", AD_ONE, nowSec - 600);
+
+        matchLateAds();
+        matchLateAds();
+
+        assertThat(leakMatches()).isEqualTo(1);
+        assertThat(alerts()).isEqualTo(1);
+    }
+
+    @Test
+    void postOlderThanTheLateAdIsNotItsCopy() {
+        long nowSec = Instant.now().getEpochSecond();
+        ingest(2110L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 700));
+        sendGroupMessage(2110L, 2110L, 71011L, "Ali", AD_ONE, nowSec - 600);
+
+        matchLateAds();
+
+        assertThat(leakMatches()).isZero();
+    }
+
+    @Test
+    void copyIsNotLostWhileTelegramCannotAnswer() {
+        long nowSec = Instant.now().getEpochSecond();
+        ingest(2120L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 597));
+        sendGroupMessage(2120L, 2120L, 71021L, "Ali", AD_ONE, nowSec - 600);
+        TELEGRAM_MOCK.stubFor(
+                get(urlPathEqualTo(API + "/getChatMember"))
+                        .willReturn(aResponse().withStatus(500)));
+        matchLateAds();
+        assertThat(leakMatches()).isZero();
+
+        stubMemberStatus("member");
+        matchLateAds();
+
+        assertThat(alerts()).isEqualTo(1);
+    }
+
+    /** Ads are compared once they are old enough for a concurrent ingest to have finished. */
+    private void matchLateAds() {
+        jdbcTemplate.update("UPDATE ad_fingerprints SET created_at = now() - interval '1 minute'");
+        lateGroupAds.matchPendingAds();
+    }
+
+    private Integer leakMatches() {
+        return jdbcTemplate.queryForObject("SELECT count(*) FROM leak_matches", Integer.class);
+    }
+
+    private Integer alerts() {
+        return jdbcTemplate.queryForObject("SELECT count(*) FROM admin_alerts", Integer.class);
+    }
+}

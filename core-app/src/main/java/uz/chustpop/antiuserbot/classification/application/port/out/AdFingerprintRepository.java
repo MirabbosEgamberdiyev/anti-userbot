@@ -20,6 +20,10 @@ public interface AdFingerprintRepository {
             Instant windowStart,
             Instant windowEnd);
 
+    List<UUID> findAwaitingExternalCheck(Instant savedBefore, int limit);
+
+    Optional<AdFingerprintCandidate> claimExternalCheck(UUID fingerprintId);
+
     record NewAdFingerprint(
             UUID id,
             UUID groupMessageId,

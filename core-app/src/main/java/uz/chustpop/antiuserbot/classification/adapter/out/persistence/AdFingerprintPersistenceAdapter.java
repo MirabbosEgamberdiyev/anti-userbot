@@ -43,8 +43,8 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
                 INSERT INTO ad_fingerprints (
                     id, group_message_id, member_id, telegram_user_id, route, ad_day,
                     passenger_count, time_window, phone_encrypted, phone_hmac,
-                    simhash, normalized_text_hash, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    simhash, normalized_text_hash, created_at, external_check_pending
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, true)
                 ON CONFLICT (group_message_id) DO UPDATE SET
                     route = EXCLUDED.route,
                     passenger_count = EXCLUDED.passenger_count,
@@ -81,6 +81,40 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
                     ps.setBytes(12, fp.normalizedTextHash());
                     ps.setObject(13, java.sql.Timestamp.from(fp.createdAt()));
                 });
+    }
+
+    @Override
+    public List<UUID> findAwaitingExternalCheck(Instant savedBefore, int limit) {
+        return jdbcTemplate.queryForList(
+                """
+                SELECT id FROM ad_fingerprints
+                WHERE external_check_pending AND created_at <= ?
+                ORDER BY created_at
+                LIMIT ?
+                """,
+                UUID.class,
+                java.sql.Timestamp.from(savedBefore),
+                limit);
+    }
+
+    @Override
+    public Optional<AdFingerprintCandidate> claimExternalCheck(UUID fingerprintId) {
+        return jdbcTemplate
+                .query(
+                        """
+                        UPDATE ad_fingerprints f
+                        SET external_check_pending = false
+                        FROM group_messages gm
+                        WHERE f.id = ? AND f.external_check_pending
+                          AND gm.id = f.group_message_id
+                        RETURNING f.id, f.group_message_id, f.member_id, f.telegram_user_id,
+                                  f.route, f.phone_hmac, f.simhash, f.normalized_text_hash,
+                                  gm.sent_at, f.created_at
+                        """,
+                        CANDIDATE_MAPPER,
+                        fingerprintId)
+                .stream()
+                .findFirst();
     }
 
     @Override

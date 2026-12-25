@@ -173,8 +173,8 @@ public class ExternalSourcePersistenceAdapter
                     external_author_id, external_author_username, message_link,
                     message_type, masked_text, route, phone_hmac, simhash,
                     published_at, created_at, normalized_text_hash,
-                    forward_origin_user_id, forward_origin_chat_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    forward_origin_user_id, forward_origin_chat_id, text_tokens
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (source_chat_id, message_id) DO NOTHING
                 RETURNING id
                 """,
@@ -200,6 +200,7 @@ public class ExternalSourcePersistenceAdapter
                             ps.setBytes(15, msg.normalizedTextHash());
                             setNullableLong(ps, 16, msg.forwardOriginUserId());
                             setNullableLong(ps, 17, msg.forwardOriginChatId());
+                            ps.setInt(18, msg.textTokens());
                         },
                         (rs, rowNum) -> rs.getObject("id", UUID.class));
         return ids.stream().findFirst();
@@ -210,13 +211,14 @@ public class ExternalSourcePersistenceAdapter
         return jdbcTemplate
                 .query(
                         """
-                        SELECT published_at, route, simhash, normalized_text_hash
+                        SELECT COALESCE(content_since, published_at) AS content_since,
+                               route, simhash, normalized_text_hash
                         FROM external_messages
                         WHERE source_chat_id = ? AND message_id = ?
                         """,
                         (rs, rowNum) ->
                                 new StoredContent(
-                                        rs.getTimestamp("published_at").toInstant(),
+                                        rs.getTimestamp("content_since").toInstant(),
                                         rs.getString("route"),
                                         rs.getLong("simhash"),
                                         rs.getBytes("normalized_text_hash")),
@@ -227,13 +229,13 @@ public class ExternalSourcePersistenceAdapter
     }
 
     @Override
-    public Optional<UUID> updateEditedContent(NewExternalMessage msg) {
+    public Optional<UUID> updateEditedContent(NewExternalMessage msg, Instant contentSince) {
         List<UUID> ids =
                 jdbcTemplate.query(
                         """
                 UPDATE external_messages
                 SET message_type = ?, masked_text = ?, route = ?, phone_hmac = ?, simhash = ?,
-                    normalized_text_hash = ?, edited_at = ?
+                    normalized_text_hash = ?, edited_at = ?, text_tokens = ?, content_since = ?
                 WHERE source_chat_id = ? AND message_id = ?
                 RETURNING id
                 """,
@@ -245,11 +247,56 @@ public class ExternalSourcePersistenceAdapter
                             ps.setLong(5, msg.simhash());
                             ps.setBytes(6, msg.normalizedTextHash());
                             ps.setTimestamp(7, Timestamp.from(msg.createdAt()));
-                            ps.setLong(8, msg.sourceChatId());
-                            ps.setLong(9, msg.messageId());
+                            ps.setInt(8, msg.textTokens());
+                            ps.setTimestamp(9, Timestamp.from(contentSince));
+                            ps.setLong(10, msg.sourceChatId());
+                            ps.setLong(11, msg.messageId());
                         },
                         (rs, rowNum) -> rs.getObject("id", UUID.class));
         return ids.stream().findFirst();
+    }
+
+    @Override
+    public List<StoredExternalMessage> findUnmatchedPassengerAds(
+            Instant from, Instant to, int limit) {
+        Timestamp start = Timestamp.from(from);
+        Timestamp end = Timestamp.from(to);
+        return jdbcTemplate.query(
+                """
+                SELECT e.*, COALESCE(e.content_since, e.published_at) AS text_since
+                FROM external_messages e
+                WHERE ((e.content_since IS NULL AND e.published_at BETWEEN ? AND ?)
+                       OR e.content_since BETWEEN ? AND ?)
+                  AND e.message_type = 'PASSENGER_AVAILABLE'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM leak_matches lm WHERE lm.external_message_id = e.id)
+                ORDER BY text_since
+                LIMIT ?
+                """,
+                (rs, rowNum) ->
+                        new StoredExternalMessage(
+                                rs.getObject("id", UUID.class),
+                                rs.getObject("external_source_id", UUID.class),
+                                rs.getLong("source_chat_id"),
+                                rs.getLong("message_id"),
+                                rs.getObject("external_author_id", Long.class),
+                                rs.getString("external_author_username"),
+                                rs.getString("message_link"),
+                                rs.getString("message_type"),
+                                rs.getString("masked_text"),
+                                rs.getString("route"),
+                                rs.getBytes("phone_hmac"),
+                                rs.getLong("simhash"),
+                                rs.getBytes("normalized_text_hash"),
+                                rs.getInt("text_tokens"),
+                                rs.getObject("forward_origin_user_id", Long.class),
+                                rs.getObject("forward_origin_chat_id", Long.class),
+                                rs.getTimestamp("text_since").toInstant()),
+                start,
+                end,
+                start,
+                end,
+                limit);
     }
 
     private static void setNullableLong(java.sql.PreparedStatement ps, int index, Long value)

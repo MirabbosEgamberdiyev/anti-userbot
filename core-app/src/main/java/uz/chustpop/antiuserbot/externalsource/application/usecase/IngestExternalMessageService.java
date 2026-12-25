@@ -4,6 +4,7 @@ import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -15,9 +16,11 @@ import uz.chustpop.antiuserbot.classification.application.port.in.AdFingerprintQ
 import uz.chustpop.antiuserbot.classification.application.port.in.ClassifyTextQueryPort;
 import uz.chustpop.antiuserbot.classification.application.port.in.ClassifyTextQueryPort.TextAnalysis;
 import uz.chustpop.antiuserbot.externalsource.application.port.in.IngestExternalMessageUseCase;
+import uz.chustpop.antiuserbot.externalsource.application.port.in.MatchLateGroupAdUseCase;
 import uz.chustpop.antiuserbot.externalsource.application.port.out.ExternalMessageRepository;
 import uz.chustpop.antiuserbot.externalsource.application.port.out.ExternalMessageRepository.NewExternalMessage;
 import uz.chustpop.antiuserbot.externalsource.application.port.out.ExternalMessageRepository.StoredContent;
+import uz.chustpop.antiuserbot.externalsource.application.port.out.ExternalMessageRepository.StoredExternalMessage;
 import uz.chustpop.antiuserbot.externalsource.application.port.out.ExternalSourceEventPublisher;
 import uz.chustpop.antiuserbot.externalsource.application.port.out.ExternalSourceMetrics;
 import uz.chustpop.antiuserbot.externalsource.application.port.out.ExternalSourceRepository;
@@ -34,10 +37,14 @@ import uz.chustpop.antiuserbot.shared.domain.MonitoredGroupProvider;
 import uz.chustpop.antiuserbot.shared.domain.UuidV7;
 
 @Service
-public class IngestExternalMessageService implements IngestExternalMessageUseCase {
+public class IngestExternalMessageService
+        implements IngestExternalMessageUseCase, MatchLateGroupAdUseCase {
 
     /** Words an ad text needs, without phones, before the text alone identifies the ad. */
     static final int MIN_DISTINCTIVE_TOKENS = 10;
+
+    /** External messages compared with one late group ad. */
+    private static final int MAX_LATE_COMPARISONS = 5000;
 
     private final ExternalSourceRepository sourceRepository;
     private final ExternalMessageRepository messageRepository;
@@ -104,6 +111,7 @@ public class IngestExternalMessageService implements IngestExternalMessageUseCas
                         analysis.phoneHmac().orElse(null),
                         analysis.simhash(),
                         analysis.normalizedTextHash(),
+                        analysis.textTokens(),
                         command.forwardOriginUserId(),
                         command.forwardOriginChatId(),
                         publishedAt,
@@ -116,7 +124,7 @@ public class IngestExternalMessageService implements IngestExternalMessageUseCas
             }
             // Edited in the source chat: re-analyse; leak matches stay idempotent per pair.
             publishedAt = contentSince(command, analysis, publishedAt);
-            insertedMessageId = messageRepository.updateEditedContent(newMessage);
+            insertedMessageId = messageRepository.updateEditedContent(newMessage, publishedAt);
             if (insertedMessageId.isEmpty()) {
                 return new IngestResult(true, true, 0);
             }
@@ -131,6 +139,69 @@ public class IngestExternalMessageService implements IngestExternalMessageUseCas
         return new IngestResult(true, false, matches);
     }
 
+    @Override
+    @Transactional
+    public void matchLateGroupAd(UUID fingerprintId) {
+        Optional<AdFingerprintCandidate> claimed =
+                fingerprintQueryPort.claimExternalCheck(fingerprintId);
+        if (claimed.isEmpty()) {
+            return;
+        }
+        AdFingerprintCandidate ad = claimed.get();
+        DetectionThresholds settings = settingsProvider.currentThresholds();
+        Instant now = clock.instant();
+        Instant until =
+                ad.groupMessageSentAt().plus(Duration.ofHours(settings.matchWindowHours()));
+        for (StoredExternalMessage message :
+                messageRepository.findUnmatchedPassengerAds(
+                        ad.groupMessageSentAt(), until, MAX_LATE_COMPARISONS)) {
+            IngestExternalMessageCommand command = commandOf(message);
+            TextAnalysis analysis = analysisOf(message);
+            if (!evaluateCandidate(analysis, ad, command, message.contentSince(), settings)
+                    .matched()) {
+                continue;
+            }
+            // The whole comparison again: another ad may be the better match, or the author's own.
+            sourceRepository
+                    .findById(message.externalSourceId())
+                    .filter(source -> source.status() == ExternalSourceStatus.ACTIVE)
+                    .ifPresent(
+                            source ->
+                                    matchAgainstFingerprints(
+                                            source,
+                                            message.id(),
+                                            command,
+                                            analysis,
+                                            message.contentSince(),
+                                            now));
+        }
+    }
+
+    private static IngestExternalMessageCommand commandOf(StoredExternalMessage message) {
+        return new IngestExternalMessageCommand(
+                message.sourceChatId(),
+                message.messageId(),
+                message.externalAuthorId(),
+                message.externalAuthorUsername(),
+                message.messageLink(),
+                message.maskedText(),
+                message.contentSince(),
+                message.forwardOriginUserId(),
+                message.forwardOriginChatId(),
+                false);
+    }
+
+    private static TextAnalysis analysisOf(StoredExternalMessage message) {
+        return new TextAnalysis(
+                message.messageType(),
+                message.maskedText(),
+                message.route(),
+                Optional.ofNullable(message.phoneHmac()),
+                message.simhash(),
+                message.normalizedTextHash(),
+                message.textTokens());
+    }
+
     /**
      * When the edit left the ad itself unchanged, its text has been there since the message was
      * published; only a replaced text appeared at the time of the edit.
@@ -140,7 +211,7 @@ public class IngestExternalMessageService implements IngestExternalMessageUseCas
         return messageRepository
                 .findContent(command.sourceChatId(), command.messageId())
                 .filter(before -> isSameAd(before, analysis))
-                .map(StoredContent::publishedAt)
+                .map(StoredContent::contentSince)
                 .orElse(editedAt);
     }
 
@@ -176,10 +247,27 @@ public class IngestExternalMessageService implements IngestExternalMessageUseCas
                         windowStart,
                         publishedAt);
 
+        Optional<Instant> ownAdSince =
+                candidates.stream()
+                        .filter(c -> isSelfRepost(c, command.externalAuthorId()))
+                        .filter(
+                                c ->
+                                        evaluateCandidate(
+                                                        analysis, c, command, publishedAt, settings)
+                                                .matched())
+                        .map(AdFingerprintCandidate::groupMessageSentAt)
+                        .min(Comparator.naturalOrder());
+
         AdFingerprintCandidate bestCandidate = null;
         MatchCheck bestCheck = MatchCheck.noMatch();
         for (AdFingerprintCandidate candidate : candidates) {
             if (isSelfRepost(candidate, command.externalAuthorId())) {
+                continue;
+            }
+            // Whoever repeated the author's ad after them does not make the author a copier.
+            if (ownAdSince.isPresent()
+                    && !candidate.groupMessageSentAt().isBefore(ownAdSince.get())
+                    && !isForwardFromAuthorOf(command, candidate)) {
                 continue;
             }
             MatchCheck check =
@@ -311,13 +399,15 @@ public class IngestExternalMessageService implements IngestExternalMessageUseCas
     /** The external message is a Telegram forward of the original group ad. */
     private boolean isForwardOf(
             IngestExternalMessageCommand command, AdFingerprintCandidate candidate) {
-        if (command.forwardOriginUserId() != null
-                && candidate.telegramUserId() != null
-                && command.forwardOriginUserId().equals(candidate.telegramUserId())) {
-            return true;
-        }
-        return command.forwardOriginChatId() != null
-                && monitoredGroupProvider.isMonitored(command.forwardOriginChatId());
+        return isForwardFromAuthorOf(command, candidate)
+                || (command.forwardOriginChatId() != null
+                        && monitoredGroupProvider.isMonitored(command.forwardOriginChatId()));
+    }
+
+    private static boolean isForwardFromAuthorOf(
+            IngestExternalMessageCommand command, AdFingerprintCandidate candidate) {
+        return command.forwardOriginUserId() != null
+                && command.forwardOriginUserId().equals(candidate.telegramUserId());
     }
 
     private void recordMatch(

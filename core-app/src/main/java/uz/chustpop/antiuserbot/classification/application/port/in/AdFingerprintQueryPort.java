@@ -21,6 +21,12 @@ public interface AdFingerprintQueryPort {
             Instant windowStart,
             Instant windowEnd);
 
+    /** Ads saved before {@code savedBefore} and not yet compared with older external messages. */
+    List<UUID> findAwaitingExternalCheck(Instant savedBefore, int limit);
+
+    /** Marks the ad as compared; empty when somebody else already did. */
+    Optional<AdFingerprintCandidate> claimExternalCheck(UUID fingerprintId);
+
     record AdFingerprintCandidate(
             UUID id,
             UUID groupMessageId,

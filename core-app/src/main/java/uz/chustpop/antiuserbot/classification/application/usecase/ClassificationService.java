@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.chustpop.antiuserbot.classification.application.port.in.AdFingerprintQueryPort;
@@ -107,6 +108,18 @@ public class ClassificationService
                 maxHammingDistance,
                 windowStart,
                 windowEnd);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UUID> findAwaitingExternalCheck(Instant savedBefore, int limit) {
+        return fingerprintRepository.findAwaitingExternalCheck(savedBefore, limit);
+    }
+
+    @Override
+    @Transactional
+    public Optional<AdFingerprintCandidate> claimExternalCheck(UUID fingerprintId) {
+        return fingerprintRepository.claimExternalCheck(fingerprintId);
     }
 
     @Override
