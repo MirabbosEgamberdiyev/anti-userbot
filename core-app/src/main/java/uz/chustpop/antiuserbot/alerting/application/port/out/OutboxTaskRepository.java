@@ -29,8 +29,8 @@ public interface OutboxTaskRepository {
     void reschedule(UUID taskId, Instant nextAvailableAt, String lastError, Instant now);
 
     /**
-     * Like {@link #reschedule} but the claim does not count as an attempt: Telegram answered 429, or
-     * rejects the token or chat until an operator fixes it.
+     * Like {@link #reschedule} but the claim does not count as an attempt: Telegram answered 429,
+     * or rejects the token or chat until an operator fixes it.
      */
     void deferWithoutAttempt(UUID taskId, Instant nextAvailableAt, String lastError, Instant now);
 
