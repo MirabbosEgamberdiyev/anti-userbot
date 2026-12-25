@@ -151,6 +151,20 @@ class WebPanelDecisionIT extends TelegramFlowTestSupport {
         assertThat(resolution(current)).isEqualTo("WATCHING");
     }
 
+    @Test
+    void watchAfterALateUnbanFromThePanelIsApplied() {
+        UUID alertId = createDeliveredAlert(69081L, LEAKER, 1990L);
+        postCallback(1991L, "cb-w8", 100001L, ALERT_MESSAGE_ID, ban(alertId));
+        jdbcTemplate.update(
+                "UPDATE admin_alerts SET window_expires_at = now() - interval '1 hour'");
+        stubOk("/unbanChatMember", "{\"ok\":true,\"result\":true}");
+
+        decide(DecisionAction.UNBAN);
+        assertThat(resolution(alertId)).isEqualTo("UNBANNED");
+        decide(DecisionAction.WATCH);
+        assertThat(resolution(alertId)).isEqualTo("WATCHING");
+    }
+
     /** The member leaks again after the 24 h window of the first alert. */
     private UUID newerAlert(UUID older, long poster, long updateId) {
         jdbcTemplate.update(

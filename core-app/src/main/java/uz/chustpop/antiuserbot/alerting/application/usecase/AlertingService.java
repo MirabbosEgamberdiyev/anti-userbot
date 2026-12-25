@@ -273,7 +273,7 @@ public class AlertingService implements AlertUpdatePort {
     @Transactional(readOnly = true)
     public Optional<UUID> findBannedAlertIdForMember(UUID memberId) {
         return alertRepository
-                .findActiveWindowAlert(memberId, clock.instant())
+                .findLatestAlert(memberId)
                 .filter(a -> "BANNED".equals(a.resolutionStatus()))
                 .map(StoredAlert::id);
     }
