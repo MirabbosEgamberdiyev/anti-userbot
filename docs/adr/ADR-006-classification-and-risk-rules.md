@@ -23,7 +23,8 @@
    - `MEDIUM`: `A1` yo'q, lekin kamida 1 ta `B` signali (`B1`) + kamida 1 ta boshqa mustaqil `B`/`C` signali (faqat `C` signallari `MEDIUM` ga ko'tarilmaydi — doim `LOW` qoladi).
    - `LOW`: faqat `C` signallari yoki yakka `B1`.
    - Oq ro'yxat (`whitelist` / "Xato") va adminlar uchun faqat `A1`/`A3` ogohlantirish chiqaradi; `B`/`C` signallari bostiriladi. "Xato" qarorigacha yig'ilgan dalillar keyingi hisobga kirmaydi: faqat undan keyingi yangi `A1`/`A3` ogohlantiradi.
-   - **Eskirish:** `evidence-relevance-days` (30 kun) dan eski dalil jurnalda qoladi, lekin daraja, ball va manbalar soniga qo'shilmaydi. Istisno `C1`: u profil holati va bir marta yoziladi. Daraja yangi dalil kelganda qayta hisoblanadi.
+   - **Tahrirlangan tashqi xabar:** e'lon matni o'zgarmagan bo'lsa vaqt asl joylangan paytdan, matn almashtirilgan bo'lsa tahrir vaqtidan olinadi.
+   - **Eskirish:** `evidence-relevance-days` (30 kun) dan eski dalil jurnalda qoladi, lekin daraja, ball va manbalar soniga qo'shilmaydi. Istisno: profil signallari (`C1`, `C2`) har a'zoga bir marta yoziladi, shuning uchun hozir yana to'g'ri bo'lsa eski yozuvi hisobga kiradi. Daraja yangi dalil kelganda qayta hisoblanadi.
    - Haydovchi/muallif o'z e'lonini o'zi boshqa guruhga joylasa (`originalAuthorId == externalAuthorId`), `A1` va `leak_matches` umuman yaratilmaydi.
 
 ## Alternatives Considered

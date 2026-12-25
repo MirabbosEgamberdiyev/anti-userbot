@@ -3,8 +3,10 @@ package uz.chustpop.antiuserbot.detection.application.usecase;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -170,12 +172,14 @@ public class DetectionService {
             UUID memberId, long telegramUserId, SignalEvaluationContext ctx, Instant now) {
         riskRepository.lockMember(memberId);
         boolean anyNewEvidence = false;
+        Set<EvidenceKey> trueNow = new HashSet<>();
         for (SignalEvaluator evaluator : signalEvaluators) {
             Optional<SignalFinding> findingOpt = evaluator.evaluate(ctx);
             if (findingOpt.isEmpty()) {
                 continue;
             }
             SignalFinding finding = findingOpt.get();
+            trueNow.add(new EvidenceKey(finding.signalCode(), finding.dedupKey()));
             boolean inserted =
                     evidenceRepository.insertIfAbsent(
                             new NewEvidence(
@@ -204,7 +208,7 @@ public class DetectionService {
                                 e ->
                                         e.createdAt()
                                                 .isAfter(
-                                                        describesProfile(e)
+                                                        trueNow.contains(EvidenceKey.of(e))
                                                                 ? clearedAt
                                                                 : relevantSince))
                         .toList();
@@ -278,12 +282,17 @@ public class DetectionService {
         return now.minus(Duration.ofDays(properties.detection().evidenceRelevanceDays()));
     }
 
-    /** A link in the profile is recorded once and stays true, so it does not age like an event. */
-    private static boolean describesProfile(StoredEvidence evidence) {
-        return evidence.signalCode() == SignalCode.C1;
-    }
-
     private static Instant latest(Instant a, Instant b) {
         return a.isAfter(b) ? a : b;
+    }
+
+    /**
+     * Identifies a finding. Some (a link in the profile, a weak profile) are recorded only once per
+     * member, so the old record speaks for a finding that is true again now.
+     */
+    private record EvidenceKey(SignalCode signalCode, String dedupKey) {
+        static EvidenceKey of(StoredEvidence evidence) {
+            return new EvidenceKey(evidence.signalCode(), evidence.dedupKey());
+        }
     }
 }

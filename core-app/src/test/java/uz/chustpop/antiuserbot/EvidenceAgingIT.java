@@ -32,18 +32,41 @@ class EvidenceAgingIT extends TelegramFlowTestSupport {
         assertThat(signals()).containsExactly("A1", "A1", "B2");
     }
 
+    @Test
+    void weakProfileSeenAgainAfterTheWindowCountsAgain() {
+        joinWithoutUsername(1840L, LEAKER, Instant.now().getEpochSecond() - 3600);
+        jdbcTemplate.execute("TRUNCATE evidence, risk_assessments CASCADE");
+        insertEvidence("C2", "weak-profile", 31);
+
+        // Rejoins inside a wave of new accounts, still without a username and a photo.
+        long nowSec = Instant.now().getEpochSecond();
+        chatMember(1841L, LEAKER, null, "member", "left", nowSec - 20);
+        for (int i = 0; i < 5; i++) {
+            joinMember(1850L + i, 68100L + i, "wave" + i, nowSec - 10);
+        }
+        joinWithoutUsername(1860L, LEAKER, nowSec - 5);
+
+        assertThat(currentRisk()).isEqualTo("MEDIUM");
+    }
+
     /** Inserted directly: the evidence table refuses updates, so a row cannot be aged later. */
     private void recordOldLeakToAnotherSource(int daysAgo) {
         joinMember(1799L, LEAKER, "leaker", Instant.now().getEpochSecond() - 3600);
+        insertEvidence("A1", "old-leak", daysAgo);
+    }
+
+    private void insertEvidence(String signalCode, String dedupKey, int daysAgo) {
         jdbcTemplate.update(
                 "INSERT INTO evidence (id, member_id, signal_code, occurred_at, summary, details,"
                         + " dedup_key, created_at)"
-                        + " SELECT gen_random_uuid(), id, 'A1', now() - make_interval(days => ?),"
-                        + " 'old leak',"
+                        + " SELECT gen_random_uuid(), id, ?, now() - make_interval(days => ?),"
+                        + " 'old evidence',"
                         + " jsonb_build_object('externalSourceId', gen_random_uuid()::text),"
-                        + " 'old-leak', now() - make_interval(days => ?)"
+                        + " ?, now() - make_interval(days => ?)"
                         + " FROM members WHERE telegram_user_id = ?",
+                signalCode,
                 daysAgo,
+                dedupKey,
                 daysAgo,
                 LEAKER);
     }
