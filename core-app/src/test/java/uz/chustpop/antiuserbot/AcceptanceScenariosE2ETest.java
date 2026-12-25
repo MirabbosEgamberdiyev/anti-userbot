@@ -208,8 +208,8 @@ class AcceptanceScenariosE2ETest {
                         leakerUserId);
         assertThat(riskLevel1).isEqualTo("HIGH");
 
-        // Scenario 2: Second leak by same account -> CRITICAL, edits existing message (no second
-        // sendMessage)
+        // Scenario 2: Second leak by same account -> CRITICAL, edits existing message and announces
+        // the escalation in one new message (an edit alone notifies nobody)
         sendGroupMessageWebhook(
                 1002L,
                 12L,
@@ -229,7 +229,16 @@ class AcceptanceScenariosE2ETest {
 
         outboxService.processPendingBatch();
 
-        TELEGRAM_MOCK.verify(1, postRequestedFor(urlPathEqualTo("/bottest-bot-token/sendMessage")));
+        TELEGRAM_MOCK.verify(2, postRequestedFor(urlPathEqualTo("/bottest-bot-token/sendMessage")));
+        TELEGRAM_MOCK.verify(
+                1,
+                postRequestedFor(urlPathEqualTo("/bottest-bot-token/sendMessage"))
+                        .withRequestBody(
+                                matchingJsonPath(
+                                        "$.text",
+                                        com.github.tomakehurst.wiremock.client.WireMock.containing(
+                                                "HIGH -> CRITICAL")))
+                        .withRequestBody(matchingJsonPath("$.reply_parameters.message_id")));
         TELEGRAM_MOCK.verify(
                 1,
                 postRequestedFor(urlPathEqualTo("/bottest-bot-token/editMessageText"))

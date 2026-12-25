@@ -206,13 +206,18 @@ public class AlertOutboxService {
         // sending the earlier parts again.
         Object sentRaw = task.payload().get("sentParts");
         int alreadySent = sentRaw instanceof Number n ? n.intValue() : 0;
+        Long replyTo =
+                task.payload().get("replyToMessageId") instanceof Number n ? n.longValue() : null;
         TelegramSendResult last = new TelegramSendResult.NotModified();
         for (int i = alreadySent; i < parts.size(); i++) {
             boolean isLast = i == parts.size() - 1;
             last =
                     messagingClient.sendMessage(
                             new SendMessageCommand(
-                                    chatId, parts.get(i), isLast ? keyboard : List.of()));
+                                    chatId,
+                                    parts.get(i),
+                                    isLast ? keyboard : List.of(),
+                                    replyTo));
             if (!(last instanceof TelegramSendResult.Sent)) {
                 return last;
             }

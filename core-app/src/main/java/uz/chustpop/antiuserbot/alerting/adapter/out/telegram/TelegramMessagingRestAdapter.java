@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -46,12 +47,20 @@ public class TelegramMessagingRestAdapter implements TelegramMessagingClient {
 
     @Override
     public TelegramSendResult sendMessage(SendMessageCommand command) {
-        Map<String, Object> body =
-                Map.of(
-                        "chat_id", command.chatId(),
-                        "text", TelegramTextLimits.truncate(command.text()),
-                        "disable_web_page_preview", true,
-                        "reply_markup", toReplyMarkup(command.inlineKeyboard()));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("chat_id", command.chatId());
+        body.put("text", TelegramTextLimits.truncate(command.text()));
+        body.put("disable_web_page_preview", true);
+        body.put("reply_markup", toReplyMarkup(command.inlineKeyboard()));
+        if (command.replyToMessageId() != null) {
+            body.put(
+                    "reply_parameters",
+                    Map.of(
+                            "message_id",
+                            command.replyToMessageId(),
+                            "allow_sending_without_reply",
+                            true));
+        }
         return postTelegram("/sendMessage", body);
     }
 

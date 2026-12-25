@@ -13,7 +13,18 @@ public interface TelegramMessagingClient {
     /** Deletes a message; returns false when Telegram refuses (too old, no rights, gone). */
     boolean deleteMessage(long chatId, long messageId);
 
-    record SendMessageCommand(long chatId, String text, List<List<InlineButton>> inlineKeyboard) {}
+    /** {@code replyToMessageId} is optional; the message is sent even if that one is gone. */
+    record SendMessageCommand(
+            long chatId,
+            String text,
+            List<List<InlineButton>> inlineKeyboard,
+            Long replyToMessageId) {
+
+        public SendMessageCommand(
+                long chatId, String text, List<List<InlineButton>> inlineKeyboard) {
+            this(chatId, text, inlineKeyboard, null);
+        }
+    }
 
     record EditMessageCommand(
             long chatId, long messageId, String text, List<List<InlineButton>> inlineKeyboard) {}

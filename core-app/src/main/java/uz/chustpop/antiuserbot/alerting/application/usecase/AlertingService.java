@@ -19,6 +19,7 @@ import uz.chustpop.antiuserbot.alerting.application.port.out.AdminAlertRepositor
 import uz.chustpop.antiuserbot.alerting.application.port.out.OutboxTaskRepository;
 import uz.chustpop.antiuserbot.alerting.domain.AdminAlertFormatter;
 import uz.chustpop.antiuserbot.alerting.domain.AdminAlertFormatter.AlertRenderModel;
+import uz.chustpop.antiuserbot.alerting.domain.AlertEscalationFormatter;
 import uz.chustpop.antiuserbot.detection.domain.event.RiskEvaluatedEvent;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberQueryPort;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberQueryPort.MemberSnapshot;
@@ -104,7 +105,8 @@ public class AlertingService implements AlertUpdatePort {
 
         UUID alertId;
         if (existingWindowAlert.isPresent()) {
-            alertId = existingWindowAlert.get().id();
+            StoredAlert previous = existingWindowAlert.get();
+            alertId = previous.id();
             alertRepository.updateAlertContent(
                     alertId, event.riskLevel(), event.riskScore(), rendered, now);
             outboxRepository.enqueue(
@@ -117,6 +119,7 @@ public class AlertingService implements AlertUpdatePort {
                             "telegramUserId",
                             member.telegramUserId()),
                     now);
+            announceEscalation(previous, event, member, now);
         } else {
             UUID newId = UuidV7.generate(clock);
             int dedupHours = properties.detection().alertDedupHours();
@@ -148,6 +151,40 @@ public class AlertingService implements AlertUpdatePort {
                             member.telegramUserId()),
                     now);
         }
+    }
+
+    /** An edit is silent in Telegram, so a raised or reopened alert also gets a new message. */
+    private void announceEscalation(
+            StoredAlert previous, RiskEvaluatedEvent event, MemberSnapshot member, Instant now) {
+        boolean levelRaised = isRiskEscalated(previous.riskLevel(), event.riskLevel());
+        boolean reopened =
+                !"OPEN".equals(previous.resolutionStatus())
+                        && !"WATCHING".equals(previous.resolutionStatus());
+        if (previous.telegramMessageId() == null || !(levelRaised || reopened)) {
+            return;
+        }
+        String text =
+                AlertEscalationFormatter.format(
+                        levelRaised,
+                        previous.riskLevel(),
+                        event.riskLevel(),
+                        event.riskScore(),
+                        member.telegramUserId(),
+                        member.currentUsername());
+        outboxRepository.enqueue(
+                UuidV7.generate(clock),
+                "SEND_NOTICE",
+                previous.id(),
+                Map.of(
+                        "chatId",
+                        previous.adminChatId(),
+                        "text",
+                        text,
+                        "replyToMessageId",
+                        previous.telegramMessageId(),
+                        "mustDeliver",
+                        true),
+                now);
     }
 
     @Transactional
