@@ -53,7 +53,7 @@ public class SourceLeakNoticeService {
         if (!firstLeak && !startedFastCopying) {
             return;
         }
-        adminNotifications.sendToAdminChat(
+        adminNotifications.sendWarningToAdminChat(
                 SourceLeakNoticeFormatter.format(
                         new SourceLeakRenderModel(
                                 event.sourceTitle(),

@@ -36,6 +36,7 @@ public class AlertOutboxService {
 
     private static final Logger log = LoggerFactory.getLogger(AlertOutboxService.class);
     private static final int MAX_ATTEMPTS = 20;
+    private static final Duration REJECTED_RETRY_DELAY = Duration.ofMinutes(5);
 
     private final OutboxTaskRepository outboxRepository;
     private final AdminAlertRepository alertRepository;
@@ -121,24 +122,7 @@ public class AlertOutboxService {
         List<List<InlineButton>> keyboard = buildAlertKeyboard(alertId, telegramUserId);
 
         if (alert.telegramMessageId() == null) {
-            TelegramSendResult res =
-                    messagingClient.sendMessage(
-                            new SendMessageCommand(
-                                    alert.adminChatId(), alert.renderedText(), keyboard));
-            if (isButtonUrlRejected(res)) {
-                log.warn("Telegram rejected the admin panel URL button; resending without it");
-                res =
-                        messagingClient.sendMessage(
-                                new SendMessageCommand(
-                                        alert.adminChatId(),
-                                        alert.renderedText(),
-                                        withoutLinks(keyboard)));
-            }
-            if (res instanceof TelegramSendResult.Sent sent) {
-                alertRepository.markSent(alertId, sent.messageId(), clock.instant());
-                meterRegistry.counter("alerts_sent_total", "level", alert.riskLevel()).increment();
-            }
-            return res;
+            return sendNewAlertMessage(alert, keyboard);
         }
         TelegramSendResult editRes =
                 messagingClient.editMessageText(
@@ -152,7 +136,33 @@ public class AlertOutboxService {
             alertRepository.markSent(alertId, alert.telegramMessageId(), clock.instant());
             meterRegistry.counter("alerts_sent_total", "level", alert.riskLevel()).increment();
         }
+        if (isMessageLost(editRes)) {
+            log.warn("Telegram message of alertId={} is gone; sending the alert again", alertId);
+            return sendNewAlertMessage(alert, keyboard);
+        }
         return editRes;
+    }
+
+    private TelegramSendResult sendNewAlertMessage(
+            StoredAlert alert, List<List<InlineButton>> keyboard) {
+        TelegramSendResult res =
+                messagingClient.sendMessage(
+                        new SendMessageCommand(
+                                alert.adminChatId(), alert.renderedText(), keyboard));
+        if (isButtonUrlRejected(res)) {
+            log.warn("Telegram rejected the admin panel URL button; resending without it");
+            res =
+                    messagingClient.sendMessage(
+                            new SendMessageCommand(
+                                    alert.adminChatId(),
+                                    alert.renderedText(),
+                                    withoutLinks(keyboard)));
+        }
+        if (res instanceof TelegramSendResult.Sent sent) {
+            alertRepository.markSent(alert.id(), sent.messageId(), clock.instant());
+            meterRegistry.counter("alerts_sent_total", "level", alert.riskLevel()).increment();
+        }
+        return res;
     }
 
     private TelegramSendResult editResolvedAlert(OutboxTask task) {
@@ -171,12 +181,15 @@ public class AlertOutboxService {
                                                 callbackTokens.sign(
                                                         alert.id(), CallbackAction.UNBAN))))
                         : List.of();
-        return messagingClient.editMessageText(
-                new EditMessageCommand(
-                        alert.adminChatId(),
-                        alert.telegramMessageId(),
-                        alert.renderedText(),
-                        keyboard));
+        TelegramSendResult editRes =
+                messagingClient.editMessageText(
+                        new EditMessageCommand(
+                                alert.adminChatId(),
+                                alert.telegramMessageId(),
+                                alert.renderedText(),
+                                keyboard));
+        // The decision is already made and answered; there is no message left to update.
+        return isMessageLost(editRes) ? new TelegramSendResult.NotModified() : editRes;
     }
 
     /**
@@ -240,6 +253,43 @@ public class AlertOutboxService {
         return keyboard;
     }
 
+    /** The message was deleted or belongs to another bot, so it can never be edited. */
+    private static boolean isMessageLost(TelegramSendResult result) {
+        return result instanceof TelegramSendResult.PermanentFailure pf
+                && pf.statusCode() == 400
+                && containsAny(
+                        pf.reason(),
+                        "message to edit not found",
+                        "message_id_invalid",
+                        "message can't be edited");
+    }
+
+    /**
+     * The token was revoked, the bot was removed from the admin chat or the chat id is wrong: all
+     * are fixed by an operator, after which the same request succeeds.
+     */
+    private static boolean isFixableByOperator(TelegramSendResult.PermanentFailure failure) {
+        return switch (failure.statusCode()) {
+            case 401, 403, 404 -> true;
+            case 400 -> containsAny(failure.reason(), "chat not found");
+            default -> false;
+        };
+    }
+
+    /** Ordinary notices (command answers, digests) are pointless after a long delay. */
+    private static boolean mustDeliver(OutboxTask task) {
+        return !"SEND_NOTICE".equals(task.taskType())
+                || Boolean.TRUE.equals(task.payload().get("mustDeliver"));
+    }
+
+    private static boolean containsAny(String text, String... fragments) {
+        if (text == null) {
+            return false;
+        }
+        String lower = text.toLowerCase(java.util.Locale.ROOT);
+        return java.util.Arrays.stream(fragments).anyMatch(lower::contains);
+    }
+
     private static boolean isButtonUrlRejected(TelegramSendResult result) {
         return result instanceof TelegramSendResult.PermanentFailure pf
                 && pf.statusCode() == 400
@@ -265,11 +315,24 @@ public class AlertOutboxService {
                         "Telegram 429 rate limit on taskId={}, retryAfter={}s",
                         task.id(),
                         rl.retryAfterSeconds());
-                outboxRepository.deferRateLimited(
+                outboxRepository.deferWithoutAttempt(
                         task.id(), retryAt, "429 retry_after=" + rl.retryAfterSeconds(), now);
             }
             case TelegramSendResult.TransientFailure tf ->
                     scheduleRetryOrFail(task, tf.reason(), now);
+            case TelegramSendResult.PermanentFailure pf
+                    when mustDeliver(task) && isFixableByOperator(pf) -> {
+                log.error(
+                        "Telegram rejects the bot token or admin chat (status={}); taskId={} waits"
+                                + " until it is fixed",
+                        pf.statusCode(),
+                        task.id());
+                outboxRepository.deferWithoutAttempt(
+                        task.id(),
+                        now.plus(REJECTED_RETRY_DELAY),
+                        pf.statusCode() + ": " + LogSanitizer.sanitize(pf.reason()),
+                        now);
+            }
             case TelegramSendResult.PermanentFailure pf -> {
                 log.error(
                         "Permanent Telegram failure taskId={} type={} status={} reason={}",

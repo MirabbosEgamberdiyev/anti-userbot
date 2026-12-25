@@ -360,7 +360,7 @@ public class AlertingPersistenceAdapter
     }
 
     @Override
-    public void deferRateLimited(
+    public void deferWithoutAttempt(
             UUID taskId, Instant nextAvailableAt, String lastError, Instant now) {
         jdbcTemplate.update(
                 """

@@ -46,6 +46,23 @@ public class AdminNotificationService implements AdminNotificationPort {
 
     @Override
     @Transactional
+    public void sendWarningToAdminChat(String text) {
+        outboxRepository.enqueue(
+                UuidV7.generate(clock),
+                "SEND_NOTICE",
+                UuidV7.generate(clock),
+                Map.of(
+                        "chatId",
+                        properties.telegram().adminChatId(),
+                        "text",
+                        text,
+                        "mustDeliver",
+                        true),
+                clock.instant());
+    }
+
+    @Override
+    @Transactional
     public void sendToChat(long chatId, String text) {
         sendToChat(chatId, text, List.of());
     }

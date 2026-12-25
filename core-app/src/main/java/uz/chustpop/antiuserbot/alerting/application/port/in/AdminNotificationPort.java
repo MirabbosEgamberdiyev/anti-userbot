@@ -11,6 +11,9 @@ public interface AdminNotificationPort {
 
     void sendToAdminChat(String text);
 
+    /** A security warning: kept until delivered even while Telegram rejects the token or chat. */
+    void sendWarningToAdminChat(String text);
+
     void sendToChat(long chatId, String text);
 
     void sendToChat(long chatId, String text, List<List<NoticeButton>> buttons);
