@@ -85,6 +85,22 @@ public class AlertingPersistenceAdapter
     }
 
     @Override
+    public Optional<StoredAlert> findLatestAlert(UUID memberId) {
+        return jdbcTemplate
+                .query(
+                        """
+                        SELECT * FROM admin_alerts
+                        WHERE member_id = ?
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        ALERT_MAPPER,
+                        memberId)
+                .stream()
+                .findFirst();
+    }
+
+    @Override
     public Optional<StoredAlert> findById(UUID alertId) {
         return jdbcTemplate
                 .query("SELECT * FROM admin_alerts WHERE id = ?", ALERT_MAPPER, alertId)
@@ -179,16 +195,19 @@ public class AlertingPersistenceAdapter
     }
 
     @Override
-    public void markSent(UUID alertId, long telegramMessageId, Instant now) {
+    public void markSent(
+            UUID alertId, long adminChatId, long telegramMessageId, Instant now) {
         jdbcTemplate.update(
                 """
                 UPDATE admin_alerts
-                SET telegram_message_id = ?,
+                SET admin_chat_id = ?,
+                    telegram_message_id = ?,
                     delivery_status = 'SENT',
                     updated_at = ?,
                     version = version + 1
                 WHERE id = ?
                 """,
+                adminChatId,
                 telegramMessageId,
                 Timestamp.from(now),
                 alertId);

@@ -12,6 +12,9 @@ public interface AlertUpdatePort {
 
     Optional<UUID> findBannedAlertIdForMember(UUID memberId);
 
+    /** The latest alert even when its window is over, because a mute outlasts the window. */
+    Optional<UUID> findWatchableAlertIdForMember(UUID memberId);
+
     void markBannedAndEditMessage(
             UUID alertId, String adminDisplay, Instant decidedAt, boolean includeUnbanButton);
 

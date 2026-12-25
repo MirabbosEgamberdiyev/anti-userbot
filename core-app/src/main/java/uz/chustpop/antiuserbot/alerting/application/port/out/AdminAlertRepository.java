@@ -11,6 +11,8 @@ public interface AdminAlertRepository {
 
     Optional<StoredAlert> findLatestWatchAlert(UUID memberId, Instant now);
 
+    Optional<StoredAlert> findLatestAlert(UUID memberId);
+
     Optional<StoredAlert> findById(UUID alertId);
 
     /** Serializes alert creation for one member until the current transaction ends. */
@@ -23,7 +25,7 @@ public interface AdminAlertRepository {
     void updateAlertContent(
             UUID alertId, String riskLevel, int riskScore, String renderedText, Instant now);
 
-    void markSent(UUID alertId, long telegramMessageId, Instant now);
+    void markSent(UUID alertId, long adminChatId, long telegramMessageId, Instant now);
 
     void markResolution(
             UUID alertId,

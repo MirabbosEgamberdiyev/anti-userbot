@@ -10,12 +10,18 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.DecisionAction;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.ModerationCommand;
 import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService.CallbackAction;
 
 /** An alert must reach the admins even when its message, the token or the chat is broken. */
 class AlertDeliveryIT extends TelegramFlowTestSupport {
 
     private static final long LEAKER = 66002L;
+
+    @Autowired private ExecuteModerationDecisionUseCase moderation;
 
     // ---------------------------------------------------------------- escalation
 
@@ -119,6 +125,52 @@ class AlertDeliveryIT extends TelegramFlowTestSupport {
                                     "SELECT delivery_status FROM admin_alerts", String.class))
                     .isEqualTo("SENT");
         }
+    }
+
+    @Test
+    void alertDeliveredAfterTheBanOffersOnlyTheUnbanButton() {
+        TELEGRAM_MOCK.stubFor(
+                post(urlPathEqualTo(API + "/sendMessage")).willReturn(aResponse().withStatus(500)));
+        leakAgain(1680L, AD_ONE);
+        drainOutbox();
+        moderation.execute(
+                new ModerationCommand(
+                        LEAKER,
+                        null,
+                        DecisionAction.BAN,
+                        null,
+                        "web-admin",
+                        "ADMIN",
+                        null,
+                        false));
+        TELEGRAM_MOCK.resetRequests();
+        stubOk("/sendMessage", "{\"ok\":true,\"result\":{\"message_id\":7888}}");
+        makeWaitingTasksDue();
+        drainOutbox();
+
+        assertThat(sentMessages())
+                .filteredOn(body -> body.contains("Risk: "))
+                .singleElement()
+                .asString()
+                .contains("Bandan chiqarish")
+                .doesNotContain("Kuzatishda qoldirish");
+    }
+
+    @Test
+    void waitingAlertFollowsTheAdminChatToItsNewId() {
+        UUID alertId = createDeliveredAlert(66031L, LEAKER, 1690L);
+        jdbcTemplate.update("UPDATE admin_alerts SET admin_chat_id = -42");
+        stubOk("/sendMessage", "{\"ok\":true,\"result\":{\"message_id\":7999}}");
+
+        leakAgain(1695L, AD_TWO);
+        drainOutbox();
+
+        assertThat(sentMessages())
+                .anySatisfy(body -> assertThat(body).contains("Risk: CRITICAL"))
+                .noneSatisfy(body -> assertThat(body).contains("\"chat_id\":-42"));
+        TELEGRAM_MOCK.verify(0, postRequestedFor(urlPathEqualTo(API + "/editMessageText")));
+        postCallback(1696L, "cb-moved", 100001L, 7999L, ban(alertId));
+        assertThat(resolution(alertId)).isEqualTo("BANNED");
     }
 
     private void leakAgain(long updateId, String ad) {

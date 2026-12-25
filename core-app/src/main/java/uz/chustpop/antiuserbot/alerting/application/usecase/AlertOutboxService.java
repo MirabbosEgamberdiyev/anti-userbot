@@ -103,7 +103,7 @@ public class AlertOutboxService {
     private TelegramSendResult executeTask(OutboxTask task) {
         return switch (task.taskType()) {
             case "DISPATCH_ALERT" -> dispatchAlert(task.aggregateId());
-            case "EDIT_RESOLVED_ALERT" -> editResolvedAlert(task);
+            case "EDIT_RESOLVED_ALERT" -> editResolvedAlert(task.aggregateId());
             case "SEND_NOTICE" -> sendNotice(task);
             default ->
                     new TelegramSendResult.PermanentFailure(
@@ -119,9 +119,9 @@ public class AlertOutboxService {
         StoredAlert alert = alertOpt.get();
         Optional<MemberSnapshot> memberOpt = memberQueryPort.findById(alert.memberId());
         long telegramUserId = memberOpt.map(MemberSnapshot::telegramUserId).orElse(0L);
-        List<List<InlineButton>> keyboard = buildAlertKeyboard(alertId, telegramUserId);
+        List<List<InlineButton>> keyboard = keyboardFor(alert, telegramUserId);
 
-        if (alert.telegramMessageId() == null) {
+        if (alert.telegramMessageId() == null || !isInCurrentAdminChat(alert)) {
             return sendNewAlertMessage(alert, keyboard);
         }
         TelegramSendResult editRes =
@@ -133,7 +133,8 @@ public class AlertOutboxService {
                                 keyboard));
         if (editRes instanceof TelegramSendResult.Sent
                 || editRes instanceof TelegramSendResult.NotModified) {
-            alertRepository.markSent(alertId, alert.telegramMessageId(), clock.instant());
+            alertRepository.markSent(
+                    alertId, alert.adminChatId(), alert.telegramMessageId(), clock.instant());
             meterRegistry.counter("alerts_sent_total", "level", alert.riskLevel()).increment();
         }
         if (isMessageLost(editRes)) {
@@ -145,49 +146,40 @@ public class AlertOutboxService {
 
     private TelegramSendResult sendNewAlertMessage(
             StoredAlert alert, List<List<InlineButton>> keyboard) {
+        // The configured chat, not the stored one: an operator may have corrected it meanwhile.
+        long chatId = properties.telegram().adminChatId();
         TelegramSendResult res =
                 messagingClient.sendMessage(
-                        new SendMessageCommand(
-                                alert.adminChatId(), alert.renderedText(), keyboard));
+                        new SendMessageCommand(chatId, alert.renderedText(), keyboard));
         if (isButtonUrlRejected(res)) {
             log.warn("Telegram rejected the admin panel URL button; resending without it");
             res =
                     messagingClient.sendMessage(
                             new SendMessageCommand(
-                                    alert.adminChatId(),
-                                    alert.renderedText(),
-                                    withoutLinks(keyboard)));
+                                    chatId, alert.renderedText(), withoutLinks(keyboard)));
         }
         if (res instanceof TelegramSendResult.Sent sent) {
-            alertRepository.markSent(alert.id(), sent.messageId(), clock.instant());
+            alertRepository.markSent(alert.id(), chatId, sent.messageId(), clock.instant());
             meterRegistry.counter("alerts_sent_total", "level", alert.riskLevel()).increment();
         }
         return res;
     }
 
-    private TelegramSendResult editResolvedAlert(OutboxTask task) {
-        Optional<StoredAlert> alertOpt = alertRepository.findById(task.aggregateId());
-        if (alertOpt.isEmpty() || alertOpt.get().telegramMessageId() == null) {
+    private TelegramSendResult editResolvedAlert(UUID alertId) {
+        Optional<StoredAlert> alertOpt = alertRepository.findById(alertId);
+        if (alertOpt.isEmpty()
+                || alertOpt.get().telegramMessageId() == null
+                || !isInCurrentAdminChat(alertOpt.get())) {
             return new TelegramSendResult.NotModified();
         }
         StoredAlert alert = alertOpt.get();
-        boolean includeUnban = Boolean.TRUE.equals(task.payload().get("includeUnbanButton"));
-        List<List<InlineButton>> keyboard =
-                includeUnban
-                        ? List.of(
-                                List.of(
-                                        InlineButton.callback(
-                                                "Bandan chiqarish",
-                                                callbackTokens.sign(
-                                                        alert.id(), CallbackAction.UNBAN))))
-                        : List.of();
         TelegramSendResult editRes =
                 messagingClient.editMessageText(
                         new EditMessageCommand(
                                 alert.adminChatId(),
                                 alert.telegramMessageId(),
                                 alert.renderedText(),
-                                keyboard));
+                                resolvedKeyboard(alert)));
         // The decision is already made and answered; there is no message left to update.
         return isMessageLost(editRes) ? new TelegramSendResult.NotModified() : editRes;
     }
@@ -198,7 +190,11 @@ public class AlertOutboxService {
      * the last part.
      */
     private TelegramSendResult sendNotice(OutboxTask task) {
-        long chatId = ((Number) task.payload().get("chatId")).longValue();
+        long requestedChatId = ((Number) task.payload().get("chatId")).longValue();
+        long chatId =
+                Boolean.TRUE.equals(task.payload().get("mustDeliver"))
+                        ? properties.telegram().adminChatId()
+                        : requestedChatId;
         String text = String.valueOf(task.payload().get("text"));
         List<List<InlineButton>> keyboard = parseButtons(task.payload().get("buttons"));
         List<String> parts = TelegramTextLimits.chunks(text);
@@ -207,7 +203,10 @@ public class AlertOutboxService {
         Object sentRaw = task.payload().get("sentParts");
         int alreadySent = sentRaw instanceof Number n ? n.intValue() : 0;
         Long replyTo =
-                task.payload().get("replyToMessageId") instanceof Number n ? n.longValue() : null;
+                chatId == requestedChatId
+                                && task.payload().get("replyToMessageId") instanceof Number n
+                        ? n.longValue()
+                        : null;
         TelegramSendResult last = new TelegramSendResult.NotModified();
         for (int i = alreadySent; i < parts.size(); i++) {
             boolean isLast = i == parts.size() - 1;
@@ -276,7 +275,8 @@ public class AlertOutboxService {
     private static boolean isFixableByOperator(TelegramSendResult.PermanentFailure failure) {
         return switch (failure.statusCode()) {
             case 401, 403, 404 -> true;
-            case 400 -> containsAny(failure.reason(), "chat not found");
+            case 400 ->
+                    containsAny(failure.reason(), "chat not found", "upgraded to a supergroup");
             default -> false;
         };
     }
@@ -365,6 +365,28 @@ public class AlertOutboxService {
         long backoffSec = Math.min(300L, 1L << Math.min(8, task.attempts()));
         outboxRepository.reschedule(
                 task.id(), now.plus(Duration.ofSeconds(backoffSec)), reason, now);
+    }
+
+    private boolean isInCurrentAdminChat(StoredAlert alert) {
+        return alert.adminChatId() == properties.telegram().adminChatId();
+    }
+
+    /** A delivery can be late: the alert may have been decided about in the meantime. */
+    private List<List<InlineButton>> keyboardFor(StoredAlert alert, long telegramUserId) {
+        return "OPEN".equals(alert.resolutionStatus())
+                ? buildAlertKeyboard(alert.id(), telegramUserId)
+                : resolvedKeyboard(alert);
+    }
+
+    private List<List<InlineButton>> resolvedKeyboard(StoredAlert alert) {
+        if (!"BANNED".equals(alert.resolutionStatus())) {
+            return List.of();
+        }
+        return List.of(
+                List.of(
+                        InlineButton.callback(
+                                "Bandan chiqarish",
+                                callbackTokens.sign(alert.id(), CallbackAction.UNBAN))));
     }
 
     private List<List<InlineButton>> buildAlertKeyboard(UUID alertId, long telegramUserId) {
