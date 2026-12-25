@@ -52,6 +52,15 @@ jobs:
             sed -i "s|^${key}=.*|${key}=ci-placeholder|" ../.env
           done
           docker compose --env-file ../.env config --quiet
+      - name: Validate Prometheus and Alertmanager configuration
+        run: |
+          docker run --rm -v "$PWD/deploy/prometheus:/etc/prometheus:ro" --entrypoint promtool \
+            prom/prometheus:v2.55.1 check config /etc/prometheus/prometheus.yml
+          docker run --rm -v "$PWD/deploy/alertmanager:/etc/alertmanager:ro" \
+            --tmpfs /run/alertmanager:mode=0700,uid=65534,gid=65534 \
+            -e TELEGRAM_BOT_TOKEN=ci-placeholder -e TELEGRAM_CHAT_ID=-1001 \
+            -e ALERTMANAGER_BIN=/bin/true --entrypoint /bin/sh prom/alertmanager:v0.27.0 -c \
+            "sh /etc/alertmanager/entrypoint.sh && amtool check-config /run/alertmanager/alertmanager.yml"
       - name: Build images
         run: |
           docker build -f deploy/docker/core-app.Dockerfile -t anti-userbot-core:ci .
