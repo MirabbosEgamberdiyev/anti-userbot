@@ -10,6 +10,8 @@ public interface AlertUpdatePort {
 
     Optional<UUID> findOpenAlertIdForMember(UUID memberId);
 
+    Optional<UUID> findBannedAlertIdForMember(UUID memberId);
+
     void markBannedAndEditMessage(
             UUID alertId, String adminDisplay, Instant decidedAt, boolean includeUnbanButton);
 

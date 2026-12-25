@@ -215,6 +215,15 @@ public class AlertingService implements AlertUpdatePort {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public Optional<UUID> findBannedAlertIdForMember(UUID memberId) {
+        return alertRepository
+                .findActiveWindowAlert(memberId, clock.instant())
+                .filter(a -> "BANNED".equals(a.resolutionStatus()))
+                .map(StoredAlert::id);
+    }
+
+    @Override
     @Transactional
     public void markBannedAndEditMessage(
             UUID alertId, String adminDisplay, Instant decidedAt, boolean includeUnbanButton) {

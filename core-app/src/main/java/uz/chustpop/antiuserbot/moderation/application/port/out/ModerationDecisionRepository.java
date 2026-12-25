@@ -42,5 +42,5 @@ public interface ModerationDecisionRepository {
             String reason,
             Instant decidedAt);
 
-    record ActiveBanRecord(UUID decisionId, Instant unbanAvailableUntil) {}
+    record ActiveBanRecord(UUID decisionId, Instant unbanAvailableUntil, Instant decidedAt) {}
 }

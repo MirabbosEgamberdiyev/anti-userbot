@@ -76,7 +76,7 @@ public class ModerationPersistenceAdapter
         return jdbcTemplate
                 .query(
                         """
-                        SELECT id, unban_available_until
+                        SELECT id, unban_available_until, decided_at
                         FROM moderation_decisions
                         WHERE member_id = ? AND is_active_ban = true
                         """,
@@ -84,7 +84,8 @@ public class ModerationPersistenceAdapter
                             Timestamp until = rs.getTimestamp("unban_available_until");
                             return new ActiveBanRecord(
                                     rs.getObject("id", UUID.class),
-                                    until != null ? until.toInstant() : null);
+                                    until != null ? until.toInstant() : null,
+                                    rs.getTimestamp("decided_at").toInstant());
                         },
                         memberId)
                 .stream()

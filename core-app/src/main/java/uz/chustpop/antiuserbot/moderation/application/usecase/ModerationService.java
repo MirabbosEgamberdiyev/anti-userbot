@@ -22,6 +22,7 @@ import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationD
 import uz.chustpop.antiuserbot.moderation.application.port.in.HandleModerationCallbackUseCase;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ManageWhitelistUseCase;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ModerationHistoryQueryPort;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ReconcileManualUnbanUseCase;
 import uz.chustpop.antiuserbot.moderation.application.port.out.AdminAuditLogRepository;
 import uz.chustpop.antiuserbot.moderation.application.port.out.AdminAuditLogRepository.NewAuditLog;
 import uz.chustpop.antiuserbot.moderation.application.port.out.ModerationDecisionRepository;
@@ -49,11 +50,16 @@ public class ModerationService
         implements HandleModerationCallbackUseCase,
                 ExecuteModerationDecisionUseCase,
                 ManageWhitelistUseCase,
+                ReconcileManualUnbanUseCase,
                 WhitelistLookup,
                 AuditLogQueryPort,
                 ModerationHistoryQueryPort {
 
     private static final Logger log = LoggerFactory.getLogger(ModerationService.class);
+    private static final String MANUAL_UNBAN_ACTOR = "Telegram (qo'lda)";
+
+    /** A younger ban may simply not have reached the membership data yet. */
+    private static final Duration BAN_SETTLE_TIME = Duration.ofMinutes(5);
 
     private final UpdateDeduplicationPort updateDeduplicationPort;
     private final CallbackTokenService callbackTokens;
@@ -300,6 +306,22 @@ public class ModerationService
                         command.reason(),
                         unbanUntil,
                         now);
+        if (!acquiredBanLock && isStaleBan(member.id(), now)) {
+            // Lifted by hand while the bot missed the update: Telegram just confirmed that the
+            // member is in the group.
+            recordManualUnban(member.id(), now);
+            decisionId = UuidV7.generate(clock);
+            acquiredBanLock =
+                    decisionRepository.tryInsertActiveBan(
+                            decisionId,
+                            member.id(),
+                            command.adminAlertId(),
+                            command.actorTelegramUserId(),
+                            command.actorDisplayName(),
+                            command.reason(),
+                            unbanUntil,
+                            now);
+        }
         if (!acquiredBanLock) {
             return new DecisionResult(
                     false, true, false, "ALREADY_BANNED", "Allaqachon bajarilgan", null);
@@ -506,6 +528,42 @@ public class ModerationService
                 .increment();
         return new DecisionResult(
                 true, false, false, "FALSE_POSITIVE", "Oq ro'yxatga qo'shildi", decisionId);
+    }
+
+    @Override
+    @Transactional
+    public void handleMemberSeenOutsideBan(UUID memberId, Instant seenAt) {
+        Optional<ActiveBanRecord> ban = decisionRepository.findActiveBan(memberId);
+        // Updates that describe a moment before the ban (late messages) prove nothing.
+        if (ban.isEmpty() || !seenAt.isAfter(ban.get().decidedAt())) {
+            return;
+        }
+        recordManualUnban(memberId, clock.instant());
+        alertUpdatePort
+                .findBannedAlertIdForMember(memberId)
+                .ifPresent(
+                        alertId ->
+                                alertUpdatePort.markUnbannedAndEditMessage(
+                                        alertId, MANUAL_UNBAN_ACTOR, seenAt));
+    }
+
+    private boolean isStaleBan(UUID memberId, Instant now) {
+        return decisionRepository
+                .findActiveBan(memberId)
+                .map(ban -> ban.decidedAt().plus(BAN_SETTLE_TIME).isBefore(now))
+                .orElse(false);
+    }
+
+    private void recordManualUnban(UUID memberId, Instant now) {
+        decisionRepository.deactivateActiveBanAndRecordUnban(
+                UuidV7.generate(clock),
+                memberId,
+                null,
+                null,
+                MANUAL_UNBAN_ACTOR,
+                "Ban Telegram'da qo'lda bekor qilingan",
+                now);
+        log.info("Ban of memberId={} was lifted by hand in Telegram", memberId);
     }
 
     private static void markRollbackOnly() {
