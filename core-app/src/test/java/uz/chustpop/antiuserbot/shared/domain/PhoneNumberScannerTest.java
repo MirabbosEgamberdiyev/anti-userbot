@@ -27,7 +27,8 @@ class PhoneNumberScannerTest {
                 "+998 90 123 45 67, 18:30",
                 "1 90 123 45 67",
                 "9 0 1 2 3 4 5 6 7",
-                "90 12 34 567"
+                "90 12 34 567",
+                "20:00 901 23 45 67"
             })
     void findsThePhoneAndNothingElse(String text) {
         assertThat(PhoneNumberScanner.scan(text))

@@ -27,7 +27,7 @@ public final class PhoneNumberScanner {
                     "20", "71", "78");
 
     /** How people group the nine digits, see {@link #grouping}. */
-    private static final Set<String> USUAL_GROUPINGS = Set.of("9", "27", "234", "2322", "522");
+    private static final Set<String> USUAL_GROUPINGS = Set.of("9", "27", "234", "2322", "3222", "522");
 
     private static final int MAX_SEPARATORS_BETWEEN_DIGITS = 4;
 

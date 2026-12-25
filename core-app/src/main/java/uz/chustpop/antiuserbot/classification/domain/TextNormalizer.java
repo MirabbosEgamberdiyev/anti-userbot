@@ -141,12 +141,18 @@ public final class TextNormalizer {
                 || ch == '´' || ch == '′';
     }
 
+    /** After these a glued 4 is a count: "4ta odam", "4kishi". */
+    private static final String COUNTED_WORDS =
+            "(?:ta|odam|kishi|nafar|yo'?lovchi|joy|chelovek|passajir)";
+
     /**
      * Uzbek chat spellings: digit 4 used for "ch" inside a word, "w" for "sh" (Uzbek Latin has no
      * w), and letters repeated three or more times.
      */
     private static String applyChatSpellings(String text) {
-        String result = text.replaceAll("(?<=[a-z'])4(?=[a-z])|\\b4(?=[a-z]{2})", "ch");
+        String result =
+                text.replaceAll(
+                        "(?<=[a-z'])4(?=[a-z])|\\b4(?!" + COUNTED_WORDS + ")(?=[a-z]{2})", "ch");
         result = result.replaceAll("(?<=[a-z])w|w(?=[a-z])", "sh");
         result = result.replaceAll("([a-z])\\1{2,}", "$1");
         return result;

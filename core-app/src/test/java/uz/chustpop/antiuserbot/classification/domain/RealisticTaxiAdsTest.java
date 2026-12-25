@@ -52,6 +52,11 @@ class RealisticTaxiAdsTest {
                         "9 Oktyabr kuni Chustdan Toshkentga 2 kishi bor",
                         MessageType.PASSENGER_AVAILABLE,
                         null),
+                Arguments.of(
+                        "4ta odam Chustdan Toshkentga", MessageType.PASSENGER_AVAILABLE, null),
+                Arguments.of("4kishi Popdan Toshkentga", MessageType.PASSENGER_AVAILABLE, null),
+                Arguments.of("4та одам Чустдан Тошкентга", MessageType.PASSENGER_AVAILABLE, null),
+                Arguments.of("Cobalt Toshkentga 4ta joy", MessageType.DRIVER_OFFER, null),
                 // --- passengers (Uzbek Cyrillic)
                 Arguments.of(
                         "Тошкентдан Чустга 3 киши бор бугун кечки 5 да ☎️ 97-777-88-99",
