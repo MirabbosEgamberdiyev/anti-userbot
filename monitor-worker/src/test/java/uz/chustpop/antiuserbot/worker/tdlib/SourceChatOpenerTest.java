@@ -43,6 +43,40 @@ class SourceChatOpenerTest {
         assertThat(openChatRequests()).isEqualTo(2);
     }
 
+    @Test
+    void sourceThatDroppedItsUsernameIsOpenedByItsId() {
+        telegram =
+                request ->
+                        request instanceof TdApi.SearchPublicChat
+                                ? new TdApi.Error(400, "USERNAME_NOT_OCCUPIED")
+                                : new TdApi.Ok();
+
+        refreshSources();
+
+        assertThat(openedIds()).containsExactly(CHAT_ID);
+    }
+
+    @Test
+    void usernameTakenByAnotherChatStillOpensTheMonitoredOne() {
+        telegram =
+                request -> {
+                    TdApi.Chat other = chat();
+                    other.id = -100999L;
+                    return request instanceof TdApi.SearchPublicChat ? other : new TdApi.Ok();
+                };
+
+        refreshSources();
+
+        assertThat(openedIds()).containsExactly(CHAT_ID);
+    }
+
+    private List<Long> openedIds() {
+        return requests.stream()
+                .filter(TdApi.OpenChat.class::isInstance)
+                .map(r -> ((TdApi.OpenChat) r).chatId)
+                .toList();
+    }
+
     private void refreshSources() {
         opener.openMissing(List.of(SOURCE));
     }

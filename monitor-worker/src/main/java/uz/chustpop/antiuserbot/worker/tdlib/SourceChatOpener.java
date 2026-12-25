@@ -31,7 +31,7 @@ final class SourceChatOpener {
             if (source.username() != null && !source.username().isBlank()) {
                 searchAndOpen(source);
             } else {
-                open(source, source.telegramChatId());
+                open(source);
             }
         }
     }
@@ -47,16 +47,16 @@ final class SourceChatOpener {
                 result -> {
                     if (result.isError()) {
                         errorHandler.accept("SearchPublicChat", result.getError());
-                        openedChatIds.remove(source.telegramChatId());
-                        return;
                     }
-                    open(source, result.get().id);
+                    // The search only makes TDLib load the chat. The username may since have been
+                    // dropped or taken by another chat; the source is always the stored id.
+                    open(source);
                 });
     }
 
-    private void open(ActiveSourceDto source, long chatId) {
+    private void open(ActiveSourceDto source) {
         sender.send(
-                new TdApi.OpenChat(chatId),
+                new TdApi.OpenChat(source.telegramChatId()),
                 result -> {
                     if (result.isError()) {
                         errorHandler.accept("OpenChat", result.getError());
