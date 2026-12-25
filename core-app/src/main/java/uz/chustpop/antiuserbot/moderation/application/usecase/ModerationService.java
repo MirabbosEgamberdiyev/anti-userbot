@@ -63,7 +63,7 @@ public class ModerationService
     /** A younger ban may simply not have reached the membership data yet. */
     private static final Duration BAN_SETTLE_TIME = Duration.ofMinutes(5);
 
-    /** Longer than Telegram can keep a request waiting; after it a claim counts as abandoned. */
+    /** Longer than a Telegram request can take; after it a claim counts as abandoned. */
     private static final Duration BAN_CLAIM_TIME = Duration.ofMinutes(2);
 
     private final UpdateDeduplicationPort updateDeduplicationPort;
@@ -515,9 +515,21 @@ public class ModerationService
             return Optional.of(groupNotLinked());
         }
 
+        if (!decisionRepository.tryClaimUnban(
+                activeBan.decisionId(), now, now.plus(BAN_CLAIM_TIME))) {
+            return Optional.of(
+                    new DecisionResult(
+                            false,
+                            true,
+                            false,
+                            "UNBAN_IN_PROGRESS",
+                            "Bandan chiqarish allaqachon bajarilmoqda",
+                            null));
+        }
         try {
             telegramModerationClient.unbanChatMember(groupId, member.telegramUserId());
         } catch (ModerationGatewayException ex) {
+            decisionRepository.releaseUnbanClaim(activeBan.decisionId());
             meterRegistry.counter("moderation_failures_total", "decision", "UNBAN").increment();
             log.warn("Telegram UNBAN failed for memberId={}: {}", member.id(), ex.getMessage());
             return Optional.of(
@@ -529,7 +541,6 @@ public class ModerationService
                             "UNBAN bajarilmadi (" + ex.getMessage() + ")",
                             null));
         }
-        // Repeating an unban is harmless, so it needs no claim: the first one to record it wins.
         return decideOnce(firstDelivery, () -> recordUnban(member, command));
     }
 
@@ -656,8 +667,12 @@ public class ModerationService
     @Transactional
     public void handleMemberSeenOutsideBan(UUID memberId, Instant seenAt) {
         Optional<ActiveBanRecord> ban = decisionRepository.findActiveBan(memberId);
-        // Updates that describe a moment before the ban (late messages) prove nothing.
-        if (ban.isEmpty() || ban.get().pending() || !seenAt.isAfter(ban.get().decidedAt())) {
+        // Updates that describe a moment before the ban (late messages) prove nothing, and while
+        // the bot is lifting the ban itself they are its own doing.
+        if (ban.isEmpty()
+                || ban.get().pending()
+                || ban.get().beingLifted(clock.instant())
+                || !seenAt.isAfter(ban.get().decidedAt())) {
             return;
         }
         recordManualUnban(memberId, clock.instant());

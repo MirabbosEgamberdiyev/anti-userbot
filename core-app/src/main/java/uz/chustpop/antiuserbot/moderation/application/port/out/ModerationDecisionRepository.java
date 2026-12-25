@@ -29,6 +29,12 @@ public interface ModerationDecisionRepository {
     /** Removes a claim whose ban Telegram refused or that nobody finished. */
     void releaseBanClaim(UUID id);
 
+    /** Marks the ban as being lifted by the bot; false when that is already under way. */
+    boolean tryClaimUnban(UUID banId, Instant now, Instant pendingUntil);
+
+    /** The unban failed, the ban stays in force. */
+    void releaseUnbanClaim(UUID banId);
+
     Optional<ActiveBanRecord> findActiveBan(UUID memberId);
 
     /** False when the ban was already lifted; nothing is recorded then. */
@@ -53,10 +59,18 @@ public interface ModerationDecisionRepository {
 
     /** {@code pendingUntil} is null once Telegram has confirmed the ban. */
     record ActiveBanRecord(
-            UUID decisionId, Instant unbanAvailableUntil, Instant decidedAt, Instant pendingUntil) {
+            UUID decisionId,
+            Instant unbanAvailableUntil,
+            Instant decidedAt,
+            Instant pendingUntil,
+            Instant unbanPendingUntil) {
 
         public boolean pending() {
             return pendingUntil != null;
+        }
+
+        public boolean beingLifted(Instant now) {
+            return unbanPendingUntil != null && unbanPendingUntil.isAfter(now);
         }
 
         public boolean abandoned(Instant now) {

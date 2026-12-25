@@ -97,22 +97,47 @@ public class ModerationPersistenceAdapter
     }
 
     @Override
+    public boolean tryClaimUnban(UUID banId, Instant now, Instant pendingUntil) {
+        int claimed =
+                jdbcTemplate.update(
+                        """
+                        UPDATE moderation_decisions
+                        SET unban_pending_until = ?
+                        WHERE id = ? AND is_active_ban = true
+                          AND (unban_pending_until IS NULL OR unban_pending_until <= ?)
+                        """,
+                        Timestamp.from(pendingUntil),
+                        banId,
+                        Timestamp.from(now));
+        return claimed > 0;
+    }
+
+    @Override
+    public void releaseUnbanClaim(UUID banId) {
+        jdbcTemplate.update(
+                "UPDATE moderation_decisions SET unban_pending_until = NULL WHERE id = ?", banId);
+    }
+
+    @Override
     public Optional<ActiveBanRecord> findActiveBan(UUID memberId) {
         return jdbcTemplate
                 .query(
                         """
-                        SELECT id, unban_available_until, decided_at, pending_until
+                        SELECT id, unban_available_until, decided_at, pending_until,
+                               unban_pending_until
                         FROM moderation_decisions
                         WHERE member_id = ? AND is_active_ban = true
                         """,
                         (rs, rowNum) -> {
                             Timestamp until = rs.getTimestamp("unban_available_until");
                             Timestamp pending = rs.getTimestamp("pending_until");
+                            Timestamp unbanPending = rs.getTimestamp("unban_pending_until");
                             return new ActiveBanRecord(
                                     rs.getObject("id", UUID.class),
                                     until != null ? until.toInstant() : null,
                                     rs.getTimestamp("decided_at").toInstant(),
-                                    pending != null ? pending.toInstant() : null);
+                                    pending != null ? pending.toInstant() : null,
+                                    unbanPending != null ? unbanPending.toInstant() : null);
                         },
                         memberId)
                 .stream()
@@ -133,8 +158,8 @@ public class ModerationPersistenceAdapter
                 jdbcTemplate.update(
                         """
                         UPDATE moderation_decisions
-                        SET is_active_ban = false, pending_until = NULL, updated_at = ?,
-                            version = version + 1
+                        SET is_active_ban = false, pending_until = NULL,
+                            unban_pending_until = NULL, updated_at = ?, version = version + 1
                         WHERE member_id = ? AND is_active_ban = true
                         """,
                         ts,

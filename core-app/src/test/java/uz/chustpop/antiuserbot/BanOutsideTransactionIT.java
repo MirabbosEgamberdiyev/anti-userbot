@@ -8,6 +8,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
@@ -37,6 +38,36 @@ class BanOutsideTransactionIT extends TelegramFlowTestSupport {
                 () -> postCallback(1711L, "cb-2", 100001L, ALERT_MESSAGE_ID, unban));
         assertThat(activeBans(LEAKER)).isZero();
         assertThat(resolution(alertId)).isEqualTo("UNBANNED");
+    }
+
+    @Test
+    void membershipUpdateCausedByTheBotsOwnUnbanIsNotTakenForAManualOne() throws Exception {
+        UUID alertId = createDeliveredAlert(67021L, LEAKER, 1740L);
+        postCallback(1750L, "cb-5", 100001L, ALERT_MESSAGE_ID, ban(alertId));
+        slowOk("/unbanChatMember");
+        String unban = callbackTokens.sign(alertId, CallbackAction.UNBAN);
+
+        CompletableFuture<Void> running =
+                CompletableFuture.runAsync(
+                        () -> postCallback(1751L, "cb-6", 100001L, ALERT_MESSAGE_ID, unban));
+        Thread.sleep(TELEGRAM_DELAY_MS / 2);
+        // Telegram reports the change before it answers the request that caused it.
+        chatMember(
+                1752L, LEAKER, "leaker", "kicked", "left", Instant.now().getEpochSecond() + 1);
+        running.get();
+
+        assertThat(
+                        jdbcTemplate.queryForList(
+                                "SELECT decided_by_actor FROM moderation_decisions"
+                                        + " WHERE decision_type = 'UNBAN'",
+                                String.class))
+                .singleElement()
+                .asString()
+                .startsWith("@");
+        TELEGRAM_MOCK.verify(
+                postRequestedFor(urlPathEqualTo(API + "/answerCallbackQuery"))
+                        .withRequestBody(containing("Bandan chiqarildi")));
+        assertThat(activeBans(LEAKER)).isZero();
     }
 
     @Test
