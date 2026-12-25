@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.DecisionAction;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.ModerationCommand;
+import uz.chustpop.antiuserbot.moderation.application.usecase.ModerationService;
 import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService.CallbackAction;
 
 /** "Xato" closes the evidence it was pressed on; only later A1/A3 evidence may alert again. */
@@ -18,6 +19,7 @@ class FalsePositiveDecisionIT extends TelegramFlowTestSupport {
     private static final long LEAKER = 62002L;
 
     @Autowired private ExecuteModerationDecisionUseCase moderation;
+    @Autowired private ModerationService whitelist;
 
     @Test
     void weakSignalAfterFalsePositiveDoesNotReopenTheOldLeak() {
@@ -60,7 +62,8 @@ class FalsePositiveDecisionIT extends TelegramFlowTestSupport {
                 callbackTokens.sign(watched, CallbackAction.WATCH));
         // Days later the member is cleared in the web panel, which names no alert.
         jdbcTemplate.update(
-                "UPDATE admin_alerts SET window_expires_at = now() - interval '1 hour'");
+                "UPDATE admin_alerts SET window_expires_at = now() - interval '1 hour',"
+                        + " alert_window = alert_window - 90000");
         moderation.execute(
                 new ModerationCommand(
                         LEAKER,
@@ -82,6 +85,23 @@ class FalsePositiveDecisionIT extends TelegramFlowTestSupport {
                                         + " 'OPEN'",
                                 Integer.class))
                 .isEqualTo(1);
+    }
+
+    @Test
+    void leakAfterWhitelistingInsideTheAlertWindowIsAnnounced() {
+        UUID alertId = createDeliveredAlert(62031L, LEAKER, 1260L);
+        whitelist.addToWhitelist(LEAKER, 100001L, "admin", "tanish");
+        drainOutbox();
+        assertThat(resolution(alertId)).isEqualTo("FALSE_POSITIVE");
+        int before = sentMessages().size();
+
+        long nowSec = Instant.now().getEpochSecond();
+        sendGroupMessage(1261L, 1261L, 62032L, "Vali", AD_TWO, nowSec - 600);
+        ingest(2261L, LEAKER, AD_TWO, Instant.ofEpochSecond(nowSec - 300));
+        drainOutbox();
+
+        // An edited message alone would not notify anybody.
+        assertThat(sentMessages()).hasSize(before + 1);
     }
 
     private String falsePositive(UUID alertId) {

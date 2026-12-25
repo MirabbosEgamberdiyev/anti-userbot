@@ -91,6 +91,31 @@ class WebPanelDecisionIT extends TelegramFlowTestSupport {
                 .isZero();
     }
 
+    @Test
+    void banEndsAnEarlierMuteOfTheMember() {
+        UUID watched = createDeliveredAlert(69051L, LEAKER, 1970L);
+        decide(DecisionAction.WATCH);
+        jdbcTemplate.update(
+                "UPDATE admin_alerts SET window_expires_at = now() - interval '1 hour',"
+                        + " alert_window = alert_window - 90000, risk_level = 'CRITICAL'");
+        stubOk("/banChatMember", "{\"ok\":true,\"result\":true}");
+        stubOk("/unbanChatMember", "{\"ok\":true,\"result\":true}");
+        decide(DecisionAction.BAN);
+        decide(DecisionAction.UNBAN);
+
+        long nowSec = Instant.now().getEpochSecond();
+        joinMember(1971L, LEAKER, "leaker", nowSec);
+        sendGroupMessage(1972L, 1972L, 69052L, "Vali", AD_TWO, nowSec - 600);
+        ingest(1972L, LEAKER, AD_TWO, Instant.ofEpochSecond(nowSec - 300));
+
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT count(*) FROM admin_alerts WHERE id <> ?",
+                                Integer.class,
+                                watched))
+                .isEqualTo(1);
+    }
+
     private void decide(DecisionAction action) {
         assertThat(
                         moderation

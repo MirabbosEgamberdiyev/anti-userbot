@@ -500,6 +500,7 @@ public class ModerationService
                         alertId ->
                                 alertUpdatePort.markBannedAndEditMessage(
                                         alertId, command.actorDisplayName(), now, true));
+        alertUpdatePort.endWatches(member.id());
         alertUpdatePort.sendAdminNotice(
                 "BAN bajarildi: ID "
                         + member.telegramUserId()
@@ -668,6 +669,22 @@ public class ModerationService
                 true, false, false, "WATCHING", "Kuzatishda qoldirildi (7 kun)", decisionId);
     }
 
+    /** The decision is about the member: nothing older may silence the member's next leak. */
+    private void clearAlertsOf(UUID memberId, String actorDisplayName) {
+        alertUpdatePort
+                .findOpenAlertIdForMember(memberId)
+                .ifPresent(alertId -> closeAsFalsePositive(alertId, actorDisplayName));
+        alertUpdatePort.endWatches(memberId);
+    }
+
+    private void closeAsFalsePositive(UUID alertId, String actorDisplayName) {
+        alertUpdatePort.markResolutionAndEditMessage(
+                alertId,
+                "FALSE_POSITIVE",
+                null,
+                "Xato deb belgilandi (oq ro'yxatda) — " + actorDisplayName);
+    }
+
     private DecisionResult applyFalsePositive(
             MemberSnapshot member, ModerationCommand command, Instant now) {
         UUID decisionId = UuidV7.generate(clock);
@@ -686,16 +703,10 @@ public class ModerationService
                 command.actorDisplayName(),
                 command.reason() != null ? command.reason() : "Admin marked FALSE_POSITIVE",
                 now);
-        alertUpdatePort.endWatches(member.id());
-        alertOf(command, () -> alertUpdatePort.findOpenAlertIdForMember(member.id()))
-                .ifPresent(
-                        alertId ->
-                                alertUpdatePort.markResolutionAndEditMessage(
-                                        alertId,
-                                        "FALSE_POSITIVE",
-                                        null,
-                                        "Xato deb belgilandi (oq ro'yxatda) — "
-                                                + command.actorDisplayName()));
+        if (command.adminAlertId() != null) {
+            closeAsFalsePositive(command.adminAlertId(), command.actorDisplayName());
+        }
+        clearAlertsOf(member.id(), command.actorDisplayName());
         auditLogRepository.append(
                 new NewAuditLog(
                         UuidV7.generate(clock),
@@ -815,7 +826,7 @@ public class ModerationService
                 actorDisplayName,
                 reason != null && !reason.isBlank() ? reason : "Admin Telegram whitelist command",
                 now);
-        alertUpdatePort.endWatches(member.id());
+        clearAlertsOf(member.id(), actorDisplayName);
         auditLogRepository.append(
                 new NewAuditLog(
                         UuidV7.generate(clock),
