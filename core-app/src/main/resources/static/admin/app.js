@@ -113,7 +113,7 @@
       const role = sessionStorage.getItem(ROLE_KEY) || "ADMIN";
       const sub = sessionStorage.getItem(SUB_KEY) || "admin";
       el("principalBadge").textContent = sub + " [" + role + "]";
-      loadAll();
+      loadAll().then(openLinkedMember);
     }
   }
 
@@ -510,6 +510,14 @@
     return text.length > 300 ? text.slice(0, 300) + "…" : text;
   }
 
+  // The "Batafsil" button of an alert links to #/members/<telegram id>.
+  function openLinkedMember() {
+    const linked = /^#\/members\/(\d+)$/.exec(window.location.hash);
+    if (linked && getToken()) {
+      openMemberDetail(linked[1]).catch((e) => notify(e.message, true));
+    }
+  }
+
   async function loadAll() {
     notify("", false);
     try {
@@ -559,6 +567,7 @@
       loadAudit().catch((e) => notify(e.message, true))
     );
     el("closeDialogBtn").addEventListener("click", () => el("memberDialog").close());
+    window.addEventListener("hashchange", openLinkedMember);
     renderAuthState();
   });
 })();

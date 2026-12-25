@@ -124,13 +124,10 @@ public class AlertOutboxService {
         if (alert.telegramMessageId() == null || !isInCurrentAdminChat(alert)) {
             return sendNewAlertMessage(alert, keyboard);
         }
-        TelegramSendResult editRes =
-                messagingClient.editMessageText(
-                        new EditMessageCommand(
-                                alert.adminChatId(),
-                                alert.telegramMessageId(),
-                                alert.renderedText(),
-                                keyboard));
+        TelegramSendResult editRes = editAlertMessage(alert, keyboard);
+        if (isButtonUrlRejected(editRes)) {
+            editRes = editAlertMessage(alert, withoutLinks(keyboard));
+        }
         if (editRes instanceof TelegramSendResult.Sent
                 || editRes instanceof TelegramSendResult.NotModified) {
             alertRepository.markSent(
@@ -142,6 +139,16 @@ public class AlertOutboxService {
             return sendNewAlertMessage(alert, keyboard);
         }
         return editRes;
+    }
+
+    private TelegramSendResult editAlertMessage(
+            StoredAlert alert, List<List<InlineButton>> keyboard) {
+        return messagingClient.editMessageText(
+                new EditMessageCommand(
+                        alert.adminChatId(),
+                        alert.telegramMessageId(),
+                        alert.renderedText(),
+                        keyboard));
     }
 
     private TelegramSendResult sendNewAlertMessage(
@@ -173,13 +180,7 @@ public class AlertOutboxService {
             return new TelegramSendResult.NotModified();
         }
         StoredAlert alert = alertOpt.get();
-        TelegramSendResult editRes =
-                messagingClient.editMessageText(
-                        new EditMessageCommand(
-                                alert.adminChatId(),
-                                alert.telegramMessageId(),
-                                alert.renderedText(),
-                                resolvedKeyboard(alert)));
+        TelegramSendResult editRes = editAlertMessage(alert, resolvedKeyboard(alert));
         // The decision is already made and answered; there is no message left to update.
         return isMessageLost(editRes) ? new TelegramSendResult.NotModified() : editRes;
     }
