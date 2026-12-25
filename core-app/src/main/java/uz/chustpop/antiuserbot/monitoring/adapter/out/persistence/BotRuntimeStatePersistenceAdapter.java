@@ -9,11 +9,13 @@ import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 import uz.chustpop.antiuserbot.monitoring.application.port.out.BotRuntimeStateRepository;
 
 @Repository
 public class BotRuntimeStatePersistenceAdapter implements BotRuntimeStateRepository {
 
+    private static final String KEY_BOT = "telegram.bot";
     private static final String KEY_POLLING_OFFSET = "telegram.polling_offset";
     private static final String KEY_MONITORED_GROUP = "telegram.monitored_group";
 
@@ -27,19 +29,31 @@ public class BotRuntimeStatePersistenceAdapter implements BotRuntimeStateReposit
 
     @Override
     public Optional<Long> findPollingNextOffset() {
-        return jdbcTemplate
-                .query(
-                        "SELECT state_value::text FROM bot_runtime_state WHERE state_key = ?",
-                        (rs, rowNum) -> parseOffset(rs.getString(1)),
-                        KEY_POLLING_OFFSET)
-                .stream()
-                .flatMap(Optional::stream)
-                .findFirst();
+        return findNumber(KEY_POLLING_OFFSET, "nextOffset");
     }
 
     @Override
     public void savePollingNextOffset(long nextOffset, Instant now) {
         upsertState(KEY_POLLING_OFFSET, Map.of("nextOffset", nextOffset), now);
+    }
+
+    @Override
+    public Optional<Long> findBotId() {
+        return findNumber(KEY_BOT, "botId");
+    }
+
+    @Override
+    public void saveBotId(long botId, Instant now) {
+        upsertState(KEY_BOT, Map.of("botId", botId), now);
+    }
+
+    @Override
+    @Transactional
+    public void switchBot(long botId, Instant now) {
+        jdbcTemplate.update(
+                "DELETE FROM bot_runtime_state WHERE state_key = ?", KEY_POLLING_OFFSET);
+        jdbcTemplate.update("DELETE FROM processed_updates");
+        saveBotId(botId, now);
     }
 
     @Override
@@ -85,9 +99,20 @@ public class BotRuntimeStatePersistenceAdapter implements BotRuntimeStateReposit
                 ts);
     }
 
-    private Optional<Long> parseOffset(String json) {
+    private Optional<Long> findNumber(String key, String field) {
+        return jdbcTemplate
+                .query(
+                        "SELECT state_value::text FROM bot_runtime_state WHERE state_key = ?",
+                        (rs, rowNum) -> parseNumber(rs.getString(1), field),
+                        key)
+                .stream()
+                .flatMap(Optional::stream)
+                .findFirst();
+    }
+
+    private Optional<Long> parseNumber(String json, String field) {
         try {
-            JsonNode node = objectMapper.readTree(json).path("nextOffset");
+            JsonNode node = objectMapper.readTree(json).path(field);
             return node.isNumber() ? Optional.of(node.asLong()) : Optional.empty();
         } catch (JsonProcessingException ex) {
             return Optional.empty();
