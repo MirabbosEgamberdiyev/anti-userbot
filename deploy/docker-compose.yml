@@ -99,9 +99,7 @@ services:
     depends_on:
       core-app:
         condition: service_healthy
-    env_file:
-      - path: ../.env
-        required: false
+    # No env_file: the worker must not see the bot token, database password or encryption keys.
     environment:
       CORE_APP_BASE_URL: http://core-app:8080
       INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}

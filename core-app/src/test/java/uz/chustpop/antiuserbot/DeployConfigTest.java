@@ -14,8 +14,8 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
 
-/** Prometheus alerts must reach a person: rules, Alertmanager and its receiver fit together. */
-class AlertDeliveryConfigTest {
+/** Checks on the deployment files that no compiler or unit test would notice. */
+class DeployConfigTest {
 
     private static final Path DEPLOY = locateDeployDir();
 
@@ -65,6 +65,24 @@ class AlertDeliveryConfigTest {
         assertThat(alertmanager).doesNotContainKey("env_file");
         assertThat(map(alertmanager.get("environment")).values())
                 .allSatisfy(value -> assertThat(value.toString()).startsWith("${"));
+    }
+
+    @Test
+    void workerContainerReceivesOnlyTheVariablesItUses() throws IOException {
+        Map<String, Object> worker =
+                map(map(yaml("docker-compose.yml").get("services")).get("monitor-worker"));
+
+        assertThat(worker).doesNotContainKey("env_file");
+        assertThat(map(worker.get("environment")))
+                .containsOnlyKeys(
+                        "CORE_APP_BASE_URL",
+                        "INTERNAL_API_SECRET",
+                        "MONITOR_WORKER_ID",
+                        "TDLIB_ENABLED",
+                        "TDLIB_API_ID",
+                        "TDLIB_API_HASH",
+                        "TDLIB_PHONE_NUMBER",
+                        "TDLIB_SESSION_DIR");
     }
 
     private static Map<String, Object> yaml(String file) throws IOException {
