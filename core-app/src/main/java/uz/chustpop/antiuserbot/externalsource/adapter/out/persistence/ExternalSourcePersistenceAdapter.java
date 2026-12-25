@@ -377,27 +377,38 @@ public class ExternalSourcePersistenceAdapter
             int activeSourcesCount,
             String authState,
             String detail,
+            Instant stuckSince,
             Instant now) {
-        record PreviousHeartbeat(String status, boolean wasDownAlerted, String alertedStatus) {}
+        record PreviousHeartbeat(
+                String status, boolean wasDownAlerted, String alertedStatus, Instant since) {}
         Optional<PreviousHeartbeat> prev =
                 jdbcTemplate
                         .query(
                                 """
-                                SELECT status, down_alert_sent_at IS NOT NULL AS down_alerted, alerted_status
+                                SELECT status, down_alert_sent_at IS NOT NULL AS down_alerted,
+                                       alerted_status, status_changed_at
                                 FROM worker_heartbeats WHERE worker_id = ?
                                 """,
                                 (rs, rowNum) ->
                                         new PreviousHeartbeat(
                                                 rs.getString("status"),
                                                 rs.getBoolean("down_alerted"),
-                                                rs.getString("alerted_status")),
+                                                rs.getString("alerted_status"),
+                                                rs.getTimestamp("status_changed_at").toInstant()),
                                 workerId)
                         .stream()
                         .findFirst();
 
         boolean healthy = "UP".equalsIgnoreCase(status);
+        boolean stuck =
+                !healthy
+                        && prev.filter(p -> status.equalsIgnoreCase(p.status()))
+                                .filter(p -> p.since().isBefore(stuckSince))
+                                .isPresent();
         boolean shouldAlertUnhealthy =
-                ("AUTH_REQUIRED".equalsIgnoreCase(status) || "DEGRADED".equalsIgnoreCase(status))
+                (stuck
+                                || "AUTH_REQUIRED".equalsIgnoreCase(status)
+                                || "DEGRADED".equalsIgnoreCase(status))
                         && prev.map(p -> !status.equalsIgnoreCase(p.alertedStatus())).orElse(true);
         boolean recoveredToUp =
                 healthy

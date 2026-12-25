@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import uz.chustpop.antiuserbot.externalsource.application.port.in.MonitorWorkerHeartbeatUseCase;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.DecisionAction;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.ModerationCommand;
@@ -22,6 +23,7 @@ class AlertDeliveryIT extends TelegramFlowTestSupport {
     private static final long LEAKER = 66002L;
 
     @Autowired private ExecuteModerationDecisionUseCase moderation;
+    @Autowired private MonitorWorkerHeartbeatUseCase heartbeats;
 
     // ---------------------------------------------------------------- escalation
 
@@ -172,6 +174,38 @@ class AlertDeliveryIT extends TelegramFlowTestSupport {
         drainOutbox();
 
         assertThat(sentMessages()).anySatisfy(body -> assertThat(body).contains("Risk: "));
+    }
+
+    @Test
+    void workerWarningWaitsUntilTelegramAcceptsMessages() {
+        TELEGRAM_MOCK.stubFor(
+                post(urlPathEqualTo(API + "/sendMessage")).willReturn(aResponse().withStatus(403)));
+        heartbeats.recordHeartbeat("worker-1", "AUTH_REQUIRED", 1, "WAIT_CODE", "kod kutilmoqda");
+        drainOutbox();
+        assertThat(failedTasks()).isZero();
+
+        TELEGRAM_MOCK.resetRequests();
+        stubOk("/sendMessage", "{\"ok\":true,\"result\":{\"message_id\":7778}}");
+        makeWaitingTasksDue();
+        drainOutbox();
+
+        assertThat(sentMessages()).anySatisfy(b -> assertThat(b).contains("kuzatuv to'xtadi"));
+    }
+
+    @Test
+    void workerThatStaysDownWhileSendingHeartbeatsIsReportedOnce() {
+        heartbeats.recordHeartbeat("worker-1", "UP", 1);
+        heartbeats.recordHeartbeat("worker-1", "DOWN", 1, "CLOSED", "qayta ulanmoqda");
+        drainOutbox();
+        assertThat(sentMessages()).isEmpty();
+
+        jdbcTemplate.update(
+                "UPDATE worker_heartbeats SET status_changed_at = now() - interval '1 hour'");
+        heartbeats.recordHeartbeat("worker-1", "DOWN", 1, "CLOSED", "qayta ulanmoqda");
+        heartbeats.recordHeartbeat("worker-1", "DOWN", 1, "CLOSED", "qayta ulanmoqda");
+        drainOutbox();
+
+        assertThat(sentMessages()).singleElement().asString().contains("kuzatuv to'xtadi");
     }
 
     @Test

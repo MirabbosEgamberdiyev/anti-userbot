@@ -54,9 +54,9 @@ public class AlertingEventListener {
                 msg.append(
                         "\n\nTDLib tasdiqlash kodini kiritish: /tdlib_code <kod> yoki /tdlib_password <parol>");
             }
-            alertingService.sendAdminNotice(msg.toString());
+            alertingService.sendAdminWarning(msg.toString());
         } else {
-            alertingService.sendAdminNotice(
+            alertingService.sendAdminWarning(
                     "Tashqi kuzatuv tiklandi (monitor-worker=" + event.workerId() + ").");
         }
     }

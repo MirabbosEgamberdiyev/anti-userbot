@@ -25,6 +25,9 @@ public interface AlertUpdatePort {
 
     void sendAdminNotice(String messageText);
 
+    /** Kept until delivered, however long Telegram is unreachable or rejects the token or chat. */
+    void sendAdminWarning(String messageText);
+
     record AlertTarget(
             UUID alertId,
             UUID memberId,

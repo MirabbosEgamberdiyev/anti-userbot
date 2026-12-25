@@ -7,12 +7,17 @@ import uz.chustpop.antiuserbot.externalsource.application.port.in.MonitorWorkerH
 
 public interface WorkerHeartbeatRepository {
 
+    /**
+     * @param stuckSince a worker that keeps reporting DOWN or STARTING since before this moment is
+     *     no longer just reconnecting and is reported to the admins
+     */
     HeartbeatTransition upsertHeartbeat(
             String workerId,
             String status,
             int activeSourcesCount,
             String authState,
             String detail,
+            Instant stuckSince,
             Instant now);
 
     Optional<WorkerStatusView> findLatest();

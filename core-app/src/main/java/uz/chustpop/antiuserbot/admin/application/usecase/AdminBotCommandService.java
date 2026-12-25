@@ -276,7 +276,7 @@ public class AdminBotCommandService {
                         || "creator".equalsIgnoreCase(event.oldStatus());
         if (nowPlainMember) {
             if (monitored) {
-                notificationPort.sendToAdminChat(
+                notificationPort.sendWarningToAdminChat(
                         "OGOHLANTIRISH: Bot kuzatilayotgan guruhda ("
                                 + title
                                 + ") admin emas"
@@ -327,7 +327,7 @@ public class AdminBotCommandService {
                                     NoticeButton.callback("Bekor qilish", cancelToken))));
         } else if (("left".equalsIgnoreCase(status) || "kicked".equalsIgnoreCase(status))
                 && monitoredGroupProvider.isMonitored(event.chatId())) {
-            notificationPort.sendToAdminChat(
+            notificationPort.sendWarningToAdminChat(
                     "OGOHLANTIRISH: Bot kuzatilayotgan guruhdan chiqarildi ("
                             + title
                             + ", chatId="

@@ -54,7 +54,13 @@ public class MonitorWorkerHeartbeatService implements MonitorWorkerHeartbeatUseC
         Instant now = clock.instant();
         HeartbeatTransition transition =
                 repository.upsertHeartbeat(
-                        workerId, status, activeSourcesCount, authState, detail, now);
+                        workerId,
+                        status,
+                        activeSourcesCount,
+                        authState,
+                        detail,
+                        staleThreshold(now),
+                        now);
         boolean healthy = "UP".equalsIgnoreCase(status);
         metrics.setWorkerUp(healthy);
         if (transition.recoveredToUp()) {
@@ -79,11 +85,8 @@ public class MonitorWorkerHeartbeatService implements MonitorWorkerHeartbeatUseC
             return;
         }
         Instant now = clock.instant();
-        Instant staleThreshold =
-                now.minus(
-                        Duration.ofMinutes(properties.detection().workerHeartbeatTimeoutMinutes()));
         List<String> newlyDownWorkers =
-                repository.markStaleWorkersDownAndReturnNewlyDown(staleThreshold, now);
+                repository.markStaleWorkersDownAndReturnNewlyDown(staleThreshold(now), now);
         if (!newlyDownWorkers.isEmpty()) {
             metrics.setWorkerUp(false);
             for (String workerId : newlyDownWorkers) {
@@ -96,11 +99,11 @@ public class MonitorWorkerHeartbeatService implements MonitorWorkerHeartbeatUseC
     @Override
     @Transactional(readOnly = true)
     public boolean isWorkerHealthy() {
-        Instant staleThreshold =
-                clock.instant()
-                        .minus(
-                                Duration.ofMinutes(
-                                        properties.detection().workerHeartbeatTimeoutMinutes()));
-        return repository.hasHealthyWorkerSince(staleThreshold);
+        return repository.hasHealthyWorkerSince(staleThreshold(clock.instant()));
+    }
+
+    private Instant staleThreshold(Instant now) {
+        return now.minus(
+                Duration.ofMinutes(properties.detection().workerHeartbeatTimeoutMinutes()));
     }
 }

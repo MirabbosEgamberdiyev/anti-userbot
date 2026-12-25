@@ -366,6 +366,23 @@ public class AlertingService implements AlertUpdatePort {
                 now);
     }
 
+    @Override
+    @Transactional
+    public void sendAdminWarning(String messageText) {
+        outboxRepository.enqueue(
+                UuidV7.generate(clock),
+                "SEND_NOTICE",
+                UuidV7.generate(clock),
+                Map.of(
+                        "chatId",
+                        properties.telegram().adminChatId(),
+                        "text",
+                        messageText,
+                        "mustDeliver",
+                        true),
+                clock.instant());
+    }
+
     private static boolean isRiskEscalated(String previousLevel, String newLevel) {
         return severityRank(newLevel) > severityRank(previousLevel);
     }

@@ -108,7 +108,7 @@ abstract class TelegramFlowTestSupport {
         String ad = "Odam bor 1 kishi Popdan Toshkentga 94 " + (originalPoster % 1000) + " 33 44";
         sendGroupMessage(updateIdBase, updateIdBase, originalPoster, "Orig", ad, nowSec - 40);
         ingest(updateIdBase, leaker, ad, Instant.ofEpochSecond(nowSec - 25));
-        outboxService.processPendingBatch();
+        drainOutbox();
         UUID alertId =
                 jdbcTemplate.queryForObject(
                         "SELECT a.id FROM admin_alerts a JOIN members m ON m.id = a.member_id"

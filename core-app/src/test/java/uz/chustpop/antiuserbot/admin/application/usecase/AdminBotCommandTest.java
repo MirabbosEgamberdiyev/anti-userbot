@@ -411,6 +411,6 @@ class AdminBotCommandTest {
                         910000001L,
                         now,
                         "administrator"));
-        verify(notificationPort).sendToAdminChat(contains("admin huquqi olib tashlandi"));
+        verify(notificationPort).sendWarningToAdminChat(contains("admin huquqi olib tashlandi"));
     }
 }
