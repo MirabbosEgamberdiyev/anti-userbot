@@ -14,9 +14,11 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import uz.chustpop.antiuserbot.alerting.application.port.out.AdminAlertRepository;
 import uz.chustpop.antiuserbot.alerting.application.port.out.OutboxTaskRepository;
+import uz.chustpop.antiuserbot.alerting.application.port.out.SourceLeakNoticeRepository;
 
 @Repository
-public class AlertingPersistenceAdapter implements AdminAlertRepository, OutboxTaskRepository {
+public class AlertingPersistenceAdapter
+        implements AdminAlertRepository, OutboxTaskRepository, SourceLeakNoticeRepository {
 
     private static final RowMapper<StoredAlert> ALERT_MAPPER =
             (rs, rowNum) -> {
@@ -426,6 +428,25 @@ public class AlertingPersistenceAdapter implements AdminAlertRepository, OutboxT
                 lastError,
                 Timestamp.from(now),
                 taskId);
+    }
+
+    @Override
+    public boolean tryClaim(
+            UUID externalSourceId, NoticeKind kind, Instant quietSince, Instant now) {
+        int claimed =
+                jdbcTemplate.update(
+                        """
+                        INSERT INTO source_leak_notices (external_source_id, notice_kind, notified_at)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT (external_source_id, notice_kind) DO UPDATE
+                        SET notified_at = EXCLUDED.notified_at
+                        WHERE source_leak_notices.notified_at <= ?
+                        """,
+                        externalSourceId,
+                        kind.name(),
+                        Timestamp.from(now),
+                        Timestamp.from(quietSince));
+        return claimed > 0;
     }
 
     private String toJson(Map<String, Object> payload) {

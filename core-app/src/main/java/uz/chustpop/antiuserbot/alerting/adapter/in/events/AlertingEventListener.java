@@ -3,21 +3,34 @@ package uz.chustpop.antiuserbot.alerting.adapter.in.events;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import uz.chustpop.antiuserbot.alerting.application.usecase.AlertingService;
+import uz.chustpop.antiuserbot.alerting.application.usecase.SourceLeakNoticeService;
 import uz.chustpop.antiuserbot.detection.domain.event.RiskEvaluatedEvent;
+import uz.chustpop.antiuserbot.externalsource.domain.event.LeakDetectedEvent;
 import uz.chustpop.antiuserbot.externalsource.domain.event.WorkerHealthChangedEvent;
 
 @Component
 public class AlertingEventListener {
 
     private final AlertingService alertingService;
+    private final SourceLeakNoticeService sourceLeakNoticeService;
 
-    public AlertingEventListener(AlertingService alertingService) {
+    public AlertingEventListener(
+            AlertingService alertingService, SourceLeakNoticeService sourceLeakNoticeService) {
         this.alertingService = alertingService;
+        this.sourceLeakNoticeService = sourceLeakNoticeService;
     }
 
     @EventListener
     public void onRiskEvaluated(RiskEvaluatedEvent event) {
         alertingService.handleRiskEvaluated(event);
+    }
+
+    /** Leaks by group members become member alerts through detection; the rest are reported here. */
+    @EventListener
+    public void onLeakDetected(LeakDetectedEvent event) {
+        if (event.externalAuthorMemberId() == null || !event.externalAuthorInGroup()) {
+            sourceLeakNoticeService.notifyAdmins(event);
+        }
     }
 
     @EventListener
