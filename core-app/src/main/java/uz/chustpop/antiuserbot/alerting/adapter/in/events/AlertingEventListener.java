@@ -25,7 +25,9 @@ public class AlertingEventListener {
         alertingService.handleRiskEvaluated(event);
     }
 
-    /** Leaks by group members become member alerts through detection; the rest are reported here. */
+    /**
+     * Leaks by group members become member alerts through detection; the rest are reported here.
+     */
     @EventListener
     public void onLeakDetected(LeakDetectedEvent event) {
         if (event.externalAuthorMemberId() == null || !event.externalAuthorInGroup()) {
