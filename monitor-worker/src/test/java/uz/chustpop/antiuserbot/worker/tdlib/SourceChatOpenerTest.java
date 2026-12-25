@@ -1,0 +1,68 @@
+package uz.chustpop.antiuserbot.worker.tdlib;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import it.tdlight.client.GenericResultHandler;
+import it.tdlight.client.Result;
+import it.tdlight.jni.TdApi;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Function;
+import org.junit.jupiter.api.Test;
+import uz.chustpop.antiuserbot.worker.client.CoreAppHttpClient.ActiveSourceDto;
+
+/** A source that could not be opened is opened again on the next source refresh. */
+class SourceChatOpenerTest {
+
+    private static final long CHAT_ID = -100123L;
+    private static final ActiveSourceDto SOURCE =
+            new ActiveSourceDto("s1", CHAT_ID, "raqobat_taxi", "Raqobat", "GROUP", "ACTIVE");
+
+    private final List<TdApi.Function<?>> requests = new ArrayList<>();
+    private Function<TdApi.Function<?>, TdApi.Object> telegram;
+    private final SourceChatOpener opener =
+            new SourceChatOpener(new RecordingSender(), (operation, error) -> {});
+
+    @Test
+    void openChatFailureAfterSearchIsRetriedOnTheNextRefresh() {
+        telegram =
+                request ->
+                        request instanceof TdApi.SearchPublicChat
+                                ? chat()
+                                : new TdApi.Error(400, "Chat not found");
+        refreshSources();
+        assertThat(openChatRequests()).isEqualTo(1);
+
+        telegram =
+                request -> request instanceof TdApi.SearchPublicChat ? chat() : new TdApi.Ok();
+        refreshSources();
+        assertThat(openChatRequests()).isEqualTo(2);
+
+        // Open now: further refreshes leave it alone.
+        refreshSources();
+        assertThat(openChatRequests()).isEqualTo(2);
+    }
+
+    private void refreshSources() {
+        opener.openMissing(List.of(SOURCE));
+    }
+
+    private long openChatRequests() {
+        return requests.stream().filter(TdApi.OpenChat.class::isInstance).count();
+    }
+
+    private static TdApi.Chat chat() {
+        TdApi.Chat chat = new TdApi.Chat();
+        chat.id = CHAT_ID;
+        return chat;
+    }
+
+    private final class RecordingSender implements SourceChatOpener.RequestSender {
+        @Override
+        public <R extends TdApi.Object> void send(
+                TdApi.Function<R> request, GenericResultHandler<R> handler) {
+            requests.add(request);
+            handler.onResult(Result.of(telegram.apply(request)));
+        }
+    }
+}

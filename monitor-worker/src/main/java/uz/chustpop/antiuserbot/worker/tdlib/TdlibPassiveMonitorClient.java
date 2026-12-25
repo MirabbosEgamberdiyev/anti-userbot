@@ -19,8 +19,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -56,7 +54,8 @@ public class TdlibPassiveMonitorClient {
                             return size() > MAX_USER_CACHE;
                         }
                     });
-    private final Set<Long> openedChatIds = ConcurrentHashMap.newKeySet();
+    private final SourceChatOpener chatOpener =
+            new SourceChatOpener(this::send, this::handleTdError);
     private static final Duration MAX_RECONNECT_DELAY = Duration.ofMinutes(10);
 
     private volatile boolean tdlibReady;
@@ -122,7 +121,7 @@ public class TdlibPassiveMonitorClient {
         builder.addUpdateHandler(TdApi.UpdateMessageContent.class, this::onMessageEdited);
         AuthenticationSupplier<?> authSupplier =
                 AuthenticationSupplier.user(properties.tdlib().phoneNumber());
-        openedChatIds.clear();
+        chatOpener.forgetAll();
         client = builder.build(authSupplier);
     }
 
@@ -229,40 +228,7 @@ public class TdlibPassiveMonitorClient {
         if (!tdlibReady || client == null || Instant.now().isBefore(floodUntil)) {
             return;
         }
-        for (ActiveSourceDto src : sources) {
-            if (!openedChatIds.add(src.telegramChatId())) {
-                continue;
-            }
-            if (src.username() != null && !src.username().isBlank()) {
-                send(
-                        new TdApi.SearchPublicChat(src.username()),
-                        res -> {
-                            if (res.isError()) {
-                                handleTdError("SearchPublicChat", res.getError());
-                                openedChatIds.remove(src.telegramChatId());
-                                return;
-                            }
-                            if (res.get() != null) {
-                                send(
-                                        new TdApi.OpenChat(res.get().id),
-                                        openRes -> {
-                                            if (openRes.isError()) {
-                                                handleTdError("OpenChat", openRes.getError());
-                                            }
-                                        });
-                            }
-                        });
-            } else {
-                send(
-                        new TdApi.OpenChat(src.telegramChatId()),
-                        openRes -> {
-                            if (openRes.isError()) {
-                                handleTdError("OpenChat", openRes.getError());
-                                openedChatIds.remove(src.telegramChatId());
-                            }
-                        });
-            }
-        }
+        chatOpener.openMissing(sources);
     }
 
     private void handleTdError(String op, TdApi.Error error) {
