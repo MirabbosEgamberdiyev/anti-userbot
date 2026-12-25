@@ -11,6 +11,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
 
@@ -83,6 +85,54 @@ class DeployConfigTest {
                         "TDLIB_API_HASH",
                         "TDLIB_PHONE_NUMBER",
                         "TDLIB_SESSION_DIR");
+    }
+
+    /** The poller waits 60 s between attempts, and up to 30 s more for a database connection. */
+    @Test
+    void failuresAtTheSlowestRetryPaceStillRaiseAnAlert() throws IOException {
+        assertThat(firesWhenCounterRisesEvery(60, 3600, "TelegramPollingErrors")).isTrue();
+        assertThat(firesWhenCounterRisesEvery(120, 3600, "TelegramUpdateRetries")).isTrue();
+    }
+
+    @Test
+    void shortNetworkFailureDoesNotRaiseAPollingAlert() throws IOException {
+        assertThat(firesWhenCounterRisesEvery(5, 60, "TelegramPollingErrors")).isFalse();
+    }
+
+    /** Evaluates "increase(counter[Nm]) > X for Mm" every 15 s for an hour. */
+    private static boolean firesWhenCounterRisesEvery(
+            int seconds, int failureLastsSeconds, String alert) throws IOException {
+        Map<String, Object> group =
+                map(list(yaml("prometheus/alerts.yml").get("groups")).getFirst());
+        Map<String, Object> rule =
+                list(group.get("rules")).stream()
+                        .map(r -> map(r))
+                        .filter(r -> alert.equals(r.get("alert")))
+                        .findFirst()
+                        .orElseThrow();
+        Matcher expr =
+                Pattern.compile("increase\\(.*\\[(\\d+)m]\\)+ > (\\d+)")
+                        .matcher(rule.get("expr").toString());
+        assertThat(expr.find()).isTrue();
+        int window = Integer.parseInt(expr.group(1)) * 60;
+        int threshold = Integer.parseInt(expr.group(2));
+        int holdFor = Integer.parseInt(rule.get("for").toString().replace("m", "")) * 60;
+
+        int trueSince = -1;
+        for (int now = 0; now <= 3600; now += 15) {
+            int counted = Math.min(now, failureLastsSeconds) / seconds;
+            int countedBefore =
+                    Math.min(Math.max(now - window, 0), failureLastsSeconds) / seconds;
+            if (counted - countedBefore <= threshold) {
+                trueSince = -1;
+            } else if (trueSince < 0) {
+                trueSince = now;
+            }
+            if (trueSince >= 0 && now - trueSince >= holdFor) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Map<String, Object> yaml(String file) throws IOException {

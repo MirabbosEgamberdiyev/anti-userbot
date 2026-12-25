@@ -38,8 +38,10 @@ groups:
           description: "More than 5 Telegram 429 responses in 5 minutes."
 
       - alert: TelegramPollingErrors
-        expr: increase(telegram_api_errors_total{code=~"polling|401|404|409"}[10m]) > 10
-        for: 5m
+        # Failing attempts come at most once a minute (back-off), so a count threshold would never
+        # be reached; what matters is that the failures do not stop.
+        expr: sum(increase(telegram_api_errors_total{code=~"polling|401|403|404|409"}[5m])) > 0
+        for: 10m
         labels:
           severity: critical
         annotations:
@@ -56,8 +58,8 @@ groups:
           description: "A poison update failed 5 times and was skipped; check core-app error logs."
 
       - alert: TelegramUpdateRetries
-        expr: increase(telegram_update_failures_total{outcome="retry"}[10m]) > 10
-        for: 5m
+        expr: sum(increase(telegram_update_failures_total{outcome="retry"}[5m])) > 0
+        for: 10m
         labels:
           severity: warning
         annotations:
