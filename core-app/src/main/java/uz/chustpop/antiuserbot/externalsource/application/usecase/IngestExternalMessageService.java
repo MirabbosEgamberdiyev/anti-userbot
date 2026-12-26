@@ -218,9 +218,7 @@ public class IngestExternalMessageService
     }
 
     private boolean isSameAd(StoredContent before, TextAnalysis after) {
-        // Swapping the phone in a known copy does not make it a second one.
-        if (!before.copied()
-                && !Arrays.equals(before.phoneHmac(), after.phoneHmac().orElse(null))) {
+        if (!Arrays.equals(before.phoneHmac(), after.phoneHmac().orElse(null))) {
             return false;
         }
         if (before.normalizedTextHash() != null
@@ -315,7 +313,8 @@ public class IngestExternalMessageService
                 bestCheck = check;
             }
         }
-        if (bestCandidate == null) {
+        if (bestCandidate == null
+                || isKnownCopyOf(bestCandidate, externalMessageId, inGroup, analysis, settings)) {
             return 0;
         }
         recordMatch(
@@ -328,6 +327,19 @@ public class IngestExternalMessageService
                 publishedAt,
                 now);
         return 1;
+    }
+
+    /** Editing a copy does not make it a second one, also when the ad was posted again since. */
+    private boolean isKnownCopyOf(
+            AdFingerprintCandidate ad,
+            UUID externalMessageId,
+            List<AdFingerprintCandidate> inGroup,
+            TextAnalysis analysis,
+            DetectionThresholds settings) {
+        List<UUID> matched = leakMatchRepository.findMatchedGroupMessages(externalMessageId);
+        return inGroup.stream()
+                .filter(earlier -> matched.contains(earlier.groupMessageId()))
+                .anyMatch(earlier -> isSameAd(earlier, ad, analysis, settings));
     }
 
     private List<AdFingerprintCandidate> findCandidates(

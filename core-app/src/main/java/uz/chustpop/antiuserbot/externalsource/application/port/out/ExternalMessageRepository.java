@@ -12,8 +12,8 @@ public interface ExternalMessageRepository {
     Optional<StoredContent> findContent(long sourceChatId, long messageId);
 
     /**
-     * Passenger ads whose text appeared in the given time and that match no group ad yet, oldest
-     * first.
+     * Passenger ads whose text appeared in the given time and that match no group ad yet, also as
+     * they were before an edit, oldest first.
      */
     List<StoredExternalMessage> findUnmatchedPassengerAds(Instant from, Instant to, int limit);
 
@@ -55,16 +55,12 @@ public interface ExternalMessageRepository {
             Long forwardOriginChatId,
             Instant contentSince) {}
 
-    /**
-     * @param copied the message is already known to be a copy of a group ad
-     */
     record StoredContent(
             Instant contentSince,
             String route,
             byte[] phoneHmac,
             long simhash,
-            byte[] normalizedTextHash,
-            boolean copied) {}
+            byte[] normalizedTextHash) {}
 
     /**
      * Updates the analysed content of an already stored message after an edit in the source chat;

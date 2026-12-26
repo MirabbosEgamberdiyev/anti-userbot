@@ -343,6 +343,32 @@ class ExternalMessageAttributionIT extends TelegramFlowTestSupport {
         assertThat(leakMatches()).isEqualTo(1);
     }
 
+    @Test
+    void rewordingACopyIsNotASecondLeak() {
+        long nowSec = Instant.now().getEpochSecond();
+        String ad = " kishi Chustdan Toshkentga 90 123 45 67";
+        sendGroupMessage(2240L, 2240L, 70240L, "Vali", "Odam bor 2" + ad, nowSec - 600);
+        ingest(2240L, LEAKER, "Odam bor 2" + ad, Instant.ofEpochSecond(nowSec - 500));
+        sendGroupMessage(2241L, 2241L, 70240L, "Vali", "Odam bor 2" + ad, nowSec - 300);
+
+        ingestEdited(2240L, LEAKER, "Odam bor 1" + ad, Instant.ofEpochSecond(nowSec - 100));
+
+        assertThat(leakMatches()).isEqualTo(1);
+    }
+
+    @Test
+    void replacingACopyWithTheAdOfAnotherMemberIsASecondLeak() {
+        long nowSec = Instant.now().getEpochSecond();
+        String ad = "Odam bor 1 kishi Chustdan Toshkentga ";
+        sendGroupMessage(2250L, 2250L, 70250L, "Vali", ad + "90 123 45 67", nowSec - 600);
+        ingest(2250L, LEAKER, ad + "90 123 45 67", Instant.ofEpochSecond(nowSec - 500));
+        sendGroupMessage(2251L, 2251L, 70251L, "Ali", ad + "99 000 11 22", nowSec - 300);
+
+        ingestEdited(2250L, LEAKER, ad + "99 000 11 22", Instant.ofEpochSecond(nowSec - 100));
+
+        assertThat(leakMatches()).isEqualTo(2);
+    }
+
     private Integer leakMatches() {
         return jdbcTemplate.queryForObject("SELECT count(*) FROM leak_matches", Integer.class);
     }

@@ -223,6 +223,43 @@ class QueryPlanVerificationIT {
                 dayAgo);
 
         assertIndexed(
+                "unmatched external ads for the late check",
+                """
+                SELECT e.id, e.external_source_id, e.source_chat_id, e.message_id,
+                       e.external_author_id, e.external_author_username, e.message_link,
+                       e.message_type, e.masked_text, e.route, e.phone_hmac, e.simhash,
+                       e.normalized_text_hash, e.text_tokens, e.forward_origin_user_id,
+                       e.forward_origin_chat_id,
+                       COALESCE(e.content_since, e.published_at) AS text_since
+                FROM external_messages e
+                WHERE ((e.content_since IS NULL AND e.published_at BETWEEN ? AND ?)
+                       OR e.content_since BETWEEN ? AND ?)
+                  AND e.message_type = 'PASSENGER_AVAILABLE'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM leak_matches lm WHERE lm.external_message_id = e.id)
+                UNION ALL
+                SELECT e.id, e.external_source_id, e.source_chat_id, e.message_id,
+                       e.external_author_id, e.external_author_username, e.message_link,
+                       'PASSENGER_AVAILABLE', e.masked_text, v.route, v.phone_hmac, v.simhash,
+                       v.normalized_text_hash, v.text_tokens, e.forward_origin_user_id,
+                       e.forward_origin_chat_id, v.content_since
+                FROM external_message_versions v
+                JOIN external_messages e ON e.id = v.external_message_id
+                WHERE v.content_since BETWEEN ? AND ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM leak_matches lm WHERE lm.external_message_id = e.id)
+                ORDER BY text_since
+                LIMIT ?
+                """,
+                dayAgo,
+                now,
+                dayAgo,
+                now,
+                dayAgo,
+                now,
+                5000);
+
+        assertIndexed(
                 "own earlier external posts",
                 """
                 SELECT p.route, p.phone_hmac, p.simhash, p.normalized_text_hash, p.text_since

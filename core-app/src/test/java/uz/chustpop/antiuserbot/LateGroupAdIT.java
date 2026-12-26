@@ -31,6 +31,19 @@ class LateGroupAdIT extends TelegramFlowTestSupport {
     }
 
     @Test
+    void copyEditedAwayBeforeItsOriginalIsProcessedIsStillReported() {
+        long nowSec = Instant.now().getEpochSecond();
+        ingest(2195L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 597));
+        ingestEdited(2195L, LEAKER, "Ketdi", Instant.ofEpochSecond(nowSec - 300));
+        sendGroupMessage(2195L, 2195L, 71095L, "Ali", AD_ONE, nowSec - 600);
+
+        matchLateAds();
+
+        assertThat(leakMatches()).isEqualTo(1);
+        assertThat(alerts()).isEqualTo(1);
+    }
+
+    @Test
     void copyProcessedBeforeItsOriginalIsStillReported() {
         long nowSec = Instant.now().getEpochSecond();
         ingest(2100L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 597));

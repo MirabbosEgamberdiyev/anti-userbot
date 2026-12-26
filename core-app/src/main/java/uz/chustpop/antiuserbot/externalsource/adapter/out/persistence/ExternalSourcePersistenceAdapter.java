@@ -212,10 +212,7 @@ public class ExternalSourcePersistenceAdapter
                 .query(
                         """
                         SELECT COALESCE(content_since, published_at) AS content_since,
-                               route, phone_hmac, simhash, normalized_text_hash,
-                               EXISTS (SELECT 1 FROM leak_matches lm
-                                       WHERE lm.external_message_id = external_messages.id)
-                                   AS copied
+                               route, phone_hmac, simhash, normalized_text_hash
                         FROM external_messages
                         WHERE source_chat_id = ? AND message_id = ?
                         """,
@@ -225,8 +222,7 @@ public class ExternalSourcePersistenceAdapter
                                         rs.getString("route"),
                                         rs.getBytes("phone_hmac"),
                                         rs.getLong("simhash"),
-                                        rs.getBytes("normalized_text_hash"),
-                                        rs.getBoolean("copied")),
+                                        rs.getBytes("normalized_text_hash")),
                         sourceChatId,
                         messageId)
                 .stream()
@@ -239,8 +235,8 @@ public class ExternalSourcePersistenceAdapter
                 """
                 INSERT INTO external_message_versions (
                     external_message_id, route, phone_hmac, simhash, normalized_text_hash,
-                    content_since)
-                SELECT id, route, phone_hmac, simhash, normalized_text_hash,
+                    text_tokens, content_since)
+                SELECT id, route, phone_hmac, simhash, normalized_text_hash, text_tokens,
                        COALESCE(content_since, published_at)
                 FROM external_messages
                 WHERE source_chat_id = ? AND message_id = ?
@@ -283,17 +279,35 @@ public class ExternalSourcePersistenceAdapter
         Timestamp end = Timestamp.from(to);
         return jdbcTemplate.query(
                 """
-                SELECT e.*, COALESCE(e.content_since, e.published_at) AS text_since
+                SELECT e.id, e.external_source_id, e.source_chat_id, e.message_id,
+                       e.external_author_id, e.external_author_username, e.message_link,
+                       e.message_type, e.masked_text, e.route, e.phone_hmac, e.simhash,
+                       e.normalized_text_hash, e.text_tokens, e.forward_origin_user_id,
+                       e.forward_origin_chat_id,
+                       COALESCE(e.content_since, e.published_at) AS text_since
                 FROM external_messages e
                 WHERE ((e.content_since IS NULL AND e.published_at BETWEEN ? AND ?)
                        OR e.content_since BETWEEN ? AND ?)
                   AND e.message_type = 'PASSENGER_AVAILABLE'
                   AND NOT EXISTS (
                       SELECT 1 FROM leak_matches lm WHERE lm.external_message_id = e.id)
+                UNION ALL
+                SELECT e.id, e.external_source_id, e.source_chat_id, e.message_id,
+                       e.external_author_id, e.external_author_username, e.message_link,
+                       'PASSENGER_AVAILABLE', e.masked_text, v.route, v.phone_hmac, v.simhash,
+                       v.normalized_text_hash, v.text_tokens, e.forward_origin_user_id,
+                       e.forward_origin_chat_id, v.content_since
+                FROM external_message_versions v
+                JOIN external_messages e ON e.id = v.external_message_id
+                WHERE v.content_since BETWEEN ? AND ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM leak_matches lm WHERE lm.external_message_id = e.id)
                 ORDER BY text_since
                 LIMIT ?
                 """,
                 ExternalSourcePersistenceAdapter::mapStoredMessage,
+                start,
+                end,
                 start,
                 end,
                 start,
@@ -369,6 +383,14 @@ public class ExternalSourcePersistenceAdapter
         } else {
             ps.setNull(index, Types.BIGINT);
         }
+    }
+
+    @Override
+    public List<UUID> findMatchedGroupMessages(UUID externalMessageId) {
+        return jdbcTemplate.queryForList(
+                "SELECT group_message_id FROM leak_matches WHERE external_message_id = ?",
+                UUID.class,
+                externalMessageId);
     }
 
     @Override
