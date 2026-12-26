@@ -1594,13 +1594,16 @@ public class AdminBotMenuService {
                     event.fromTelegramUserId(),
                     PromptKind.TENANT_ADD_CLIENT,
                     seg[1]);
-            notificationPort.answerCallback(event.callbackQueryId(), "Mijoz ID yuboring", false);
+            notificationPort.answerCallback(
+                    event.callbackQueryId(), "@username yoki ID yuboring", false);
             renderEdited(
                     event,
                     new View(
                             "➕ Mijoz biriktirish\n\n"
-                                    + "Mijozning Telegram ID raqamini va ixtiyoriy rolini yuboring:\n"
-                                    + "• Masalan: 123456789 ADMIN (yoki VIEWER)\n"
+                                    + "Mijozning @username i yoki Telegram ID raqamini (va ixtiyoriy"
+                                    + " rolini) yuboring:\n"
+                                    + "• Masalan: @Shuhrat_373 (yoki @Shuhrat_373 VIEWER)\n"
+                                    + "• Yoki: 123456789 ADMIN\n"
                                     + "• Rol yozilmasa CLIENT_ADMIN beriladi.",
                             List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "tenants")))));
             return;
@@ -1614,6 +1617,13 @@ public class AdminBotMenuService {
                         .findFirst()
                         .ifPresent(
                                 r -> {
+                                    if (r.isPendingClaim()) {
+                                        notificationPort.answerCallback(
+                                                event.callbackQueryId(),
+                                                "Mijoz avval botga /start bosishi kerak",
+                                                true);
+                                        return;
+                                    }
                                     IssuedCode issued =
                                             authService.issueOneTimeCode(
                                                     r.telegramUserId(), r.role().name());
@@ -1730,21 +1740,34 @@ public class AdminBotMenuService {
                         r.telegramUsername() != null
                                 ? "@" + r.telegramUsername()
                                 : "ID " + r.telegramUserId();
+                String statusBadge =
+                        r.isPendingClaim() && r.status() == ClientRoleStatus.ACTIVE
+                                ? "⏳ KUTILMOQDA"
+                                : r.status().name();
                 sb.append("• [")
-                        .append(r.status())
+                        .append(statusBadge)
                         .append("] ")
                         .append(who)
                         .append(" — ")
                         .append(r.role())
                         .append('\n');
                 if (r.status() == ClientRoleStatus.ACTIVE) {
-                    rows.add(
-                            List.of(
-                                    cb(
-                                            "🔑 Kod " + truncateLabel(who, 12),
-                                            MENU_TENANTS,
-                                            "code:" + cid + ":" + rid),
-                                    cb("🚫 REVOKE", MENU_TENANTS, "rev:" + cid + ":" + rid)));
+                    if (r.isPendingClaim()) {
+                        rows.add(
+                                List.of(
+                                        cb(
+                                                "🚫 REVOKE " + truncateLabel(who, 14),
+                                                MENU_TENANTS,
+                                                "rev:" + cid + ":" + rid)));
+                    } else {
+                        rows.add(
+                                List.of(
+                                        cb(
+                                                "🔑 Kod " + truncateLabel(who, 12),
+                                                MENU_TENANTS,
+                                                "code:" + cid + ":" + rid),
+                                        cb("🚫 REVOKE", MENU_TENANTS, "rev:" + cid + ":" + rid)));
+                    }
                 }
             }
         }
@@ -1939,32 +1962,108 @@ public class AdminBotMenuService {
             notificationPort.sendToAdminChat("Chat topilmadi.");
             return true;
         }
-        String[] parts = text.split("\\s+");
-        Long userId = tryParseLong(parts[0]);
-        if (userId == null || userId <= 0) {
+        String[] parts = text.trim().split("\\s+");
+        if (parts.length == 0 || parts[0].isBlank()) {
             notificationPort.sendToAdminChat(
-                    "Musbat Telegram ID kiriting (masalan: 123456789 ADMIN).",
+                    "@username yoki musbat Telegram ID kiriting (masalan: @Shuhrat_373 ADMIN).",
                     List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "tenants"))));
             return false;
         }
+        String target = parts[0].trim();
         uz.chustpop.antiuserbot.admin.domain.ClientRoleType role =
                 parts.length >= 2 && "VIEWER".equalsIgnoreCase(parts[1])
                         ? uz.chustpop.antiuserbot.admin.domain.ClientRoleType.CLIENT_VIEWER
                         : uz.chustpop.antiuserbot.admin.domain.ClientRoleType.CLIENT_ADMIN;
         MonitoredChat chat = chatOpt.get();
-        clientRolesService.assignRole(
+        String cid = chat.id().toString().substring(0, 8);
+        String actorName = event.actorUsername() != null ? "@" + event.actorUsername() : "owner";
+
+        Long userId = tryParseLong(target);
+        if (userId != null) {
+            if (userId <= 0) {
+                notificationPort.sendToAdminChat(
+                        "Musbat Telegram ID yoki @username kiriting (masalan: @Shuhrat_373 ADMIN).",
+                        List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "tenants"))));
+                return false;
+            }
+            clientRolesService.assignRole(
+                    chat.id(),
+                    userId,
+                    null,
+                    null,
+                    role,
+                    event.actorTelegramUserId(),
+                    actorName,
+                    "OWNER",
+                    null);
+            notificationPort.sendToAdminChat(
+                    "✅ Mijoz biriktirildi: ID "
+                            + userId
+                            + " ("
+                            + role.name()
+                            + ") — "
+                            + chat.title(),
+                    List.of(List.of(cb("👤 Mijozlar", MENU_TENANTS, "cl:" + cid))));
+            return true;
+        }
+
+        // @username (with or without leading '@')
+        String cleaned = target.startsWith("@") ? target.substring(1) : target;
+        if (!cleaned.matches("[A-Za-z][A-Za-z0-9_]{3,31}")) {
+            notificationPort.sendToAdminChat(
+                    "Noto'g'ri @username yoki ID. Masalan: @Shuhrat_373 ADMIN yoki 123456789 VIEWER.",
+                    List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "tenants"))));
+            return false;
+        }
+        Optional<MemberSnapshot> knownMember = memberQueryPort.findByUsername(cleaned);
+        if (knownMember.isPresent()) {
+            MemberSnapshot m = knownMember.get();
+            clientRolesService.assignRole(
+                    chat.id(),
+                    m.telegramUserId(),
+                    cleaned,
+                    m.firstName(),
+                    role,
+                    event.actorTelegramUserId(),
+                    actorName,
+                    "OWNER",
+                    null);
+            notificationPort.sendToAdminChat(
+                    "✅ Mijoz biriktirildi: @"
+                            + cleaned
+                            + " (ID: "
+                            + m.telegramUserId()
+                            + ", "
+                            + role.name()
+                            + ") — "
+                            + chat.title(),
+                    List.of(List.of(cb("👤 Mijozlar", MENU_TENANTS, "cl:" + cid))));
+            return true;
+        }
+
+        clientRolesService.assignRoleByUsername(
                 chat.id(),
-                userId,
-                null,
+                cleaned,
                 null,
                 role,
                 event.actorTelegramUserId(),
-                event.actorUsername() != null ? "@" + event.actorUsername() : "owner",
+                actorName,
                 "OWNER",
                 null);
-        String cid = chat.id().toString().substring(0, 8);
+        String botUser = groupAccessPort.botUsername().orElse(DEFAULT_BOT_USERNAME);
         notificationPort.sendToAdminChat(
-                "✅ Mijoz biriktirildi: ID " + userId + " (" + role.name() + ") — " + chat.title(),
+                "⏳ Mijoz biriktirildi (username bo'yicha): @"
+                        + cleaned
+                        + " ("
+                        + role.name()
+                        + ") — "
+                        + chat.title()
+                        + "\n\n@"
+                        + cleaned
+                        + " shaxsiy chatda @"
+                        + botUser
+                        + " ga /start bosishi bilanoq uning Telegram ID si avtomatik bog'lanadi va"
+                        + " boshqaruv menyusi ochiladi.",
                 List.of(List.of(cb("👤 Mijozlar", MENU_TENANTS, "cl:" + cid))));
         return true;
     }

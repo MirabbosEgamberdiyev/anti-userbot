@@ -25,7 +25,7 @@ public class ClientChatRolePersistenceAdapter implements ClientChatRoleRepositor
                 return new ClientChatRole(
                         rs.getObject("id", UUID.class),
                         rs.getObject("monitored_chat_id", UUID.class),
-                        rs.getLong("telegram_user_id"),
+                        rs.getObject("telegram_user_id", Long.class),
                         rs.getString("telegram_username"),
                         rs.getString("display_name"),
                         ClientRoleType.valueOf(rs.getString("role")),
@@ -61,6 +61,48 @@ public class ClientChatRolePersistenceAdapter implements ClientChatRoleRepositor
                         telegramUserId)
                 .stream()
                 .findFirst();
+    }
+
+    @Override
+    public Optional<ClientChatRole> findByChatAndPendingUsername(
+            UUID monitoredChatId, String telegramUsername) {
+        if (telegramUsername == null || telegramUsername.isBlank()) {
+            return Optional.empty();
+        }
+        return jdbcTemplate
+                .query(
+                        """
+                        SELECT * FROM client_chat_roles
+                        WHERE monitored_chat_id = ?
+                          AND telegram_user_id IS NULL
+                          AND lower(telegram_username) = lower(?)
+                        """,
+                        ROLE_MAPPER,
+                        monitoredChatId,
+                        telegramUsername.trim())
+                .stream()
+                .findFirst();
+    }
+
+    @Override
+    public List<ClientChatRole> findPendingByUsername(String telegramUsername, Instant now) {
+        if (telegramUsername == null || telegramUsername.isBlank()) {
+            return List.of();
+        }
+        return jdbcTemplate.query(
+                """
+                SELECT r.* FROM client_chat_roles r
+                JOIN monitored_chats c ON c.id = r.monitored_chat_id
+                WHERE r.telegram_user_id IS NULL
+                  AND lower(r.telegram_username) = lower(?)
+                  AND r.status = 'ACTIVE'
+                  AND (r.expires_at IS NULL OR r.expires_at > ?)
+                  AND c.status IN ('ACTIVE', 'WAITING_ADMIN')
+                ORDER BY r.created_at DESC
+                """,
+                ROLE_MAPPER,
+                telegramUsername.trim(),
+                Timestamp.from(now));
     }
 
     @Override
@@ -108,7 +150,7 @@ public class ClientChatRolePersistenceAdapter implements ClientChatRoleRepositor
                     display_name, role, status, granted_by_telegram_id,
                     expires_at, created_at, updated_at, version
                 ) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, 0)
-                ON CONFLICT (monitored_chat_id, telegram_user_id) DO UPDATE SET
+                ON CONFLICT (monitored_chat_id, telegram_user_id) WHERE telegram_user_id IS NOT NULL DO UPDATE SET
                     telegram_username = COALESCE(
                         EXCLUDED.telegram_username, client_chat_roles.telegram_username),
                     display_name = COALESCE(
@@ -133,6 +175,73 @@ public class ClientChatRolePersistenceAdapter implements ClientChatRoleRepositor
         return findByChatAndUser(monitoredChatId, telegramUserId)
                 .orElseThrow(
                         () -> new IllegalStateException("ClientChatRole missing after upsert"));
+    }
+
+    @Override
+    public ClientChatRole upsertPendingByUsername(
+            UUID id,
+            UUID monitoredChatId,
+            String telegramUsername,
+            String displayName,
+            ClientRoleType role,
+            long grantedByTelegramId,
+            Instant expiresAt,
+            Instant now) {
+        Timestamp ts = Timestamp.from(now);
+        Timestamp expTs = expiresAt != null ? Timestamp.from(expiresAt) : null;
+        jdbcTemplate.update(
+                """
+                INSERT INTO client_chat_roles (
+                    id, monitored_chat_id, telegram_user_id, telegram_username,
+                    display_name, role, status, granted_by_telegram_id,
+                    expires_at, created_at, updated_at, version
+                ) VALUES (?, ?, NULL, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, 0)
+                ON CONFLICT (monitored_chat_id, lower(telegram_username))
+                    WHERE telegram_username IS NOT NULL AND telegram_user_id IS NULL
+                DO UPDATE SET
+                    display_name = COALESCE(
+                        EXCLUDED.display_name, client_chat_roles.display_name),
+                    role = EXCLUDED.role,
+                    status = 'ACTIVE',
+                    granted_by_telegram_id = EXCLUDED.granted_by_telegram_id,
+                    expires_at = EXCLUDED.expires_at,
+                    updated_at = EXCLUDED.updated_at,
+                    version = client_chat_roles.version + 1
+                """,
+                id,
+                monitoredChatId,
+                telegramUsername,
+                displayName,
+                role.name(),
+                grantedByTelegramId,
+                expTs,
+                ts,
+                ts);
+        return findByChatAndPendingUsername(monitoredChatId, telegramUsername)
+                .orElseThrow(
+                        () ->
+                                new IllegalStateException(
+                                        "Pending ClientChatRole missing after upsert"));
+    }
+
+    @Override
+    public boolean claimPendingRole(
+            UUID roleId, long telegramUserId, String displayName, Instant now) {
+        int rows =
+                jdbcTemplate.update(
+                        """
+                        UPDATE client_chat_roles
+                        SET telegram_user_id = ?,
+                            display_name = COALESCE(?, display_name),
+                            updated_at = ?,
+                            version = version + 1
+                        WHERE id = ? AND telegram_user_id IS NULL AND status = 'ACTIVE'
+                        """,
+                        telegramUserId,
+                        displayName,
+                        Timestamp.from(now),
+                        roleId);
+        return rows > 0;
     }
 
     @Override

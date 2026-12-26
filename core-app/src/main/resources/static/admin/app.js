@@ -2709,11 +2709,15 @@
         who.textContent =
           (r.displayName || "") +
           (r.telegramUsername ? " @" + r.telegramUsername : "") +
-          " (ID: " +
-          r.telegramUserId +
-          ")";
+          (r.telegramUserId ? " (ID: " + r.telegramUserId + ")" : " (kutilmoqda)");
         head.appendChild(who);
-        head.appendChild(makePill(r.role + " · " + r.status, r.status === "ACTIVE" ? "active" : "kicked"));
+        const pillVariant =
+          r.status !== "ACTIVE" ? "kicked" : r.telegramUserId ? "active" : "warn";
+        const pillLabel =
+          r.status === "ACTIVE" && !r.telegramUserId
+            ? r.role + " · KUTILMOQDA"
+            : r.role + " · " + r.status;
+        head.appendChild(makePill(pillLabel, pillVariant));
         card.appendChild(head);
 
         if (r.status === "ACTIVE") {
@@ -2738,24 +2742,26 @@
               await loadChatClients(chatId);
             })
           );
-          acts.appendChild(
-            makeButton("Kirish kodi", "btn-secondary btn-sm", async () => {
-              const cr = await apiFetch(
-                "/api/v1/chats/" +
-                  encodeURIComponent(chatId) +
-                  "/clients/" +
-                  encodeURIComponent(r.id) +
-                  "/login-code",
-                { method: "POST" }
-              );
-              if (!cr.ok) {
-                showToast("Kod yaratilmadi: " + (await errorReason(cr)), "error");
-                return;
-              }
-              const issued = await cr.json();
-              copyText(issued.code, "Kirish kodi (" + issued.role + "): " + issued.code);
-            })
-          );
+          if (r.telegramUserId) {
+            acts.appendChild(
+              makeButton("Kirish kodi", "btn-secondary btn-sm", async () => {
+                const cr = await apiFetch(
+                  "/api/v1/chats/" +
+                    encodeURIComponent(chatId) +
+                    "/clients/" +
+                    encodeURIComponent(r.id) +
+                    "/login-code",
+                  { method: "POST" }
+                );
+                if (!cr.ok) {
+                  showToast("Kod yaratilmadi: " + (await errorReason(cr)), "error");
+                  return;
+                }
+                const issued = await cr.json();
+                copyText(issued.code, "Kirish kodi (" + issued.role + "): " + issued.code);
+              })
+            );
+          }
           acts.appendChild(
             makeButton("REVOKE", "btn-danger btn-sm", async () => {
               const dr = await apiFetch(
@@ -2782,16 +2788,18 @@
   async function handleAssignClientSubmit(event) {
     event.preventDefault();
     const chatId = el("clientChatSelect").value;
-    const tgId = Number(el("clientTgId").value.trim());
-    if (!chatId || !Number.isSafeInteger(tgId) || tgId <= 0) {
-      showToast("To'g'ri guruh va musbat Telegram User ID kiriting.", "error");
+    const rawId = el("clientTgId").value.trim();
+    const username = el("clientUsername").value.trim().replace(/^@+/, "");
+    const tgId = rawId ? Number(rawId) : null;
+    if (!chatId || (!username && (!tgId || !Number.isSafeInteger(tgId) || tgId <= 0))) {
+      showToast("Guruh va @username yoki musbat Telegram ID kiriting.", "error");
       return;
     }
     const res = await apiFetch("/api/v1/chats/" + encodeURIComponent(chatId) + "/clients", {
       method: "POST",
       body: JSON.stringify({
         telegramUserId: tgId,
-        telegramUsername: el("clientUsername").value.trim().replace(/^@+/, "") || null,
+        telegramUsername: username || null,
         displayName: el("clientDisplayName").value.trim() || null,
         role: el("clientRoleSelect").value,
       }),

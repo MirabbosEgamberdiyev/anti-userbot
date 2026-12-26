@@ -4,7 +4,6 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Negative;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -206,17 +205,34 @@ public class AdminChatsController {
             throw new AccessDeniedException(
                     "Only OWNER can assign CLIENT_ADMIN; CLIENT_ADMIN may assign CLIENT_VIEWER only");
         }
-        ClientChatRole saved =
-                clientRolesService.assignRole(
-                        chatId,
-                        request.telegramUserId(),
-                        request.telegramUsername(),
-                        request.displayName(),
-                        targetRole,
-                        actorId != null ? actorId : 0L,
-                        JwtPrincipalClaims.actorName(jwt, actorRole),
-                        actorRole,
-                        request.expiresAt());
+        ClientChatRole saved;
+        if (request.telegramUserId() != null && request.telegramUserId() > 0) {
+            saved =
+                    clientRolesService.assignRole(
+                            chatId,
+                            request.telegramUserId(),
+                            request.telegramUsername(),
+                            request.displayName(),
+                            targetRole,
+                            actorId != null ? actorId : 0L,
+                            JwtPrincipalClaims.actorName(jwt, actorRole),
+                            actorRole,
+                            request.expiresAt());
+        } else if (request.telegramUsername() != null && !request.telegramUsername().isBlank()) {
+            saved =
+                    clientRolesService.assignRoleByUsername(
+                            chatId,
+                            request.telegramUsername(),
+                            request.displayName(),
+                            targetRole,
+                            actorId != null ? actorId : 0L,
+                            JwtPrincipalClaims.actorName(jwt, actorRole),
+                            actorRole,
+                            request.expiresAt());
+        } else {
+            throw new IllegalArgumentException(
+                    "Either telegramUserId or telegramUsername is required");
+        }
         return ResponseEntity.status(HttpStatus.CREATED)
                 .eTag("\"" + saved.version() + "\"")
                 .body(toClientRoleResponse(saved));
@@ -315,6 +331,9 @@ public class AdminChatsController {
         if (role.status() != ClientRoleStatus.ACTIVE) {
             throw new IllegalArgumentException("Cannot issue login code for revoked client");
         }
+        if (role.isPendingClaim()) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+        }
         IssuedCode issued = authService.issueOneTimeCode(role.telegramUserId(), role.role().name());
         return ResponseEntity.ok(
                 new IssuedLoginCodeResponse(
@@ -374,7 +393,7 @@ public class AdminChatsController {
     public record ApproveChatRequest(String requesterRole, Long alertChatId) {}
 
     public record AssignClientRoleRequest(
-            @NotNull @Positive Long telegramUserId,
+            Long telegramUserId,
             String telegramUsername,
             String displayName,
             @NotBlank String role,
@@ -406,7 +425,7 @@ public class AdminChatsController {
     public record ClientRoleResponse(
             UUID id,
             UUID monitoredChatId,
-            long telegramUserId,
+            Long telegramUserId,
             String telegramUsername,
             String displayName,
             String role,

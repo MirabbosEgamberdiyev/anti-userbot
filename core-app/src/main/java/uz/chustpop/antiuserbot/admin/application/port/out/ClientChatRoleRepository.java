@@ -14,6 +14,11 @@ public interface ClientChatRoleRepository {
 
     Optional<ClientChatRole> findByChatAndUser(UUID monitoredChatId, long telegramUserId);
 
+    Optional<ClientChatRole> findByChatAndPendingUsername(
+            UUID monitoredChatId, String telegramUsername);
+
+    List<ClientChatRole> findPendingByUsername(String telegramUsername, Instant now);
+
     List<ClientChatRole> findByChat(UUID monitoredChatId);
 
     List<ClientChatRole> findActiveByUser(long telegramUserId, Instant now);
@@ -28,6 +33,18 @@ public interface ClientChatRoleRepository {
             long grantedByTelegramId,
             Instant expiresAt,
             Instant now);
+
+    ClientChatRole upsertPendingByUsername(
+            UUID id,
+            UUID monitoredChatId,
+            String telegramUsername,
+            String displayName,
+            ClientRoleType role,
+            long grantedByTelegramId,
+            Instant expiresAt,
+            Instant now);
+
+    boolean claimPendingRole(UUID roleId, long telegramUserId, String displayName, Instant now);
 
     ClientChatRole updateRoleOrStatus(
             UUID id,

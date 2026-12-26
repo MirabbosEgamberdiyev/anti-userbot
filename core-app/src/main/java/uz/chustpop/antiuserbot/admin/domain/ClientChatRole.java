@@ -7,7 +7,7 @@ import java.util.UUID;
 public record ClientChatRole(
         UUID id,
         UUID monitoredChatId,
-        long telegramUserId,
+        Long telegramUserId,
         String telegramUsername,
         String displayName,
         ClientRoleType role,
@@ -18,7 +18,13 @@ public record ClientChatRole(
         Instant updatedAt,
         long version) {
 
+    public boolean isPendingClaim() {
+        return telegramUserId == null;
+    }
+
     public boolean isEffectiveAt(Instant now) {
-        return status == ClientRoleStatus.ACTIVE && (expiresAt == null || expiresAt.isAfter(now));
+        return status == ClientRoleStatus.ACTIVE
+                && telegramUserId != null
+                && (expiresAt == null || expiresAt.isAfter(now));
     }
 }

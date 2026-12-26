@@ -88,6 +88,91 @@ public class ManageClientRolesService {
         return saved;
     }
 
+    /**
+     * Assigns a role by {@code @username} when the user's numeric Telegram ID is not yet known. The
+     * moment that user opens the bot (or starts {@code /start}), {@link
+     * #claimPendingRolesIfMatched} binds their permanent numeric ID automatically.
+     */
+    @Transactional
+    public ClientChatRole assignRoleByUsername(
+            UUID monitoredChatId,
+            String rawUsername,
+            String displayName,
+            ClientRoleType role,
+            long grantedByTelegramId,
+            String actorName,
+            String actorRole,
+            Instant expiresAt) {
+        String username = cleanUsername(rawUsername);
+        if (username == null || !username.matches("[A-Za-z][A-Za-z0-9_]{3,31}")) {
+            throw new IllegalArgumentException(
+                    "Invalid Telegram @username format (4-32 letters, digits, underscores)");
+        }
+        ClientChatRole saved =
+                repository.upsertPendingByUsername(
+                        UuidV7.generate(clock),
+                        monitoredChatId,
+                        username,
+                        displayName,
+                        role,
+                        grantedByTelegramId,
+                        expiresAt,
+                        clock.instant());
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("monitoredChatId", monitoredChatId.toString());
+        details.put("roleId", saved.id().toString());
+        details.put("role", saved.role().name());
+        details.put("pendingUsername", username);
+        auditUseCase.record(
+                new AdminAction(
+                        grantedByTelegramId,
+                        actorName,
+                        actorRole,
+                        "CLIENT_ROLE_ASSIGNED_BY_USERNAME",
+                        null,
+                        details));
+        return saved;
+    }
+
+    /**
+     * Atomically binds any pending {@code @username} roles matching the incoming Telegram user's
+     * handle to their permanent numeric {@code telegramUserId}.
+     */
+    @Transactional
+    public List<ClientChatRole> claimPendingRolesIfMatched(
+            long telegramUserId, String rawUsername, String displayName) {
+        String username = cleanUsername(rawUsername);
+        if (telegramUserId <= 0 || username == null) {
+            return List.of();
+        }
+        Instant now = clock.instant();
+        List<ClientChatRole> pending = repository.findPendingByUsername(username, now);
+        if (pending.isEmpty()) {
+            return List.of();
+        }
+        List<ClientChatRole> claimed = new java.util.ArrayList<>();
+        for (ClientChatRole p : pending) {
+            if (repository.claimPendingRole(p.id(), telegramUserId, displayName, now)) {
+                ClientChatRole bound = repository.findById(p.id()).orElse(p);
+                claimed.add(bound);
+                Map<String, Object> details = new LinkedHashMap<>();
+                details.put("monitoredChatId", p.monitoredChatId().toString());
+                details.put("roleId", p.id().toString());
+                details.put("role", p.role().name());
+                details.put("claimedUsername", username);
+                auditUseCase.record(
+                        new AdminAction(
+                                telegramUserId,
+                                "@" + username,
+                                "SYSTEM",
+                                "CLIENT_ROLE_CLAIMED",
+                                telegramUserId,
+                                details));
+            }
+        }
+        return claimed;
+    }
+
     @Transactional
     public ClientChatRole updateRole(
             UUID monitoredChatId,

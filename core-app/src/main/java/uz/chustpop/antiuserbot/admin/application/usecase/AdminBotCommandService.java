@@ -68,6 +68,7 @@ public class AdminBotCommandService {
     private final AdminBotOperationsCommandService operationsService;
     private final MonitoredChatOnboardingService onboardingService;
     private final ClientBotMenuService clientMenuService;
+    private final ManageClientRolesService clientRolesService;
     private final MonitoredGroupProvider monitoredGroupProvider;
     private final DetectionSettingsProvider settingsProvider;
     private final AdminAuthService authService;
@@ -88,6 +89,7 @@ public class AdminBotCommandService {
             AdminBotOperationsCommandService operationsService,
             MonitoredChatOnboardingService onboardingService,
             ClientBotMenuService clientMenuService,
+            ManageClientRolesService clientRolesService,
             MonitoredGroupProvider monitoredGroupProvider,
             DetectionSettingsProvider settingsProvider,
             AdminAuthService authService,
@@ -104,6 +106,7 @@ public class AdminBotCommandService {
         this.operationsService = operationsService;
         this.onboardingService = onboardingService;
         this.clientMenuService = clientMenuService;
+        this.clientRolesService = clientRolesService;
         this.monitoredGroupProvider = monitoredGroupProvider;
         this.settingsProvider = settingsProvider;
         this.authService = authService;
@@ -156,6 +159,21 @@ public class AdminBotCommandService {
         String[] parts = trimmed.split("\\s+", 4);
         String command = normalizeCommand(parts[0]);
         if (!inAdminChat || !configuredAdmin) {
+            if (!configuredAdmin
+                    && event.chatId() == event.actorTelegramUserId()
+                    && clientRolesService != null
+                    && event.actorUsername() != null) {
+                var claimed =
+                        clientRolesService.claimPendingRolesIfMatched(
+                                event.actorTelegramUserId(), event.actorUsername(), null);
+                if (!claimed.isEmpty()) {
+                    notificationPort.sendToAdminChat(
+                            "✅ Kutilayotgan mijoz (@"
+                                    + event.actorUsername()
+                                    + ") botga kirdi va bog'landi — Telegram ID: "
+                                    + event.actorTelegramUserId());
+                }
+            }
             if (!configuredAdmin
                     && event.chatId() == event.actorTelegramUserId()
                     && clientMenuService != null

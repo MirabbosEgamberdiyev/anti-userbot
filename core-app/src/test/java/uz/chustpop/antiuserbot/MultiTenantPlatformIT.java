@@ -861,6 +861,76 @@ class MultiTenantPlatformIT extends TelegramFlowTestSupport {
                 .isTrue();
     }
 
+    @Test
+    void clientRoleAssignedByUsernameIsClaimedAutomaticallyOnFirstBotStart() throws Exception {
+        String ownerJwt = loginAs(OWNER_ID, "OWNER");
+        UUID chatId =
+                createActiveChatAndAssignClient(
+                        ownerJwt, CHAT_A_TG, "Olmos Guruhi", CLIENT_A_ID, "CLIENT_ADMIN");
+
+        // 1. OWNER assigns @Shuhrat_373 by username ONLY (no numeric telegramUserId yet).
+        ResponseEntity<String> createRes =
+                restTemplate.exchange(
+                        "/api/v1/chats/" + chatId + "/clients",
+                        HttpMethod.POST,
+                        new HttpEntity<>(
+                                "{\"telegramUsername\":\"@Shuhrat_373\",\"role\":\"CLIENT_ADMIN\"}",
+                                jsonBearer(ownerJwt, null, null)),
+                        String.class);
+        assertThat(createRes.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        JsonNode created = objectMapper.readTree(createRes.getBody());
+        String roleId = created.path("id").asString();
+        assertThat(created.path("telegramUserId").isNull()).isTrue();
+        assertThat(created.path("telegramUsername").asString()).isEqualTo("Shuhrat_373");
+
+        // Login code returns 409 Conflict until @Shuhrat_373 claims their numeric ID.
+        ResponseEntity<String> earlyCode =
+                restTemplate.exchange(
+                        "/api/v1/chats/" + chatId + "/clients/" + roleId + "/login-code",
+                        HttpMethod.POST,
+                        new HttpEntity<>(bearer(ownerJwt)),
+                        String.class);
+        assertThat(earlyCode.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+
+        // 2. Real @Shuhrat_373 (ID 880373) sends /start in private chat -> auto-claims!
+        long realId = 880373L;
+        sendPrivateCommand(realId, "Shuhrat_373", "/start");
+        drainOutbox();
+
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT telegram_user_id FROM client_chat_roles WHERE id = ?::uuid",
+                                Long.class,
+                                roleId))
+                .isEqualTo(realId);
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT count(*) FROM admin_audit_log WHERE action = 'CLIENT_ROLE_CLAIMED' AND target_telegram_user_id = ?",
+                                Integer.class,
+                                realId))
+                .isEqualTo(1);
+        assertThat(sentMessages())
+                .anyMatch(m -> m.contains("Shuhrat_373") && m.contains(String.valueOf(realId)));
+
+        // 3. Now login code succeeds and the client sees their assigned group!
+        ResponseEntity<String> codeRes =
+                restTemplate.exchange(
+                        "/api/v1/chats/" + chatId + "/clients/" + roleId + "/login-code",
+                        HttpMethod.POST,
+                        new HttpEntity<>(bearer(ownerJwt)),
+                        String.class);
+        assertThat(codeRes.getStatusCode()).isEqualTo(HttpStatus.OK);
+        String clientJwt = loginAs(realId, "CLIENT_ADMIN");
+        ResponseEntity<String> chatsRes =
+                restTemplate.exchange(
+                        "/api/v1/chats",
+                        HttpMethod.GET,
+                        new HttpEntity<>(bearer(clientJwt)),
+                        String.class);
+        assertThat(chatsRes.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(chatsRes.getBody()).contains("Olmos Guruhi");
+    }
+
     private void stubChatInfo(long chatId, String title, String type) {
         TELEGRAM_MOCK.stubFor(
                 get(urlPathEqualTo(API + "/getChat"))

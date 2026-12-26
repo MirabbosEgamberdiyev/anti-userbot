@@ -229,6 +229,7 @@ class AdminBotCommandTest {
                 operationsService,
                 null,
                 null,
+                null,
                 monitoredGroupProvider,
                 settingsProvider,
                 authService,
