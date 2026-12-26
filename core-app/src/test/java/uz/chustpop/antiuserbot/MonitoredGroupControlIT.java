@@ -202,13 +202,36 @@ class MonitoredGroupControlIT extends TelegramFlowTestSupport {
     }
 
     @Test
-    void botLeavesAGroupAStrangerAddedItTo() {
-        botAdded(-1005550001L, STRANGER);
-        assertThat(callsTo("/leaveChat")).isEqualTo(1);
+    void strangerAddingBotCreatesPendingApprovalUntilOwnerRejectsAndLeaves() {
+        long strangerGroup = -1005550001L;
+        botAdded(strangerGroup, STRANGER);
 
-        botAdded(NEW_GROUP, ADMIN);
-        botAdded(ADMIN_CHAT_ID, STRANGER);
-        botAdded(MONITORED_GROUP_ID, STRANGER);
+        // Stranger-added group enters PENDING_APPROVAL (not immediately left), 0 messages tracked.
+        assertThat(callsTo("/leaveChat")).isZero();
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT status FROM monitored_chats WHERE telegram_chat_id = ?",
+                                String.class,
+                                strangerGroup))
+                .isEqualTo("PENDING_APPROVAL");
+        groupMessage(strangerGroup, 71, 74099L, AD_ONE);
+        assertThat(storedMessages(strangerGroup)).isZero();
+
+        // Owner sees approval card with Reject button; rejecting leaves the chat immediately.
+        drainOutbox();
+        String approvalMsg =
+                sentMessages().stream()
+                        .filter(m -> m.contains("PENDING_APPROVAL"))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(approvalMsg).contains(String.valueOf(strangerGroup));
+        Matcher matcher = BUTTON.matcher(approvalMsg);
+        String rejectToken = null;
+        while (matcher.find()) {
+            rejectToken = matcher.group(1); // last button is Reject & Leave
+        }
+        assertThat(rejectToken).isNotBlank();
+        press(rejectToken);
         assertThat(callsTo("/leaveChat")).isEqualTo(1);
     }
 
@@ -304,6 +327,21 @@ class MonitoredGroupControlIT extends TelegramFlowTestSupport {
         stubGroup(EXTERNAL_GROUP_ID, "Raqobat");
         command("/set_group " + EXTERNAL_GROUP_ID);
         assertThat(lastMessage()).contains("tashqi manba").doesNotContain("callback_data");
+    }
+
+    @Test
+    void adminStartHubEditsInPlaceAndLinksForwardedGroup() {
+        stubOk("/editMessageText", "{\"ok\":true,\"result\":{\"message_id\":7001}}");
+        command("/start");
+        String hub = lastMessage();
+        assertThat(hub)
+                .contains("Boshqaruv Markazi")
+                .contains("Kuzatilayotgan guruh")
+                .contains("Tashqi manbalar");
+
+        // Click first button ("Kuzatilayotgan guruh") -> edits existing hub message in place
+        press(firstButton(hub));
+        assertThat(callsTo("/editMessageText")).isGreaterThanOrEqualTo(1);
     }
 
     private void switchGroup() {

@@ -8,11 +8,35 @@ public record TelegramUpdatePayload(
         @JsonProperty("update_id") Long updateId,
         TelegramMessage message,
         @JsonProperty("edited_message") TelegramMessage editedMessage,
+        @JsonProperty("channel_post") TelegramMessage channelPost,
+        @JsonProperty("edited_channel_post") TelegramMessage editedChannelPost,
         @JsonProperty("chat_member") ChatMemberUpdated chatMember,
         @JsonProperty("my_chat_member") ChatMemberUpdated myChatMember,
         @JsonProperty("chat_join_request") ChatJoinRequest chatJoinRequest,
         @JsonProperty("message_reaction") MessageReactionUpdated messageReaction,
         @JsonProperty("callback_query") CallbackQuery callbackQuery) {
+
+    public TelegramUpdatePayload(
+            Long updateId,
+            TelegramMessage message,
+            TelegramMessage editedMessage,
+            ChatMemberUpdated chatMember,
+            ChatMemberUpdated myChatMember,
+            ChatJoinRequest chatJoinRequest,
+            MessageReactionUpdated messageReaction,
+            CallbackQuery callbackQuery) {
+        this(
+                updateId,
+                message,
+                editedMessage,
+                null,
+                null,
+                chatMember,
+                myChatMember,
+                chatJoinRequest,
+                messageReaction,
+                callbackQuery);
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record TelegramMessage(
@@ -24,12 +48,55 @@ public record TelegramUpdatePayload(
             @JsonProperty("edit_date") Long editDate,
             String text,
             String caption,
-            @JsonProperty("migrate_to_chat_id") Long migrateToChatId) {
+            @JsonProperty("migrate_to_chat_id") Long migrateToChatId,
+            @JsonProperty("forward_from_chat") TelegramChat forwardFromChat,
+            @JsonProperty("forward_origin") ForwardOrigin forwardOrigin) {
+
+        public TelegramMessage(
+                Long messageId,
+                TelegramUser from,
+                TelegramChat senderChat,
+                TelegramChat chat,
+                Long date,
+                Long editDate,
+                String text,
+                String caption,
+                Long migrateToChatId) {
+            this(
+                    messageId,
+                    from,
+                    senderChat,
+                    chat,
+                    date,
+                    editDate,
+                    text,
+                    caption,
+                    migrateToChatId,
+                    null,
+                    null);
+        }
 
         public String effectiveText() {
             return text != null ? text : caption;
         }
+
+        /** Chat this message was forwarded from (channel or supergroup), if present. */
+        public TelegramChat forwardedChat() {
+            if (forwardOrigin != null) {
+                if (forwardOrigin.chat() != null) {
+                    return forwardOrigin.chat();
+                }
+                if (forwardOrigin.senderChat() != null) {
+                    return forwardOrigin.senderChat();
+                }
+            }
+            return forwardFromChat;
+        }
     }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record ForwardOrigin(
+            String type, TelegramChat chat, @JsonProperty("sender_chat") TelegramChat senderChat) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record TelegramUser(

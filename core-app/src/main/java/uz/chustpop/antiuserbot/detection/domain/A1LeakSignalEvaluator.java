@@ -23,10 +23,24 @@ public final class A1LeakSignalEvaluator implements SignalEvaluator {
                         ? "@" + leak.sourceUsername()
                         : leak.sourceTitle();
         String when = SHORT_DT.format(leak.originalSentAt());
+        int simPercent =
+                (int) Math.round(Math.max(0.0, Math.min(1.0, leak.similarityScore())) * 100);
+        StringBuilder proof = new StringBuilder();
+        proof.append("o'xshashlik: ").append(simPercent).append('%');
+        if (leak.phoneMatched()) {
+            proof.append(", telefon mos");
+        }
+        if (leak.routeMatched()) {
+            proof.append(", yo'nalish mos");
+        }
         String summary =
-                "%s da %s joylagan e'lonni %d soniyadan keyin %s guruhida joylagan"
+                "%s da %s joylagan e'lonni %d soniyadan keyin %s guruhida joylagan (%s)"
                         .formatted(
-                                when, leak.originalAuthorName(), leak.delaySeconds(), sourceLabel);
+                                when,
+                                leak.originalAuthorName(),
+                                leak.delaySeconds(),
+                                sourceLabel,
+                                proof);
 
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("leakMatchId", leak.leakMatchId().toString());

@@ -2,6 +2,7 @@ package uz.chustpop.antiuserbot.monitoring.application.usecase;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -71,10 +72,14 @@ public class ProcessTelegramUpdateService implements ProcessTelegramUpdateUseCas
                 || !monitoredGroupProvider.isMonitored(command.chatId())) {
             return true;
         }
+        // Hard tenant gate: only ACTIVE monitored chats store members/messages.
+        Optional<UUID> activeChatIdOpt =
+                monitoredGroupProvider.resolveActiveChatId(command.chatId());
+        UUID monitoredChatId = activeChatIdOpt.orElse(null);
 
-        MemberProfile member = upsertMemberIfHuman(command, now);
+        MemberProfile member = upsertMemberIfHuman(command, monitoredChatId, now);
         if (command.kind() == UpdateKind.MESSAGE || command.kind() == UpdateKind.EDITED_MESSAGE) {
-            handleGroupMessage(command, member, now);
+            handleGroupMessage(command, monitoredChatId, member, now);
         }
 
         if (member != null) {
@@ -96,11 +101,6 @@ public class ProcessTelegramUpdateService implements ProcessTelegramUpdateUseCas
         return true;
     }
 
-    /**
-     * A join is a transition from "not in the group" to "in the group". Promotions, demotions and
-     * restrictions of an existing member are not joins and must not reset "recently joined"
-     * signals. When Telegram does not send the old status the update is treated as a join.
-     */
     static boolean isJoin(TelegramUpdateCommand command) {
         if (command.kind() != UpdateKind.CHAT_MEMBER || command.newChatMemberStatus() == null) {
             return false;
@@ -118,7 +118,8 @@ public class ProcessTelegramUpdateService implements ProcessTelegramUpdateUseCas
                 .isActiveInGroup();
     }
 
-    private MemberProfile upsertMemberIfHuman(TelegramUpdateCommand command, Instant now) {
+    private MemberProfile upsertMemberIfHuman(
+            TelegramUpdateCommand command, UUID monitoredChatId, Instant now) {
         TelegramActor actor = command.actor();
         if (actor == null
                 || actor.isBot()
@@ -129,14 +130,14 @@ public class ProcessTelegramUpdateService implements ProcessTelegramUpdateUseCas
 
         MembershipStatus status = resolveMembershipStatus(command);
         Instant joinedAt = isJoin(command) ? command.eventTime() : null;
-        // Messages and reactions only prove the user is in the group; they must not downgrade a
-        // known ADMIN/CREATOR/RESTRICTED status (which protects group admins from detection).
         boolean statusInferred =
                 command.kind() == UpdateKind.MESSAGE
                         || command.kind() == UpdateKind.MESSAGE_REACTION;
+        boolean incrementMessages = command.kind() == UpdateKind.MESSAGE;
 
         return memberRepository.upsertMember(
                 new UpsertMemberCommand(
+                        monitoredChatId,
                         actor.telegramUserId(),
                         actor.username(),
                         actor.firstName(),
@@ -147,7 +148,8 @@ public class ProcessTelegramUpdateService implements ProcessTelegramUpdateUseCas
                         status,
                         command.eventTime() != null ? command.eventTime() : now,
                         true,
-                        statusInferred));
+                        statusInferred,
+                        incrementMessages));
     }
 
     private static MembershipStatus resolveMembershipStatus(TelegramUpdateCommand command) {
@@ -157,13 +159,14 @@ public class ProcessTelegramUpdateService implements ProcessTelegramUpdateUseCas
         if (command.kind() == UpdateKind.MESSAGE || command.kind() == UpdateKind.MESSAGE_REACTION) {
             return MembershipStatus.MEMBER;
         }
-        // An edit of an old message says nothing about the current membership (the author may
-        // have left or been banned since), and a join request is not membership yet.
         return MembershipStatus.UNKNOWN;
     }
 
     private void handleGroupMessage(
-            TelegramUpdateCommand command, MemberProfile member, Instant now) {
+            TelegramUpdateCommand command,
+            UUID monitoredChatId,
+            MemberProfile member,
+            Instant now) {
         if (command.messageId() == null) {
             return;
         }
@@ -176,6 +179,7 @@ public class ProcessTelegramUpdateService implements ProcessTelegramUpdateUseCas
                 groupMessageRepository.upsertGroupMessage(
                         new UpsertGroupMessageCommand(
                                 UuidV7.generate(clock),
+                                monitoredChatId,
                                 command.chatId(),
                                 command.messageId(),
                                 member != null ? member.id() : null,

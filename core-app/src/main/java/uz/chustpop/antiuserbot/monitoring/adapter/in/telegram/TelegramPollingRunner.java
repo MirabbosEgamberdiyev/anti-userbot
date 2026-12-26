@@ -35,7 +35,7 @@ public class TelegramPollingRunner implements SmartLifecycle {
 
     private static final Logger log = LoggerFactory.getLogger(TelegramPollingRunner.class);
     private static final String ALLOWED_UPDATES_JSON =
-            "[\"message\",\"edited_message\",\"chat_member\",\"my_chat_member\",\"chat_join_request\",\"message_reaction\",\"callback_query\"]";
+            "[\"message\",\"edited_message\",\"channel_post\",\"edited_channel_post\",\"chat_member\",\"my_chat_member\",\"chat_join_request\",\"message_reaction\",\"callback_query\"]";
 
     private static final long MAX_BACKOFF_MS = 60_000L;
 

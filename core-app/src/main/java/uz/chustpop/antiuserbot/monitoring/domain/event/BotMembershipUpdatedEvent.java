@@ -14,7 +14,10 @@ public record BotMembershipUpdatedEvent(
         String newStatus,
         Long actorTelegramUserId,
         Instant occurredAt,
-        String oldStatus) {
+        String oldStatus,
+        String chatUsername,
+        String actorUsername,
+        String actorDisplayName) {
 
     public BotMembershipUpdatedEvent(
             long chatId,
@@ -23,6 +26,37 @@ public record BotMembershipUpdatedEvent(
             String newStatus,
             Long actorTelegramUserId,
             Instant occurredAt) {
-        this(chatId, chatTitle, chatType, newStatus, actorTelegramUserId, occurredAt, null);
+        this(
+                chatId,
+                chatTitle,
+                chatType,
+                newStatus,
+                actorTelegramUserId,
+                occurredAt,
+                null,
+                null,
+                null,
+                null);
+    }
+
+    public BotMembershipUpdatedEvent(
+            long chatId,
+            String chatTitle,
+            String chatType,
+            String newStatus,
+            Long actorTelegramUserId,
+            Instant occurredAt,
+            String oldStatus) {
+        this(
+                chatId,
+                chatTitle,
+                chatType,
+                newStatus,
+                actorTelegramUserId,
+                occurredAt,
+                oldStatus,
+                null,
+                null,
+                null);
     }
 }

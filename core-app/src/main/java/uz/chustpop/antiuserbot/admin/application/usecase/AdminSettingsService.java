@@ -51,8 +51,15 @@ public class AdminSettingsService
     @Transactional(readOnly = true)
     public List<Long> configuredAdminTelegramIds() {
         Set<Long> merged = new LinkedHashSet<>(properties.telegram().adminUserIds());
+        merged.addAll(properties.telegram().ownerUserIds());
         merged.addAll(repository.findConfiguredAdminIds());
         return List.copyOf(merged);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Long> configuredOwnerTelegramIds() {
+        return properties.telegram().ownerUserIds();
     }
 
     @Override

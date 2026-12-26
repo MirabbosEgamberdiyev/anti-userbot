@@ -11,12 +11,21 @@ public interface AdminNotificationPort {
 
     void sendToAdminChat(String text);
 
+    void sendToAdminChat(String text, List<List<NoticeButton>> buttons);
+
     /** A security warning: kept until delivered even while Telegram rejects the token or chat. */
     void sendWarningToAdminChat(String text);
 
     void sendToChat(long chatId, String text);
 
     void sendToChat(long chatId, String text, List<List<NoticeButton>> buttons);
+
+    /**
+     * Edits an existing bot menu message in place so navigation stays clean. Falls back to sending
+     * a fresh message when the original message is missing or cannot be edited.
+     */
+    void editChatMessage(
+            long chatId, long messageId, String text, List<List<NoticeButton>> buttons);
 
     void answerCallback(String callbackQueryId, String text, boolean showAlert);
 

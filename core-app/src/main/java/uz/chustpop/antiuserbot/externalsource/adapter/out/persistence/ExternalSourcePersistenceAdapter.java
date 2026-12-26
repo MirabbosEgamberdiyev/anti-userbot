@@ -33,6 +33,7 @@ public class ExternalSourcePersistenceAdapter
             (rs, rowNum) ->
                     new ExternalSource(
                             rs.getObject("id", UUID.class),
+                            rs.getObject("monitored_chat_id", UUID.class),
                             rs.getLong("telegram_chat_id"),
                             rs.getString("username"),
                             rs.getString("title"),
@@ -55,6 +56,18 @@ public class ExternalSourcePersistenceAdapter
     public List<ExternalSource> findAll() {
         return jdbcTemplate.query(
                 "SELECT * FROM external_sources ORDER BY created_at DESC", SOURCE_MAPPER);
+    }
+
+    @Override
+    public List<ExternalSource> findForChat(UUID monitoredChatId) {
+        return jdbcTemplate.query(
+                """
+                SELECT * FROM external_sources
+                WHERE monitored_chat_id = ?
+                ORDER BY created_at DESC
+                """,
+                SOURCE_MAPPER,
+                monitoredChatId);
     }
 
     @Override
@@ -93,14 +106,34 @@ public class ExternalSourcePersistenceAdapter
             ExternalSourceType sourceType,
             String inviteLink,
             Instant now) {
+        return upsertForChat(
+                id, null, telegramChatId, username, title, sourceType, inviteLink, now);
+    }
+
+    @Override
+    public ExternalSource upsertForChat(
+            UUID id,
+            UUID monitoredChatId,
+            long telegramChatId,
+            String username,
+            String title,
+            ExternalSourceType sourceType,
+            String inviteLink,
+            Instant now) {
         Timestamp ts = Timestamp.from(now);
+        String conflictClause =
+                monitoredChatId != null
+                        ? "ON CONFLICT (monitored_chat_id, telegram_chat_id) WHERE monitored_chat_id IS NOT NULL DO UPDATE SET"
+                        : "ON CONFLICT (telegram_chat_id) WHERE monitored_chat_id IS NULL DO UPDATE SET";
         jdbcTemplate.update(
                 """
                 INSERT INTO external_sources (
-                    id, telegram_chat_id, username, title, source_type,
+                    id, monitored_chat_id, telegram_chat_id, username, title, source_type,
                     status, invite_link, created_at, updated_at, version
-                ) VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, 0)
-                ON CONFLICT (telegram_chat_id) DO UPDATE SET
+                ) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, 0)
+                """
+                        + conflictClause
+                        + """
                     username = COALESCE(EXCLUDED.username, external_sources.username),
                     title = EXCLUDED.title,
                     source_type = EXCLUDED.source_type,
@@ -110,6 +143,7 @@ public class ExternalSourcePersistenceAdapter
                     version = external_sources.version + 1
                 """,
                 id,
+                monitoredChatId,
                 telegramChatId,
                 username,
                 title,
@@ -117,7 +151,19 @@ public class ExternalSourcePersistenceAdapter
                 inviteLink,
                 ts,
                 ts);
-        return findByTelegramChatId(telegramChatId)
+        List<ExternalSource> found =
+                monitoredChatId != null
+                        ? jdbcTemplate.query(
+                                "SELECT * FROM external_sources WHERE monitored_chat_id = ? AND telegram_chat_id = ?",
+                                SOURCE_MAPPER,
+                                monitoredChatId,
+                                telegramChatId)
+                        : jdbcTemplate.query(
+                                "SELECT * FROM external_sources WHERE monitored_chat_id IS NULL AND telegram_chat_id = ?",
+                                SOURCE_MAPPER,
+                                telegramChatId);
+        return found.stream()
+                .findFirst()
                 .orElseThrow(
                         () -> new IllegalStateException("External source missing after upsert"));
     }

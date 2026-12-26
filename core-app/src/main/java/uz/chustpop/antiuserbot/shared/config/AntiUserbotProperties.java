@@ -38,6 +38,7 @@ public record AntiUserbotProperties(
             Long monitoredGroupId,
             @NotNull Long adminChatId,
             List<Long> adminUserIds,
+            List<Long> ownerUserIds,
             @Positive long minSendIntervalMs,
             String adminPanelBaseUrl,
             boolean pollingEnabled,
@@ -45,6 +46,7 @@ public record AntiUserbotProperties(
             Boolean registerBotCommands) {
         public TelegramProperties {
             adminUserIds = adminUserIds == null ? List.of() : List.copyOf(adminUserIds);
+            ownerUserIds = ownerUserIds == null ? List.of() : List.copyOf(ownerUserIds);
             monitoredGroupId = monitoredGroupId == null ? 0L : monitoredGroupId;
             adminPanelBaseUrl = adminPanelBaseUrl == null ? "" : adminPanelBaseUrl.trim();
             webhookPublicUrl = webhookPublicUrl == null ? "" : webhookPublicUrl.trim();

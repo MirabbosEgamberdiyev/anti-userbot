@@ -9,6 +9,14 @@ public interface ManageExternalSourcesUseCase {
 
     List<ExternalSourceView> listAll();
 
+    default List<ExternalSourceView> listForChat(UUID monitoredChatId) {
+        return listAll();
+    }
+
+    default Optional<ExternalSourceView> findById(UUID id) {
+        return listAll().stream().filter(s -> s.id().equals(id)).findFirst();
+    }
+
     List<ExternalSourceView> listActive();
 
     ExternalSourceView registerOrReactivate(RegisterExternalSourceCommand command);
@@ -18,14 +26,26 @@ public interface ManageExternalSourcesUseCase {
     void remove(UUID id, Optional<Long> expectedVersion);
 
     record RegisterExternalSourceCommand(
+            UUID monitoredChatId,
             long telegramChatId,
             String username,
             String title,
             String sourceType,
-            String inviteLink) {}
+            String inviteLink) {
+
+        public RegisterExternalSourceCommand(
+                long telegramChatId,
+                String username,
+                String title,
+                String sourceType,
+                String inviteLink) {
+            this(null, telegramChatId, username, title, sourceType, inviteLink);
+        }
+    }
 
     record ExternalSourceView(
             UUID id,
+            UUID monitoredChatId,
             long telegramChatId,
             String username,
             String title,
@@ -34,5 +54,31 @@ public interface ManageExternalSourcesUseCase {
             String inviteLink,
             Instant createdAt,
             Instant updatedAt,
-            long version) {}
+            long version) {
+
+        public ExternalSourceView(
+                UUID id,
+                long telegramChatId,
+                String username,
+                String title,
+                String sourceType,
+                String status,
+                String inviteLink,
+                Instant createdAt,
+                Instant updatedAt,
+                long version) {
+            this(
+                    id,
+                    null,
+                    telegramChatId,
+                    username,
+                    title,
+                    sourceType,
+                    status,
+                    inviteLink,
+                    createdAt,
+                    updatedAt,
+                    version);
+        }
+    }
 }

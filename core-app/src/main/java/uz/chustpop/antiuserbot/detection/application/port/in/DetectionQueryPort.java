@@ -9,9 +9,23 @@ public interface DetectionQueryPort {
 
     SuspiciousMemberPage listSuspiciousMembers(String level, String cursor, int limit);
 
+    default SuspiciousMemberPage listSuspiciousMembersForChat(
+            UUID monitoredChatId, String level, String cursor, int limit) {
+        return listSuspiciousMembers(level, cursor, limit);
+    }
+
     Optional<SuspiciousMemberDetail> getMemberDetail(long telegramUserId);
 
+    default Optional<SuspiciousMemberDetail> getMemberDetailForChat(
+            UUID monitoredChatId, long telegramUserId) {
+        return getMemberDetail(telegramUserId);
+    }
+
     DetectionStats getStats(Instant from, Instant to);
+
+    default DetectionStats getStatsForChat(UUID monitoredChatId, Instant from, Instant to) {
+        return getStats(from, to);
+    }
 
     record SuspiciousMemberPage(List<SuspiciousMemberSummary> items, String nextCursor) {}
 
@@ -33,6 +47,8 @@ public interface DetectionQueryPort {
             List<String> previousUsernames,
             String firstName,
             String lastName,
+            String bio,
+            Boolean hasProfilePhoto,
             Instant joinedAt,
             String membershipStatus,
             RiskSnapshot currentRisk,

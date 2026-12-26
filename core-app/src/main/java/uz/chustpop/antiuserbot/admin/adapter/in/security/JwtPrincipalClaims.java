@@ -7,7 +7,8 @@ import org.springframework.security.oauth2.jwt.Jwt;
 /** Reads the acting admin's identity from a validated JWT for audit entries. */
 public final class JwtPrincipalClaims {
 
-    private static final List<String> ROLE_ORDER = List.of("OWNER", "ADMIN", "VIEWER");
+    private static final List<String> ROLE_ORDER =
+            List.of("OWNER", "ADMIN", "CLIENT_ADMIN", "CLIENT_VIEWER", "VIEWER");
 
     private JwtPrincipalClaims() {}
 

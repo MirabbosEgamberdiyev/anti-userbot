@@ -3,6 +3,7 @@ package uz.chustpop.antiuserbot.detection.application.usecase;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort;
@@ -36,12 +37,35 @@ public class DetectionQueryService implements DetectionQueryPort {
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<SuspiciousMemberDetail> getMemberDetail(long telegramUserId) {
-        Optional<MemberSnapshot> memberOpt = memberQueryPort.findByTelegramUserId(telegramUserId);
-        if (memberOpt.isEmpty()) {
-            return Optional.empty();
+    public SuspiciousMemberPage listSuspiciousMembersForChat(
+            UUID monitoredChatId, String level, String cursor, int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 100));
+        if (monitoredChatId == null) {
+            return riskRepository.findSuspiciousMembers(level, cursor, safeLimit);
         }
-        MemberSnapshot member = memberOpt.get();
+        return riskRepository.findSuspiciousMembersForChat(
+                monitoredChatId, level, cursor, safeLimit);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<SuspiciousMemberDetail> getMemberDetail(long telegramUserId) {
+        return memberQueryPort.findByTelegramUserId(telegramUserId).map(this::buildDetail);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<SuspiciousMemberDetail> getMemberDetailForChat(
+            UUID monitoredChatId, long telegramUserId) {
+        if (monitoredChatId == null) {
+            return getMemberDetail(telegramUserId);
+        }
+        return memberQueryPort
+                .findByChatAndTelegramUserId(monitoredChatId, telegramUserId)
+                .map(this::buildDetail);
+    }
+
+    private SuspiciousMemberDetail buildDetail(MemberSnapshot member) {
         List<String> previousUsernames = memberQueryPort.findPreviousUsernames(member.id());
         List<RiskSnapshot> history = riskRepository.findHistory(member.id());
         RiskSnapshot current =
@@ -58,24 +82,34 @@ public class DetectionQueryService implements DetectionQueryPort {
                                                 e.summary()))
                         .toList();
 
-        return Optional.of(
-                new SuspiciousMemberDetail(
-                        member.id(),
-                        member.telegramUserId(),
-                        member.currentUsername(),
-                        previousUsernames,
-                        member.firstName(),
-                        member.lastName(),
-                        member.joinedAt(),
-                        member.membershipStatus(),
-                        current,
-                        history,
-                        evidences));
+        return new SuspiciousMemberDetail(
+                member.id(),
+                member.telegramUserId(),
+                member.currentUsername(),
+                previousUsernames,
+                member.firstName(),
+                member.lastName(),
+                member.bio(),
+                member.hasProfilePhoto(),
+                member.joinedAt(),
+                member.membershipStatus(),
+                current,
+                history,
+                evidences);
     }
 
     @Override
     @Transactional(readOnly = true)
     public DetectionStats getStats(Instant from, Instant to) {
         return riskRepository.computeStats(from, to);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DetectionStats getStatsForChat(UUID monitoredChatId, Instant from, Instant to) {
+        if (monitoredChatId == null) {
+            return riskRepository.computeStats(from, to);
+        }
+        return riskRepository.computeStatsForChat(monitoredChatId, from, to);
     }
 }

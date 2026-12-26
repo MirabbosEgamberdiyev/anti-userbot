@@ -67,6 +67,7 @@ class TelegramPollingRunnerTest {
                                 -1001L,
                                 -1002L,
                                 List.of(100001L),
+                                List.of(100001L),
                                 1000L,
                                 "https://admin.local",
                                 true,

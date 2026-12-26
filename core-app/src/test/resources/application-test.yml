@@ -16,6 +16,8 @@ anti-userbot:
     admin-user-ids:
       - 100001
       - 100002
+    owner-user-ids:
+      - 100001
     min-send-interval-ms: 10
     admin-panel-base-url: https://admin.test.local
     polling-enabled: false

@@ -56,7 +56,9 @@ class SignalAndRiskRulesTest {
         assertThat(finding.get().summary())
                 .contains("Aziz")
                 .contains("6 soniyadan keyin")
-                .contains("@raqobat_taxi");
+                .contains("@raqobat_taxi")
+                .contains("95%")
+                .contains("telefon mos");
 
         RiskEvaluationOutcome outcome =
                 RiskDecisionEngine.evaluate(
@@ -161,5 +163,44 @@ class SignalAndRiskRulesTest {
 
         assertThat(c1.evaluate(ctx)).isPresent();
         assertThat(c2.evaluate(ctx)).isPresent();
+
+        // Obfuscated Cyrillic homoglyph & spaced link in bio are caught, while ordinary bio is
+        // clean
+        var obfuscated =
+                new SignalEvaluationContext(
+                        UUID.randomUUID(),
+                        3002L,
+                        "ali_uz",
+                        "Ali",
+                        null,
+                        "Yangi kanal t.\u200Bm\u0435/chust_elon",
+                        true,
+                        NOW.minusSeconds(3600),
+                        false,
+                        0L,
+                        5,
+                        72,
+                        null,
+                        0L,
+                        NOW);
+        var clean =
+                new SignalEvaluationContext(
+                        UUID.randomUUID(),
+                        3003L,
+                        "dilshod_88",
+                        "Dilshod",
+                        null,
+                        "Oddiy yo'lovchi, Chustlik",
+                        true,
+                        NOW.minusSeconds(3600),
+                        false,
+                        0L,
+                        5,
+                        72,
+                        null,
+                        0L,
+                        NOW);
+        assertThat(c1.evaluate(obfuscated)).isPresent();
+        assertThat(c1.evaluate(clean)).isEmpty();
     }
 }

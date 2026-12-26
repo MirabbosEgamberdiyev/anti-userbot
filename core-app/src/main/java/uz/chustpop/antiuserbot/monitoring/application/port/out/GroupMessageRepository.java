@@ -12,6 +12,7 @@ public interface GroupMessageRepository {
 
     record UpsertGroupMessageCommand(
             UUID id,
+            UUID monitoredChatId,
             long chatId,
             long messageId,
             UUID memberId,
@@ -21,5 +22,33 @@ public interface GroupMessageRepository {
             String maskedText,
             Instant sentAt,
             Instant editedAt,
-            Instant now) {}
+            Instant now) {
+
+        public UpsertGroupMessageCommand(
+                UUID id,
+                long chatId,
+                long messageId,
+                UUID memberId,
+                Long telegramUserId,
+                Long senderChatId,
+                String messageType,
+                String maskedText,
+                Instant sentAt,
+                Instant editedAt,
+                Instant now) {
+            this(
+                    id,
+                    null,
+                    chatId,
+                    messageId,
+                    memberId,
+                    telegramUserId,
+                    senderChatId,
+                    messageType,
+                    maskedText,
+                    sentAt,
+                    editedAt,
+                    now);
+        }
+    }
 }

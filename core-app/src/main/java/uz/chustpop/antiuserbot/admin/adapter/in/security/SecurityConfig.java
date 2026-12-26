@@ -85,10 +85,19 @@ public class SecurityConfig {
                                         .permitAll()
                                         .requestMatchers("/api/v1/audit-log/**")
                                         .hasRole("OWNER")
-                                        .requestMatchers(HttpMethod.GET, "/api/v1/**")
+                                        .requestMatchers(HttpMethod.GET, "/api/v1/settings/**")
                                         .hasAnyRole("OWNER", "ADMIN", "VIEWER")
-                                        .requestMatchers("/api/v1/**")
+                                        .requestMatchers("/api/v1/settings/**")
                                         .hasAnyRole("OWNER", "ADMIN")
+                                        .requestMatchers(HttpMethod.GET, "/api/v1/**")
+                                        .hasAnyRole(
+                                                "OWNER",
+                                                "ADMIN",
+                                                "VIEWER",
+                                                "CLIENT_ADMIN",
+                                                "CLIENT_VIEWER")
+                                        .requestMatchers("/api/v1/**")
+                                        .hasAnyRole("OWNER", "ADMIN", "CLIENT_ADMIN")
                                         .anyRequest()
                                         .authenticated())
                 .oauth2ResourceServer(

@@ -22,6 +22,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import uz.chustpop.antiuserbot.admin.application.port.in.ManageDetectionSettingsUseCase;
+import uz.chustpop.antiuserbot.admin.application.port.in.ManageDetectionSettingsUseCase.VersionedDetectionSettings;
 import uz.chustpop.antiuserbot.admin.application.port.out.GroupAccessPort;
 import uz.chustpop.antiuserbot.admin.application.port.out.GroupAccessPort.GroupAccess;
 import uz.chustpop.antiuserbot.admin.application.port.out.TelegramPublicChatLookupPort;
@@ -31,13 +33,23 @@ import uz.chustpop.antiuserbot.admin.application.port.out.WorkerControlPort.Auth
 import uz.chustpop.antiuserbot.admin.application.port.out.WorkerControlPort.WorkerControlStatus;
 import uz.chustpop.antiuserbot.admin.application.usecase.AdminAuthService.IssuedCode;
 import uz.chustpop.antiuserbot.alerting.application.port.in.AdminNotificationPort;
+import uz.chustpop.antiuserbot.alerting.application.port.in.AdminNotificationPort.NoticeButton;
 import uz.chustpop.antiuserbot.alerting.application.port.in.AdminNotificationPort.OutboxSnapshot;
 import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort;
 import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort.DetectionStats;
+import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort.EvidenceView;
+import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort.RiskSnapshot;
+import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort.SuspiciousMemberDetail;
+import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort.SuspiciousMemberPage;
+import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort.SuspiciousMemberSummary;
 import uz.chustpop.antiuserbot.externalsource.application.port.in.ManageExternalSourcesUseCase;
 import uz.chustpop.antiuserbot.externalsource.application.port.in.ManageExternalSourcesUseCase.ExternalSourceView;
 import uz.chustpop.antiuserbot.externalsource.application.port.in.MonitorWorkerHeartbeatUseCase;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.DecisionAction;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.DecisionResult;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ManageWhitelistUseCase;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ModerationHistoryQueryPort;
 import uz.chustpop.antiuserbot.moderation.application.port.in.RecordAdminActionUseCase;
 import uz.chustpop.antiuserbot.moderation.application.port.in.RecordAdminActionUseCase.AdminAction;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.LinkMonitoredGroupUseCase;
@@ -50,6 +62,7 @@ import uz.chustpop.antiuserbot.monitoring.domain.event.TelegramCallbackReceivedE
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
 import uz.chustpop.antiuserbot.shared.config.HmacCallbackTokenService;
 import uz.chustpop.antiuserbot.shared.domain.DetectionSettingsProvider;
+import uz.chustpop.antiuserbot.shared.domain.DetectionSettingsProvider.DetectionThresholds;
 import uz.chustpop.antiuserbot.shared.domain.MonitoredGroupProvider;
 import uz.chustpop.antiuserbot.shared.domain.MonitoredGroupProvider.LinkedGroup;
 
@@ -65,6 +78,9 @@ class AdminBotCommandTest {
     private WorkerControlPort workerControlPort;
     private AdminAuthService authService;
     private GroupAccessPort groupAccess;
+    private ExecuteModerationDecisionUseCase moderationUseCase;
+    private ModerationHistoryQueryPort moderationHistoryQueryPort;
+    private ManageDetectionSettingsUseCase detectionSettingsUseCase;
     private HmacCallbackTokenService callbackTokens;
     private final RecordAdminActionUseCase auditUseCase = mock(RecordAdminActionUseCase.class);
     private AdminBotCommandService service;
@@ -91,13 +107,24 @@ class AdminBotCommandTest {
         workerControlPort = mock(WorkerControlPort.class);
         authService = mock(AdminAuthService.class);
         groupAccess = mock(GroupAccessPort.class);
+        moderationUseCase = mock(ExecuteModerationDecisionUseCase.class);
+        moderationHistoryQueryPort = mock(ModerationHistoryQueryPort.class);
+        detectionSettingsUseCase = mock(ManageDetectionSettingsUseCase.class);
         when(groupAccess.find(any()))
                 .thenReturn(
                         Optional.of(
                                 new GroupAccess(
                                         -100777888L, "Chust Pop Taksi", "supergroup", true, true)));
+        when(groupAccess.botUsername()).thenReturn(Optional.of("PosbonOnlineBot"));
+        when(detectionSettingsUseCase.getSettings())
+                .thenReturn(
+                        new VersionedDetectionSettings(
+                                new DetectionThresholds(0.85, 24, 30, 3, 5, 5, 72), 1L));
+        when(moderationHistoryQueryPort.findDecisionsForMember(any())).thenReturn(List.of());
 
-        when(settingsProvider.configuredAdminTelegramIds()).thenReturn(List.of(910000001L));
+        when(settingsProvider.configuredAdminTelegramIds())
+                .thenReturn(List.of(910000001L, 910000002L));
+        when(settingsProvider.configuredOwnerTelegramIds()).thenReturn(List.of(910000001L));
         when(notificationPort.outboxSnapshot()).thenReturn(new OutboxSnapshot(0, 0, 0, 0));
         when(detectionQueryPort.getStats(any(), any()))
                 .thenReturn(new DetectionStats(4, 3, 1, 2, 0, 0.0));
@@ -121,6 +148,7 @@ class AdminBotCommandTest {
                                 "secret",
                                 0L,
                                 910000001L,
+                                List.of(910000001L, 910000002L),
                                 List.of(910000001L),
                                 1000L,
                                 "http://localhost:18080/admin",
@@ -143,13 +171,8 @@ class AdminBotCommandTest {
 
     private AdminBotCommandService serviceAt(Instant at) {
         UpdateDeduplicationPort dedup = (updateId, type, receivedAt) -> seenUpdates.add(updateId);
-        return new AdminBotCommandService(
-                notificationPort,
-                externalSourcesUseCase,
-                workerHeartbeatUseCase,
-                detectionQueryPort,
-                whitelistUseCase,
-                memberQueryPort,
+        Clock fixedClock = Clock.fixed(at, ZoneOffset.UTC);
+        MonitoredGroupControlService groupControl =
                 new MonitoredGroupControlService(
                         notificationPort,
                         linkMonitoredGroupUseCase,
@@ -159,45 +182,114 @@ class AdminBotCommandTest {
                         callbackTokens,
                         auditUseCase,
                         props,
-                        Clock.fixed(at, ZoneOffset.UTC)),
+                        fixedClock);
+        AdminBotOperationsCommandService operationsService =
+                new AdminBotOperationsCommandService(
+                        notificationPort,
+                        externalSourcesUseCase,
+                        workerHeartbeatUseCase,
+                        whitelistUseCase,
+                        memberQueryPort,
+                        monitoredGroupProvider,
+                        publicChatLookupPort,
+                        workerControlPort);
+        AdminBotMenuService menuService =
+                new AdminBotMenuService(
+                        notificationPort,
+                        externalSourcesUseCase,
+                        workerHeartbeatUseCase,
+                        detectionQueryPort,
+                        whitelistUseCase,
+                        memberQueryPort,
+                        groupControl,
+                        monitoredGroupProvider,
+                        null,
+                        null,
+                        settingsProvider,
+                        publicChatLookupPort,
+                        workerControlPort,
+                        authService,
+                        moderationUseCase,
+                        moderationHistoryQueryPort,
+                        detectionSettingsUseCase,
+                        groupAccess,
+                        callbackTokens,
+                        auditUseCase,
+                        props,
+                        fixedClock);
+        return new AdminBotCommandService(
+                notificationPort,
+                externalSourcesUseCase,
+                detectionQueryPort,
+                groupControl,
+                menuService,
+                operationsService,
+                null,
+                null,
                 monitoredGroupProvider,
                 settingsProvider,
-                publicChatLookupPort,
-                workerControlPort,
                 authService,
                 callbackTokens,
                 props,
                 dedup,
                 auditUseCase,
-                Clock.fixed(at, ZoneOffset.UTC));
+                fixedClock);
     }
 
     @Test
-    void authorizedAdminStartShowsStatusAndTdlibState() {
+    @SuppressWarnings("unchecked")
+    void authorizedAdminStartShowsInteractiveHubAndTdlibState() {
         service.handleCommand(
                 new AdminChatCommandEvent(
                         910000001L, 910000001L, "admin_user", 1L, "/start@PosbonOnlineBot", now));
 
-        ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
-        verify(notificationPort).sendToAdminChat(captor.capture());
-        assertThat(captor.getValue())
+        ArgumentCaptor<String> textCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<List<List<NoticeButton>>> buttonsCaptor =
+                ArgumentCaptor.forClass(List.class);
+        verify(notificationPort).sendToAdminChat(textCaptor.capture(), buttonsCaptor.capture());
+        assertThat(textCaptor.getValue())
                 .contains("PosbonOnlineBot (Anti-Userbot)")
                 .contains("910000001")
                 .contains("ULANMAGAN")
                 .contains("WAIT_CODE");
+        List<NoticeButton> allButtons =
+                buttonsCaptor.getValue().stream().flatMap(List::stream).toList();
+        assertThat(allButtons).hasSizeGreaterThanOrEqualTo(10);
+        assertThat(allButtons)
+                .allSatisfy(
+                        b -> {
+                            assertThat(b.callbackData()).isNotBlank();
+                            assertThat(
+                                            b.callbackData()
+                                                    .getBytes(
+                                                            java.nio.charset.StandardCharsets.UTF_8)
+                                                    .length)
+                                    .isLessThanOrEqualTo(64);
+                        });
     }
 
     @Test
-    void unauthorizedActorOrChatGetsNoDataButOneRateLimitedNotice() {
-        // Stranger in a private chat with the bot: no status data, one short refusal.
+    @SuppressWarnings("unchecked")
+    void unauthorizedActorOrChatGetsNoDataButPublicWelcomeAndRateLimitedNotice() {
+        // Stranger in a private chat with /start: gets welcoming onboarding buttons, zero admin
+        // data.
         service.handleCommand(new AdminChatCommandEvent(999999L, 999999L, "/start", now));
         service.handleCommand(new AdminChatCommandEvent(999999L, 999999L, "/stats", now));
         // Configured admin, but outside the admin chat: told where commands work.
         service.handleCommand(new AdminChatCommandEvent(-1009999L, 910000001L, "/status", now));
 
         verify(notificationPort, never()).sendToAdminChat(any());
+        verify(notificationPort, never()).sendToAdminChat(any(), any());
+        ArgumentCaptor<List<List<NoticeButton>>> pubButtons = ArgumentCaptor.forClass(List.class);
         verify(notificationPort, times(1))
-                .sendToChat(eq(999999L), contains("faqat guruh ma'murlari uchun"));
+                .sendToChat(
+                        eq(999999L),
+                        contains("faqat vakolatli guruh ma'murlari uchun"),
+                        pubButtons.capture());
+        assertThat(pubButtons.getValue().stream().flatMap(List::stream).map(NoticeButton::text))
+                .anyMatch(t -> t.contains("Guruhga qo'shish"))
+                .anyMatch(t -> t.contains("Kanalga qo'shish"))
+                .anyMatch(t -> t.contains("Qanday ishlaydi"));
         verify(notificationPort).sendToChat(eq(-1009999L), contains("faqat admin chatida"));
         verify(detectionQueryPort, never()).getStats(any(), any());
     }
@@ -206,7 +298,7 @@ class AdminBotCommandTest {
     void unauthorizedNoticeIsRepeatedOnlyAfterThirtyMinutes() {
         service.handleCommand(new AdminChatCommandEvent(999999L, 999999L, "/start", now));
         service.handleCommand(new AdminChatCommandEvent(999999L, 999999L, "/start", now));
-        verify(notificationPort, times(1)).sendToChat(eq(999999L), any());
+        verify(notificationPort, times(1)).sendToChat(eq(999999L), any(), any());
     }
 
     @Test
@@ -430,5 +522,230 @@ class AdminBotCommandTest {
                         now,
                         "administrator"));
         verify(notificationPort).sendWarningToAdminChat(contains("admin huquqi olib tashlandi"));
+    }
+
+    @Test
+    void promotionWithoutBanUsersRightShowsActionableWarningInsteadOfLinkButton() {
+        when(groupAccess.find("-100777999"))
+                .thenReturn(
+                        Optional.of(
+                                new GroupAccess(
+                                        -100777999L, "Test Guruh", "supergroup", true, false)));
+
+        service.handleBotMembershipUpdate(
+                new BotMembershipUpdatedEvent(
+                        -100777999L, "Test Guruh", "supergroup", "administrator", 910000001L, now));
+
+        verify(notificationPort).sendToAdminChat(contains("Ban users"));
+        verify(notificationPort, never()).sendToChat(eq(910000001L), any(), any());
+    }
+
+    @Test
+    void interactiveMenuNavigatesSuspectsDetailConfirmsBanAndHandlesForwardPrompt() {
+        UUID memberId = UUID.randomUUID();
+        when(detectionQueryPort.listSuspiciousMembers(eq("CRITICAL"), eq(null), eq(50)))
+                .thenReturn(
+                        new SuspiciousMemberPage(
+                                List.of(
+                                        new SuspiciousMemberSummary(
+                                                memberId,
+                                                555001L,
+                                                "bot_user",
+                                                "Botir",
+                                                "MEMBER",
+                                                "CRITICAL",
+                                                95,
+                                                "[A3] Avtomatik nusxa",
+                                                now)),
+                                null));
+        when(detectionQueryPort.getMemberDetail(555001L))
+                .thenReturn(
+                        Optional.of(
+                                new SuspiciousMemberDetail(
+                                        memberId,
+                                        555001L,
+                                        "bot_user",
+                                        List.of("old_bot"),
+                                        "Botir",
+                                        null,
+                                        "t.me/fast_taxi",
+                                        false,
+                                        now,
+                                        "MEMBER",
+                                        new RiskSnapshot("CRITICAL", 95, "Avtomatik", true, now),
+                                        List.of(),
+                                        List.of(
+                                                new EvidenceView(
+                                                        UUID.randomUUID(),
+                                                        "A3",
+                                                        now,
+                                                        "https://t.me/src/1",
+                                                        "4s nusxa")))));
+        when(moderationUseCase.execute(any()))
+                .thenReturn(
+                        new DecisionResult(
+                                true, false, false, "BANNED", "BAN bajarildi", UUID.randomUUID()));
+
+        // 1. Open CRITICAL suspects list via signed menu callback
+        String listToken = callbackTokens.signAdminCallback('R', "list:CRITICAL:0");
+        service.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        910L, "cb-list", 910000001L, "adm", 910000001L, 50L, listToken, now));
+        verify(notificationPort)
+                .editChatMessage(eq(910000001L), eq(50L), contains("555001"), any());
+
+        // 2. Open member detail
+        String detToken = callbackTokens.signAdminCallback('R', "det:555001");
+        service.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        911L, "cb-det", 910000001L, "adm", 910000001L, 50L, detToken, now));
+        verify(notificationPort)
+                .editChatMessage(eq(910000001L), eq(50L), contains("t.me/fast_taxi"), any());
+
+        // 3. Click BAN -> asks 2-step confirmation (does NOT ban yet)
+        String actBan = callbackTokens.signAdminCallback('R', "act:B:555001");
+        service.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        912L, "cb-act", 910000001L, "adm", 910000001L, 50L, actBan, now));
+        verify(moderationUseCase, never()).execute(any());
+
+        // 4. Confirm BAN -> executes via ExecuteModerationDecisionUseCase
+        String okBan = callbackTokens.signAdminCallback('R', "ok:B:555001");
+        service.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        913L, "cb-ok", 910000001L, "adm", 910000001L, 50L, okBan, now));
+        verify(moderationUseCase)
+                .execute(
+                        org.mockito.ArgumentMatchers.argThat(
+                                cmd ->
+                                        cmd.targetTelegramUserId() == 555001L
+                                                && cmd.action() == DecisionAction.BAN));
+
+        // 5. Public onboarding "Qanday ishlaydi?" callback works in private chat without leaking
+        // admin data
+        String howToken = callbackTokens.signAdminCallback('I', "how");
+        service.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        914L, "cb-pub", 888888L, "stranger", 888888L, 77L, howToken, now));
+        verify(notificationPort)
+                .editChatMessage(eq(888888L), eq(77L), contains("qanday ishlaydi"), any());
+
+        // 6. Start interactive "Set Group" prompt and forward a message from a supergroup
+        String addGroupToken = callbackTokens.signAdminCallback('G', "add");
+        service.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        915L, "cb-gadd", 910000001L, "adm", 910000001L, 50L, addGroupToken, now));
+        service.handleCommand(
+                new AdminChatCommandEvent(
+                        910000001L,
+                        910000001L,
+                        "adm",
+                        51L,
+                        "Forwarded ad",
+                        now,
+                        -100777888L,
+                        "Chust Pop Taksi",
+                        "chustpop",
+                        "supergroup"));
+        verify(notificationPort).sendToChat(eq(910000001L), contains("-100777888"), any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void regularAdminCannotMintOwnerLoginCodeViaSlashOrMenuAndAttemptIsAudited() {
+        // 910000002L is in ADMIN list but NOT in OWNER list (only 910000001L is OWNER)
+        service.handleCommand(
+                new AdminChatCommandEvent(
+                        910000001L, 910000002L, "regular_admin", 101L, "/web_login owner", now));
+
+        verify(authService, never()).issueOneTimeCode(910000002L, "OWNER");
+        verify(notificationPort).sendToAdminChat(contains("TELEGRAM_OWNER_USER_IDS"));
+
+        // Clicking signed OWNER button in menu from non-owner is also rejected and audited
+        String ownerMenuToken = callbackTokens.signAdminCallback('P', "owner");
+        service.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        920L,
+                        "cb-owner-deny",
+                        910000002L,
+                        "regular_admin",
+                        910000001L,
+                        60L,
+                        ownerMenuToken,
+                        now));
+        verify(authService, never()).issueOneTimeCode(910000002L, "OWNER");
+        verify(notificationPort)
+                .answerCallback(eq("cb-owner-deny"), contains("OWNER kodi faqat"), eq(true));
+
+        ArgumentCaptor<AdminAction> audits = ArgumentCaptor.forClass(AdminAction.class);
+        verify(auditUseCase, times(2)).record(audits.capture());
+        assertThat(audits.getAllValues())
+                .extracting(AdminAction::action)
+                .containsExactly(
+                        "UNAUTHORIZED_OWNER_LOGIN_ATTEMPT", "UNAUTHORIZED_OWNER_LOGIN_ATTEMPT");
+        assertThat(audits.getAllValues())
+                .allSatisfy(a -> assertThat(a.actorTelegramId()).isEqualTo(910000002L));
+
+        // Panel menu hides OWNER button for regular admin and explains HTTP vs HTTPS URL
+        String panelMenuToken = callbackTokens.signAdminCallback('P', "menu");
+        service.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        921L,
+                        "cb-panel-adm",
+                        910000002L,
+                        "regular_admin",
+                        910000001L,
+                        60L,
+                        panelMenuToken,
+                        now));
+        ArgumentCaptor<String> panelText = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<List<List<NoticeButton>>> panelButtons = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort)
+                .editChatMessage(
+                        eq(910000001L), eq(60L), panelText.capture(), panelButtons.capture());
+        assertThat(panelText.getValue())
+                .contains("http://localhost:18080/admin")
+                .contains("HTTPS domen");
+        assertThat(panelButtons.getValue().stream().flatMap(List::stream).map(NoticeButton::text))
+                .anyMatch(t -> t.contains("ADMIN kirish kodi"))
+                .noneMatch(t -> t.contains("OWNER"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void slashCommandsSendInteractiveInlineButtonCards() {
+        when(detectionQueryPort.listSuspiciousMembers(eq(null), eq(null), eq(50)))
+                .thenReturn(new SuspiciousMemberPage(List.of(), null));
+        when(externalSourcesUseCase.listAll()).thenReturn(List.of());
+        when(notificationPort.digestText()).thenReturn(Optional.empty());
+
+        for (String cmd : List.of("/group", "/sources", "/suspects", "/stats", "/digest")) {
+            service.handleCommand(new AdminChatCommandEvent(910000001L, 910000001L, cmd, now));
+        }
+
+        ArgumentCaptor<String> texts = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<List<List<NoticeButton>>> keyboards = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort, times(5)).sendToAdminChat(texts.capture(), keyboards.capture());
+
+        assertThat(texts.getAllValues().get(0)).contains("kuzatilmayapti");
+        assertThat(texts.getAllValues().get(1)).contains("Tashqi kuzatiladigan manbalar");
+        assertThat(texts.getAllValues().get(2)).contains("Shubhali a'zolar");
+        assertThat(texts.getAllValues().get(3)).contains("statistika");
+        assertThat(texts.getAllValues().get(4)).contains("24 soatda MEDIUM");
+
+        for (List<List<NoticeButton>> rows : keyboards.getAllValues()) {
+            List<NoticeButton> flat = rows.stream().flatMap(List::stream).toList();
+            assertThat(flat).extracting(NoticeButton::text).anyMatch(t -> t.contains("Bosh menyu"));
+            assertThat(flat)
+                    .allSatisfy(
+                            b ->
+                                    assertThat(
+                                                    b.callbackData()
+                                                            .getBytes(
+                                                                    java.nio.charset
+                                                                            .StandardCharsets.UTF_8)
+                                                            .length)
+                                            .isLessThanOrEqualTo(64));
+        }
     }
 }

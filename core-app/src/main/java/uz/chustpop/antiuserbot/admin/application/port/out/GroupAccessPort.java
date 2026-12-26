@@ -14,6 +14,11 @@ public interface GroupAccessPort {
 
     void leave(long chatId);
 
+    /** Bot's public Telegram username (without {@code @}), when available. */
+    default Optional<String> botUsername() {
+        return Optional.empty();
+    }
+
     record GroupAccess(
             long chatId, String title, String type, boolean admin, boolean canBanMembers) {
 

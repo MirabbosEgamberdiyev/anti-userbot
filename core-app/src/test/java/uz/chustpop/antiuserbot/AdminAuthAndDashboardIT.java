@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -32,6 +33,7 @@ class AdminAuthAndDashboardIT {
     @Autowired private AdminAuthService authService;
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private ObjectMapper objectMapper;
+    @Autowired private ApplicationContext applicationContext;
 
     @BeforeEach
     void clean() {
@@ -64,9 +66,21 @@ class AdminAuthAndDashboardIT {
                         String.class);
         assertThat(replayRes.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 
-        // Exchanged JWT grants access to OWNER audit-log and stats APIs
+        // Exchanged JWT grants access to OWNER audit-log, system overview, and stats APIs
         HttpHeaders authHeaders = new HttpHeaders();
         authHeaders.setBearerAuth(jwt);
+        ResponseEntity<String> overviewRes =
+                restTemplate.exchange(
+                        "/api/v1/system/overview",
+                        HttpMethod.GET,
+                        new HttpEntity<>(authHeaders),
+                        String.class);
+        assertThat(overviewRes.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(overviewRes.getBody())
+                .contains("\"monitoredGroup\"")
+                .contains("\"worker\"")
+                .contains("\"outbox\"");
+
         ResponseEntity<String> auditRes =
                 restTemplate.exchange(
                         "/api/v1/audit-log",
@@ -89,5 +103,12 @@ class AdminAuthAndDashboardIT {
                 .isEqualTo(HttpStatus.OK);
         assertThat(restTemplate.getForEntity("/admin/app.css", String.class).getStatusCode())
                 .isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void runsOnPureSpringJdbcWithoutJpaOrHibernateBeans() {
+        assertThat(applicationContext.getBeanNamesForType(JdbcTemplate.class)).isNotEmpty();
+        assertThat(applicationContext.containsBean("entityManagerFactory")).isFalse();
+        assertThat(applicationContext.containsBean("jpaMappingContext")).isFalse();
     }
 }

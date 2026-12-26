@@ -28,11 +28,26 @@ public class TelegramBotLifecycleRunner {
             List.of(
                     "message",
                     "edited_message",
+                    "channel_post",
+                    "edited_channel_post",
                     "chat_member",
                     "my_chat_member",
                     "chat_join_request",
                     "message_reaction",
                     "callback_query");
+
+    static final String SHORT_DESCRIPTION =
+            "Guruh va kanallarda userbot va e'lon o'g'rilarini dalillar bilan aniqlovchi himoya"
+                    + " boti. Avtomatik ban qilmaydi.";
+
+    static final String FULL_DESCRIPTION =
+            "🛡 PosbonOnlineBot — Telegram guruh va kanallar uchun Anti-Userbot himoya tizimi.\n\n"
+                    + "• E'lonlarni soniyalar ichida boshqa guruh/kanallarga ko'chiruvchi userbotlarni"
+                    + " dalillar bilan aniqlaydi.\n"
+                    + "• Ommaviy kirish to'lqinlari va soxta profillarni nazorat qiladi.\n"
+                    + "• Guruhga yozmaydi, xabar o'chirmaydi va HECH QACHON avtomatik ban qilmaydi.\n"
+                    + "• Barcha boshqaruv qulay tugmalar va Web Admin Panel orqali amalga oshiriladi.\n\n"
+                    + "Boshlash uchun /start tugmasini bosing.";
 
     private final RestClient restClient;
     private final AntiUserbotProperties properties;
@@ -52,6 +67,7 @@ public class TelegramBotLifecycleRunner {
     public void onApplicationReady() {
         if (Boolean.TRUE.equals(properties.telegram().registerBotCommands())) {
             registerCommands();
+            registerProfileDescriptions();
         }
         String webhookUrl = properties.telegram().webhookPublicUrl();
         if (!properties.telegram().pollingEnabled()
@@ -74,35 +90,48 @@ public class TelegramBotLifecycleRunner {
     void registerCommands() {
         List<Map<String, String>> commands =
                 List.of(
-                        cmd("start", "Bot va kuzatuv holatini ko'rish"),
-                        cmd("status", "Batafsil tizim holati"),
-                        cmd("help", "Admin buyruqlar ro'yxati"),
-                        cmd("group", "Kuzatilayotgan guruh"),
-                        cmd("set_group", "Kuzatiladigan guruhni tanlash"),
-                        cmd("unlink_group", "Kuzatuvni to'xtatish"),
+                        cmd("start", "Boshqaruv markazi (tugmali menyu)"),
+                        cmd("group", "Kuzatilayotgan guruh va bot huquqi"),
                         cmd("sources", "Tashqi kuzatiladigan manbalar"),
-                        cmd("add_source", "Tashqi manba qo'shish"),
-                        cmd("pause_source", "Manbani to'xtatish"),
-                        cmd("resume_source", "Manbani tiklash"),
-                        cmd("whitelist_add", "Oq ro'yxatga qo'shish"),
-                        cmd("whitelist_remove", "Oq ro'yxatdan chiqarish"),
                         cmd("suspects", "Shubhali profillar ro'yxati"),
-                        cmd("stats", "Oxirgi 7 kunlik statistika"),
-                        cmd("digest", "24 soatlik MEDIUM hisobot"),
+                        cmd("stats", "Statistika va 24s digest"),
+                        cmd("web_login", "Web Admin Panel kirish kodi"),
                         cmd("tdlib_status", "TDLib worker holati"),
-                        cmd("tdlib_code", "TDLib OTP kodni yuborish"),
-                        cmd("tdlib_password", "TDLib 2FA parolni yuborish"),
-                        cmd("web_login", "Web Admin UI kirish kodi"));
+                        cmd("cancel", "Joriy kiritishni bekor qilish"),
+                        cmd("help", "Yo'riqnoma va barcha buyruqlar"));
         // Everyone who opens a private chat sees only /start and /help; the full admin menu is
         // registered for the admin chat alone (non-admins are refused by the command handler).
         setCommands(
                 List.of(
-                        cmd("start", "Bot haqida"),
-                        cmd("help", "Bot faqat guruh ma'murlari uchun")),
+                        cmd("start", "Bot haqida va guruhga ulash"),
+                        cmd("help", "Qanday ishlaydi?")),
                 Map.of("type", "all_private_chats"));
         long adminChatId = properties.telegram().adminChatId();
         if (adminChatId != 0L) {
             setCommands(commands, Map.of("type", "chat", "chat_id", adminChatId));
+        }
+    }
+
+    void registerProfileDescriptions() {
+        postBotProfile("/setMyShortDescription", Map.of("short_description", SHORT_DESCRIPTION));
+        postBotProfile("/setMyDescription", Map.of("description", FULL_DESCRIPTION));
+    }
+
+    private void postBotProfile(String endpoint, Map<String, Object> body) {
+        try {
+            restClient
+                    .post()
+                    .uri(endpoint)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .toBodilessEntity();
+            log.info("Updated Telegram bot profile via {}", endpoint);
+        } catch (Exception ex) {
+            log.warn(
+                    "Could not update Telegram bot profile via {}: {}",
+                    endpoint,
+                    LogSanitizer.describe(ex));
         }
     }
 

@@ -63,6 +63,27 @@ public interface ModerationDecisionRepository {
             String reason,
             Instant decidedAt);
 
+    default void insertNonBanDecision(
+            UUID id,
+            UUID memberId,
+            UUID adminAlertId,
+            DecisionType decisionType,
+            Integer durationHours,
+            Long decidedByTelegramId,
+            String decidedByActor,
+            String reason,
+            Instant decidedAt) {
+        insertNonBanDecision(
+                id,
+                memberId,
+                adminAlertId,
+                decisionType,
+                decidedByTelegramId,
+                decidedByActor,
+                reason,
+                decidedAt);
+    }
+
     /** {@code pendingUntil} is null once Telegram has confirmed the ban. */
     record ActiveBanRecord(
             UUID decisionId,

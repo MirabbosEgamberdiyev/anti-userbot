@@ -8,6 +8,11 @@ public interface DetectionSettingsProvider {
 
     List<Long> configuredAdminTelegramIds();
 
+    /** Explicitly configured OWNER Telegram user IDs allowed to mint OWNER JWTs (audit log). */
+    default List<Long> configuredOwnerTelegramIds() {
+        return List.of();
+    }
+
     record DetectionThresholds(
             double simhashMinSimilarity,
             int matchWindowHours,

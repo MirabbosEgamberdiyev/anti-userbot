@@ -2,24 +2,34 @@ package uz.chustpop.antiuserbot.monitoring.application.usecase;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.LinkMonitoredGroupUseCase;
+import uz.chustpop.antiuserbot.monitoring.application.port.in.MonitoredChatPort;
 import uz.chustpop.antiuserbot.monitoring.application.port.out.BotRuntimeStateRepository;
 import uz.chustpop.antiuserbot.monitoring.application.port.out.BotRuntimeStateRepository.LinkedGroupState;
 import uz.chustpop.antiuserbot.monitoring.application.port.out.MemberRepository;
+import uz.chustpop.antiuserbot.monitoring.application.port.out.MonitoredChatRepository;
+import uz.chustpop.antiuserbot.monitoring.application.port.out.MonitoredChatRepository.UpsertMonitoredChatCommand;
 import uz.chustpop.antiuserbot.monitoring.application.port.out.MonitoringEventPublisher;
+import uz.chustpop.antiuserbot.monitoring.domain.MonitoredChat;
+import uz.chustpop.antiuserbot.monitoring.domain.MonitoredChatStatus;
 import uz.chustpop.antiuserbot.monitoring.domain.event.WatchedGroupChangedEvent;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
 import uz.chustpop.antiuserbot.shared.domain.MonitoredGroupProvider;
+import uz.chustpop.antiuserbot.shared.domain.UuidV7;
 
 @Service
-public class MonitoringGroupService implements MonitoredGroupProvider, LinkMonitoredGroupUseCase {
+public class MonitoringGroupService
+        implements MonitoredGroupProvider, LinkMonitoredGroupUseCase, MonitoredChatPort {
 
     private static final long UNCONFIGURED_PLACEHOLDER_ID = -1_000_000_000_000L;
 
     private final BotRuntimeStateRepository runtimeStateRepository;
+    private final MonitoredChatRepository monitoredChatRepository;
     private final MemberRepository memberRepository;
     private final MonitoringEventPublisher eventPublisher;
     private final AntiUserbotProperties properties;
@@ -27,11 +37,13 @@ public class MonitoringGroupService implements MonitoredGroupProvider, LinkMonit
 
     public MonitoringGroupService(
             BotRuntimeStateRepository runtimeStateRepository,
+            MonitoredChatRepository monitoredChatRepository,
             MemberRepository memberRepository,
             MonitoringEventPublisher eventPublisher,
             AntiUserbotProperties properties,
             Clock clock) {
         this.runtimeStateRepository = runtimeStateRepository;
+        this.monitoredChatRepository = monitoredChatRepository;
         this.memberRepository = memberRepository;
         this.eventPublisher = eventPublisher;
         this.properties = properties;
@@ -42,6 +54,69 @@ public class MonitoringGroupService implements MonitoredGroupProvider, LinkMonit
     @Transactional(readOnly = true)
     public long monitoredGroupId() {
         return linkedGroup().map(LinkedGroup::chatId).orElse(0L);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isMonitored(long chatId) {
+        if (!isValidGroupId(chatId)) {
+            return false;
+        }
+        Optional<MonitoredChat> chatOpt = monitoredChatRepository.findByTelegramChatId(chatId);
+        if (chatOpt.isPresent()) {
+            return chatOpt.get().isActive();
+        }
+        long primary = monitoredGroupId();
+        return primary != 0L && primary == chatId;
+    }
+
+    @Override
+    @Transactional
+    public Optional<UUID> resolveActiveChatId(long telegramChatId) {
+        if (!isValidGroupId(telegramChatId)) {
+            return Optional.empty();
+        }
+        Optional<MonitoredChat> chatOpt =
+                monitoredChatRepository.findByTelegramChatId(telegramChatId);
+        if (chatOpt.isPresent()) {
+            return chatOpt.get().isActive() ? Optional.of(chatOpt.get().id()) : Optional.empty();
+        }
+        Optional<LinkedGroup> primary = linkedGroup();
+        if (primary.isPresent() && primary.get().chatId() == telegramChatId) {
+            MonitoredChat ensured =
+                    ensureActiveChat(
+                            telegramChatId,
+                            inferChatType(telegramChatId),
+                            primary.get().title() != null
+                                    ? primary.get().title()
+                                    : "Kuzatilayotgan guruh");
+            return Optional.of(ensured.id());
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    @Transactional
+    public Optional<UUID> primaryMonitoredChatId() {
+        long primary = monitoredGroupId();
+        if (primary != 0L) {
+            Optional<UUID> resolved = resolveActiveChatId(primary);
+            if (resolved.isPresent()) {
+                return resolved;
+            }
+        }
+        return monitoredChatRepository.findByStatus(MonitoredChatStatus.ACTIVE).stream()
+                .findFirst()
+                .map(MonitoredChat::id);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Long> findTelegramChatId(UUID monitoredChatId) {
+        if (monitoredChatId == null) {
+            return Optional.empty();
+        }
+        return monitoredChatRepository.findById(monitoredChatId).map(MonitoredChat::telegramChatId);
     }
 
     @Override
@@ -57,13 +132,24 @@ public class MonitoringGroupService implements MonitoredGroupProvider, LinkMonit
     @Override
     @Transactional(readOnly = true)
     public Optional<LinkedGroup> linkedGroup() {
-        // What an admin decided in the bot wins over the configuration, also "watch nothing".
         Optional<LinkedGroupState> chosen = runtimeStateRepository.findLinkedGroup();
         if (chosen.isPresent()) {
             return chosen.filter(LinkedGroupState::active)
                     .map(g -> new LinkedGroup(g.chatId(), g.title(), "RUNTIME_LINK", g.since()));
         }
-        return configuredGroupId().map(id -> new LinkedGroup(id, null, "CONFIG"));
+        Optional<Long> configured = configuredGroupId();
+        if (configured.isPresent()) {
+            return Optional.of(new LinkedGroup(configured.get(), null, "CONFIG"));
+        }
+        return monitoredChatRepository.findByStatus(MonitoredChatStatus.ACTIVE).stream()
+                .findFirst()
+                .map(
+                        c ->
+                                new LinkedGroup(
+                                        c.telegramChatId(),
+                                        c.title(),
+                                        "MONITORED_CHAT",
+                                        c.approvedAt()));
     }
 
     @Override
@@ -82,6 +168,20 @@ public class MonitoringGroupService implements MonitoredGroupProvider, LinkMonit
             formerChatId = last.get().formerChatId();
         } else if (last.isPresent()) {
             since = now;
+            monitoredChatRepository
+                    .findByTelegramChatId(last.get().chatId())
+                    .filter(MonitoredChat::isActive)
+                    .ifPresent(
+                            prev ->
+                                    monitoredChatRepository.updateStatus(
+                                            prev.id(),
+                                            MonitoredChatStatus.UNLINKED,
+                                            null,
+                                            null,
+                                            null,
+                                            null,
+                                            Optional.empty(),
+                                            now));
             memberRepository.forgetMemberships(now);
             eventPublisher.publish(new WatchedGroupChangedEvent(now));
         }
@@ -89,40 +189,238 @@ public class MonitoringGroupService implements MonitoredGroupProvider, LinkMonit
                 (title == null || title.isBlank()) ? "Telegram Group" : title.trim();
         runtimeStateRepository.saveLinkedGroup(
                 new LinkedGroupState(chatId, normalizedTitle, since, true, formerChatId), now);
+        ensureActiveChat(chatId, inferChatType(chatId), normalizedTitle);
         return new LinkedGroup(chatId, normalizedTitle, "RUNTIME_LINK", since);
     }
 
     @Override
     @Transactional
     public void unlinkGroup() {
+        Instant now = clock.instant();
         lastGroup()
                 .ifPresent(
-                        g ->
-                                runtimeStateRepository.saveLinkedGroup(
-                                        new LinkedGroupState(
-                                                g.chatId(),
-                                                g.title(),
-                                                g.since(),
-                                                false,
-                                                g.formerChatId()),
-                                        clock.instant()));
+                        g -> {
+                            runtimeStateRepository.saveLinkedGroup(
+                                    new LinkedGroupState(
+                                            g.chatId(),
+                                            g.title(),
+                                            g.since(),
+                                            false,
+                                            g.formerChatId()),
+                                    now);
+                            monitoredChatRepository
+                                    .findByTelegramChatId(g.chatId())
+                                    .ifPresent(
+                                            c ->
+                                                    monitoredChatRepository.updateStatus(
+                                                            c.id(),
+                                                            MonitoredChatStatus.UNLINKED,
+                                                            null,
+                                                            null,
+                                                            null,
+                                                            null,
+                                                            Optional.empty(),
+                                                            now));
+                        });
     }
 
     @Override
     @Transactional
     public void migrateGroup(long oldChatId, long newChatId, String title) {
+        Instant now = clock.instant();
         lastGroup()
                 .filter(g -> g.active() && g.chatId() == oldChatId && isValidGroupId(newChatId))
                 .ifPresent(
-                        g ->
-                                runtimeStateRepository.saveLinkedGroup(
-                                        new LinkedGroupState(
-                                                newChatId,
-                                                title != null ? title : g.title(),
-                                                g.since(),
-                                                true,
-                                                oldChatId),
-                                        clock.instant()));
+                        g -> {
+                            String nextTitle = title != null ? title : g.title();
+                            runtimeStateRepository.saveLinkedGroup(
+                                    new LinkedGroupState(
+                                            newChatId, nextTitle, g.since(), true, oldChatId),
+                                    now);
+                            ensureActiveChat(newChatId, "SUPERGROUP", nextTitle);
+                            monitoredChatRepository
+                                    .findByTelegramChatId(oldChatId)
+                                    .ifPresent(
+                                            prev ->
+                                                    monitoredChatRepository.updateStatus(
+                                                            prev.id(),
+                                                            MonitoredChatStatus.UNLINKED,
+                                                            null,
+                                                            null,
+                                                            null,
+                                                            null,
+                                                            Optional.empty(),
+                                                            now));
+                        });
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<MonitoredChat> findById(UUID id) {
+        return monitoredChatRepository.findById(id);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<MonitoredChat> findByTelegramChatId(long telegramChatId) {
+        return monitoredChatRepository.findByTelegramChatId(telegramChatId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<MonitoredChat> listAll() {
+        return monitoredChatRepository.findAll();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<MonitoredChat> listByStatus(MonitoredChatStatus status) {
+        return monitoredChatRepository.findByStatus(status);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<MonitoredChat> listByIds(List<UUID> ids) {
+        return monitoredChatRepository.findByIds(ids);
+    }
+
+    @Override
+    @Transactional
+    public MonitoredChat ensureActiveChat(long telegramChatId, String chatType, String title) {
+        if (telegramChatId >= 0) {
+            throw new IllegalArgumentException(
+                    "Telegram chatId must be negative: " + telegramChatId);
+        }
+        Instant now = clock.instant();
+        String normalizedType = normalizeChatType(chatType, telegramChatId);
+        String normalizedTitle =
+                (title == null || title.isBlank())
+                        ? "Telegram Chat " + telegramChatId
+                        : title.trim();
+        return monitoredChatRepository.upsert(
+                new UpsertMonitoredChatCommand(
+                        UuidV7.generate(clock),
+                        telegramChatId,
+                        normalizedType,
+                        normalizedTitle,
+                        null,
+                        MonitoredChatStatus.ACTIVE,
+                        null,
+                        null,
+                        null,
+                        null,
+                        now,
+                        null,
+                        properties.telegram().adminChatId(),
+                        true,
+                        true,
+                        now));
+    }
+
+    @Override
+    @Transactional
+    public MonitoredChat registerPendingApproval(RegisterPendingChatCommand cmd) {
+        if (cmd.telegramChatId() >= 0) {
+            throw new IllegalArgumentException(
+                    "Telegram chatId must be negative: " + cmd.telegramChatId());
+        }
+        Instant now = clock.instant();
+        String normalizedType = normalizeChatType(cmd.chatType(), cmd.telegramChatId());
+        String normalizedTitle =
+                cmd.title() == null || cmd.title().isBlank()
+                        ? "Chat " + cmd.telegramChatId()
+                        : cmd.title().trim();
+        return monitoredChatRepository.upsert(
+                new UpsertMonitoredChatCommand(
+                        UuidV7.generate(clock),
+                        cmd.telegramChatId(),
+                        normalizedType,
+                        normalizedTitle,
+                        cmd.username(),
+                        MonitoredChatStatus.PENDING_APPROVAL,
+                        cmd.requestedByTelegramId(),
+                        cmd.requestedByUsername(),
+                        cmd.requestedByName(),
+                        null,
+                        null,
+                        null,
+                        null,
+                        cmd.botIsAdmin(),
+                        cmd.botCanBan(),
+                        now));
+    }
+
+    @Override
+    @Transactional
+    public MonitoredChat approve(
+            UUID chatId,
+            long approvedByTelegramId,
+            Long alertChatId,
+            Optional<Long> expectedVersion) {
+        Instant now = clock.instant();
+        return monitoredChatRepository.updateStatus(
+                chatId,
+                MonitoredChatStatus.ACTIVE,
+                approvedByTelegramId,
+                now,
+                null,
+                alertChatId,
+                expectedVersion,
+                now);
+    }
+
+    @Override
+    @Transactional
+    public MonitoredChat reject(
+            UUID chatId,
+            long rejectedByTelegramId,
+            Instant rejectedUntil,
+            Optional<Long> expectedVersion) {
+        Instant now = clock.instant();
+        return monitoredChatRepository.updateStatus(
+                chatId,
+                MonitoredChatStatus.REJECTED,
+                rejectedByTelegramId,
+                null,
+                rejectedUntil,
+                null,
+                expectedVersion,
+                now);
+    }
+
+    @Override
+    @Transactional
+    public MonitoredChat changeStatus(
+            UUID chatId, MonitoredChatStatus newStatus, Optional<Long> expectedVersion) {
+        Instant now = clock.instant();
+        return monitoredChatRepository.updateStatus(
+                chatId, newStatus, null, null, null, null, expectedVersion, now);
+    }
+
+    @Override
+    @Transactional
+    public MonitoredChat updateSettings(
+            UUID chatId,
+            String title,
+            Long alertChatId,
+            Boolean botIsAdmin,
+            Boolean botCanBan,
+            Optional<Long> expectedVersion) {
+        return monitoredChatRepository.updateMetadata(
+                chatId,
+                title,
+                null,
+                alertChatId,
+                botIsAdmin,
+                botCanBan,
+                expectedVersion,
+                clock.instant());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<MonitoredChat> findStalePendingBefore(Instant cutoff) {
+        return monitoredChatRepository.findStalePendingBefore(cutoff);
     }
 
     private Optional<LinkedGroupState> lastGroup() {
@@ -141,5 +439,20 @@ public class MonitoringGroupService implements MonitoredGroupProvider, LinkMonit
 
     private static boolean isValidGroupId(long chatId) {
         return chatId != 0L && chatId != UNCONFIGURED_PLACEHOLDER_ID;
+    }
+
+    private static String inferChatType(long chatId) {
+        return chatId <= -1_000_000_000_000L ? "SUPERGROUP" : "GROUP";
+    }
+
+    private static String normalizeChatType(String raw, long chatId) {
+        if (raw == null || raw.isBlank()) {
+            return inferChatType(chatId);
+        }
+        String up = raw.trim().toUpperCase(java.util.Locale.ROOT);
+        return switch (up) {
+            case "CHANNEL", "SUPERGROUP", "GROUP" -> up;
+            default -> inferChatType(chatId);
+        };
     }
 }

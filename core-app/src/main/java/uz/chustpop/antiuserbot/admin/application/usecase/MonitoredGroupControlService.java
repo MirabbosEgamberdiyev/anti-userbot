@@ -74,11 +74,20 @@ public class MonitoredGroupControlService {
 
     /** {@code /group} */
     public void showGroup() {
+        notificationPort.sendToAdminChat(formatGroupDetails(true));
+    }
+
+    /** Formats the current monitored group card for the interactive menu or {@code /group}. */
+    public String formatGroupDetails(boolean includeSlashHints) {
         Optional<LinkedGroup> current = groupProvider.linkedGroup();
         if (current.isEmpty()) {
-            notificationPort.sendToAdminChat(
-                    "Hech qaysi guruh kuzatilmayapti.\nTanlash: /set_group <chatId|@username>");
-            return;
+            return includeSlashHints
+                    ? "Hech qaysi guruh kuzatilmayapti.\nTanlash: /set_group <chatId|@username>"
+                    : "🛡 Hech qaysi guruh kuzatilmayapti (ULANMAGAN)\n\n"
+                            + "Kuzatuvni boshlash uchun:\n"
+                            + "1) Botni guruhingizga Admin qiling (\"Ban users\" huquqi bilan).\n"
+                            + "2) Pastdagi \"➕ Guruhni ulash\" tugmasini bosing yoki guruhdan"
+                            + " xabar forward qiling.";
         }
         LinkedGroup group = current.get();
         String rights;
@@ -90,15 +99,34 @@ public class MonitoredGroupControlService {
         } catch (GroupAccessUnavailableException ex) {
             rights = "tekshirib bo'lmadi, Telegram javob bermadi";
         }
-        notificationPort.sendToAdminChat(
+        String base =
                 "Kuzatilayotgan guruh: "
                         + (title != null ? title : "(nomi noma'lum)")
                         + "\nChat ID: "
                         + group.chatId()
                         + "\nBot huquqi: "
-                        + rights
+                        + rights;
+        return includeSlashHints
+                ? base
                         + "\n\nAlmashtirish: /set_group <chatId|@username>"
-                        + "\nTo'xtatish: /unlink_group");
+                        + "\nTo'xtatish: /unlink_group"
+                : base;
+    }
+
+    /** Short one-line summary of the watched group's live bot rights for the main hub. */
+    public String shortRightsSummary() {
+        Optional<LinkedGroup> current = groupProvider.linkedGroup();
+        if (current.isEmpty()) {
+            return "ULANMAGAN";
+        }
+        try {
+            return groupAccess
+                    .find(String.valueOf(current.get().chatId()))
+                    .map(MonitoredGroupControlService::rights)
+                    .orElse("bot guruhda yo'q");
+        } catch (GroupAccessUnavailableException ex) {
+            return "tekshirib bo'lmadi";
+        }
     }
 
     /** {@code /set_group <chatId|@username>} */
@@ -108,8 +136,12 @@ public class MonitoredGroupControlService {
                     "Format: /set_group <chatId|@username>\nMasalan: /set_group -1001234567890");
             return;
         }
-        String chat = parts[1].trim();
-        if (!chat.matches("-\\d{1,18}|@\\w{4,32}")) {
+        requestGroupTarget(parts[1].trim());
+    }
+
+    /** Validates a target group by {@code chatId} or {@code @username} and asks to confirm. */
+    public void requestGroupTarget(String chat) {
+        if (chat == null || !chat.matches("-\\d{1,18}|@\\w{4,32}")) {
             notificationPort.sendToAdminChat(
                     "Guruh chatId (manfiy son, masalan -1001234567890) yoki @username kiriting.");
             return;
@@ -153,7 +185,33 @@ public class MonitoredGroupControlService {
 
     /** An admin has just made the bot an administrator of this group. */
     public void offerLink(long chatId, String title) {
-        askToLink("Bot yangi guruhga Admin qilib qo'shildi:", chatId, title);
+        String rightsLine = "";
+        try {
+            Optional<GroupAccess> access = groupAccess.find(String.valueOf(chatId));
+            if (access.isPresent()) {
+                GroupAccess group = access.get();
+                if (!group.canBanMembers()) {
+                    notificationPort.sendToAdminChat(
+                            "⚠️ Bot yangi guruhga admin qilib qo'shildi, lekin \"Ban users\""
+                                    + " (Foydalanuvchilarni bloklash) huquqi berilmagan:\n"
+                                    + "Nomi: "
+                                    + group.title()
+                                    + "\nChat ID: "
+                                    + group.chatId()
+                                    + "\n\nQadamlar:\n"
+                                    + "1) Guruh sozlamalari → Administratorlar → PosbonOnlineBot\n"
+                                    + "2) \"Ban users\" (Bloklash) huquqini yoqing\n"
+                                    + "3) So'ng /set_group "
+                                    + group.chatId()
+                                    + " yoki menyudan \"🛡 Kuzatilayotgan guruh\" orqali ulang.");
+                    return;
+                }
+                rightsLine = "\nBot huquqi: ✅ Admin (Ban users yoqilgan)";
+            }
+        } catch (GroupAccessUnavailableException ignored) {
+            // Fall through and offer the confirmation prompt; rights are re-checked on confirm.
+        }
+        askToLink("🛡 Bot yangi guruhga Admin qilib qo'shildi:" + rightsLine, chatId, title);
     }
 
     public void link(TelegramCallbackReceivedEvent event, String payload) {

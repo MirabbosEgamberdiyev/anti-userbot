@@ -88,6 +88,7 @@ abstract class TelegramFlowTestSupport {
         jdbcTemplate.execute(
                 """
                 TRUNCATE TABLE outbox_tasks, worker_heartbeats, admin_audit_log,
+                    member_notes, client_chat_roles, monitored_chats,
                     whitelist, moderation_decisions, admin_alerts, risk_assessments,
                     evidence, leak_matches, external_messages, external_sources,
                     ad_fingerprints, group_messages, member_username_history,
@@ -99,7 +100,22 @@ abstract class TelegramFlowTestSupport {
         stubOk("/editMessageText", "{\"ok\":true,\"result\":{\"message_id\":7001}}");
         stubOk("/answerCallbackQuery", "{\"ok\":true,\"result\":true}");
         stubOk("/banChatMember", "{\"ok\":true,\"result\":true}");
-        stubMemberStatus("administrator");
+        TELEGRAM_MOCK.stubFor(
+                get(urlPathEqualTo(API + "/getChatMember"))
+                        .atPriority(10)
+                        .willReturn(json("{\"ok\":true,\"result\":{\"status\":\"member\"}}")));
+        for (String adminId : List.of("100001", "100002")) {
+            TELEGRAM_MOCK.stubFor(
+                    get(urlPathEqualTo(API + "/getChatMember"))
+                            .atPriority(8)
+                            .withQueryParam(
+                                    "user_id",
+                                    com.github.tomakehurst.wiremock.client.WireMock.equalTo(
+                                            adminId))
+                            .willReturn(
+                                    json(
+                                            "{\"ok\":true,\"result\":{\"status\":\"administrator\"}}")));
+        }
         stubProfilePhotos(0);
         manageExternalSources.registerOrReactivate(
                 new RegisterExternalSourceCommand(

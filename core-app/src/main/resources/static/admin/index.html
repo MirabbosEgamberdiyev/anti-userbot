@@ -3,103 +3,459 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>PosbonOnlineBot — Admin Panel</title>
+  <meta name="color-scheme" content="dark light">
+  <title>PosbonOnlineBot Admin — Monitoring va Moderatsiya</title>
+  <link rel="icon" type="image/svg+xml" href="/admin/favicon.svg">
   <link rel="stylesheet" href="/admin/app.css">
 </head>
 <body>
+  <a class="skip-link" href="#mainContent">Asosiy kontentga o'tish</a>
+
   <header class="topbar">
-    <div class="brand">
-      <span class="badge-live" aria-hidden="true"></span>
-      <div>
-        <h1>PosbonOnlineBot Admin</h1>
-        <p class="subtitle">Anti-Userbot Monitoring &amp; Moderation</p>
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <img class="brand-avatar" src="/admin/favicon.svg" alt="" width="38" height="38">
+        </span>
+        <div class="brand-text">
+          <h1>PosbonOnlineBot Admin</h1>
+          <p class="subtitle">CHUST TOSHKENT POP · Anti-Userbot boshqaruv paneli</p>
+        </div>
       </div>
-    </div>
-    <div class="topbar-actions" id="sessionBar" hidden>
-      <span class="pill" id="principalBadge"></span>
-      <button type="button" class="btn btn-secondary" id="refreshAllBtn">Yangilash</button>
-      <button type="button" class="btn btn-danger" id="logoutBtn">Chiqish</button>
+
+      <div class="topbar-controls">
+        <div class="topbar-session" id="sessionBar" hidden>
+          <div class="chat-switcher-wrap" id="chatSwitcherWrap" hidden>
+            <label for="chatSwitcherSelect" class="sr-only">Kuzatilayotgan guruh yoki kanal</label>
+            <select id="chatSwitcherSelect" class="select-compact chat-select" title="Guruh yoki kanalni tanlash"></select>
+          </div>
+
+          <span class="status-chip" id="connectionChip" title="Server aloqasi holati">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="connectionLabel">Ulangan</span>
+          </span>
+
+          <span class="meta-chip" id="principalBadge" title="Joriy foydalanuvchi va roli"></span>
+
+          <span class="meta-chip tabular-nums" id="sessionTimerChip" hidden title="Sessiya tugashiga qolgan vaqt">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <polyline points="12 6 12 12 16 14"></polyline>
+            </svg>
+            <span id="sessionTimerValue">--:--</span>
+          </span>
+
+          <span class="meta-chip meta-chip-subtle tabular-nums" id="lastUpdatedChip" hidden title="Oxirgi yangilanish vaqti">
+            <span id="lastUpdatedValue">-</span>
+          </span>
+
+          <button type="button" class="btn btn-ghost btn-sm" id="autoRefreshBtn" aria-pressed="false" title="Har 30 soniyada avtomatik yangilash">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path>
+              <path d="M21 3v5h-5"></path>
+            </svg>
+            <span id="autoRefreshLabel">Avto 30s</span>
+          </button>
+
+          <button type="button" class="btn btn-secondary btn-sm" id="refreshAllBtn" title="Yangilash (R)">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <polyline points="1 20 1 14 7 14"></polyline>
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+            </svg>
+            <span>Yangilash</span>
+          </button>
+
+          <button type="button" class="btn btn-danger-outline btn-sm" id="logoutBtn" title="Sessiyani yakunlash">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+              <polyline points="16 17 21 12 16 7"></polyline>
+              <line x1="21" y1="12" x2="9" y2="12"></line>
+            </svg>
+            <span>Chiqish</span>
+          </button>
+        </div>
+
+        <button type="button" class="btn btn-icon" id="themeToggleBtn" aria-label="Temani almashtirish" title="Yorug' / Qorong'i tema">
+          <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
     </div>
   </header>
 
-  <main class="container">
-    <section id="loginView" class="card login-card">
-      <h2>Admin tizimga kirish</h2>
-      <p class="muted">
-        Telegramda <code>@PosbonOnlineBot</code> admin chatiga <code>/web_login</code> yuborib,
-        olingan 1 martalik kodni kiriting yoki tayyor JWT tokenni joylang.
-      </p>
-      <div class="status-banner" id="loginError" role="alert" hidden></div>
-
-      <form id="codeLoginForm" class="stack">
-        <label for="loginCodeInput">Bir martalik kirish kodi</label>
-        <input
-          id="loginCodeInput"
-          name="code"
-          type="text"
-          autocomplete="one-time-code"
-          placeholder="Masalan: X7K9M-2P4QR"
-          required
-          minlength="4"
-          maxlength="32">
-        <button type="submit" class="btn btn-primary">Kod bilan kirish</button>
-      </form>
-
-      <details class="jwt-fallback">
-        <summary>Yoki mavjud Bearer JWT bilan kirish</summary>
-        <form id="jwtLoginForm" class="stack">
-          <label for="jwtInput">JWT Token</label>
-          <textarea id="jwtInput" rows="3" placeholder="eyJhbGciOi..." required></textarea>
-          <button type="submit" class="btn btn-secondary">JWT ni qo'llash</button>
-        </form>
-      </details>
-    </section>
-
-    <section id="dashboardView" hidden>
-      <div class="status-banner" id="globalNotice" role="status" hidden></div>
-
-      <div class="stats-grid" aria-label="7 kunlik statistika">
-        <article class="stat-card">
-          <span class="stat-label">Jami alertlar (7k)</span>
-          <strong class="stat-value" id="statAlertsTotal">-</strong>
-        </article>
-        <article class="stat-card">
-          <span class="stat-label">HIGH / CRITICAL</span>
-          <strong class="stat-value" id="statHighCritical">-</strong>
-        </article>
-        <article class="stat-card">
-          <span class="stat-label">BAN soni</span>
-          <strong class="stat-value" id="statBans">-</strong>
-        </article>
-        <article class="stat-card">
-          <span class="stat-label">Xato (FP ulushi)</span>
-          <strong class="stat-value" id="statFp">-</strong>
-        </article>
-      </div>
-
-      <nav class="tabs" role="tablist" aria-label="Bo'limlar">
-        <button type="button" class="tab is-active" data-tab="suspects">Shubhali a'zolar</button>
-        <button type="button" class="tab" data-tab="sources">Tashqi manbalar</button>
-        <button type="button" class="tab" data-tab="settings">Sozlamalar</button>
-        <button type="button" class="tab" data-tab="audit">Audit log</button>
-      </nav>
-
-      <section id="tab-suspects" class="card tab-panel">
-        <div class="panel-head">
-          <h2>Shubhali a'zolar</h2>
-          <div class="controls">
-            <label for="levelFilter" class="sr-only">Risk darajasi</label>
-            <select id="levelFilter">
-              <option value="">Barchasi</option>
-              <option value="CRITICAL">CRITICAL</option>
-              <option value="HIGH">HIGH</option>
-              <option value="MEDIUM">MEDIUM</option>
-              <option value="LOW">LOW</option>
-            </select>
-            <button type="button" class="btn btn-secondary" id="loadSuspectsBtn">Qidirish</button>
+  <main id="mainContent" class="container">
+    <!-- LOGIN VIEW -->
+    <section id="loginView" class="login-shell">
+      <div class="card login-card">
+        <div class="login-header">
+          <div class="login-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+          </div>
+          <div>
+            <h2>Admin panelga kirish</h2>
+            <p class="muted">Vakolatli adminlar uchun himoyalangan kirish</p>
           </div>
         </div>
-        <div class="table-wrap">
+
+        <div class="alert-box alert-info" id="deepLinkNotice" hidden></div>
+        <div class="alert-box alert-error" id="loginError" role="alert" hidden></div>
+
+        <ol class="login-steps">
+          <li>
+            <span class="step-num">1</span>
+            <span>Telegramda <strong>@PosbonOnlineBot</strong> admin chatiga <code>/web_login</code> (yoki audit log uchun <code>/web_login owner</code>) yuboring.</span>
+          </li>
+          <li>
+            <span class="step-num">2</span>
+            <span>Olingan 10 belgili bir martalik kodni quyida kiriting (5 daqiqa amal qiladi).</span>
+          </li>
+        </ol>
+
+        <form id="codeLoginForm" class="stack" novalidate>
+          <div class="field">
+            <label for="loginCodeInput">Bir martalik kirish kodi</label>
+            <input
+              id="loginCodeInput"
+              name="code"
+              type="text"
+              class="code-input mono"
+              autocomplete="one-time-code"
+              autocapitalize="characters"
+              spellcheck="false"
+              placeholder="X7K9M-2P4QR"
+              required
+              minlength="4"
+              maxlength="32">
+            <span class="field-hint">Tireli yoki tiresiz yozishingiz mumkin — avtomatik formatlanadi.</span>
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg" id="codeLoginSubmitBtn">
+            <span class="btn-label">Kod bilan kirish</span>
+          </button>
+        </form>
+
+        <details class="jwt-fallback" id="jwtDetails">
+          <summary>Yoki mavjud Bearer JWT token bilan kirish</summary>
+          <form id="jwtLoginForm" class="stack jwt-form" novalidate>
+            <div class="field">
+              <label for="jwtInput">Bearer JWT token</label>
+              <textarea
+                id="jwtInput"
+                rows="3"
+                class="mono"
+                spellcheck="false"
+                placeholder="eyJhbGciOiJIUzI1NiIs..."
+                required></textarea>
+            </div>
+            <div class="jwt-preview" id="jwtPreview" hidden></div>
+            <button type="submit" class="btn btn-secondary" id="jwtLoginSubmitBtn">JWT bilan kirish</button>
+          </form>
+        </details>
+      </div>
+    </section>
+
+    <!-- DASHBOARD VIEW -->
+    <section id="dashboardView" hidden>
+      <!-- System Overview Strip -->
+      <section class="overview-strip" id="systemOverviewSection" aria-label="Tizim holati">
+        <div class="overview-item" id="ovGroup">
+          <span class="overview-label">Kuzatilayotgan guruh</span>
+          <strong class="overview-value" id="ovGroupTitle">Yuklanmoqda...</strong>
+          <span class="overview-sub tabular-nums" id="ovGroupMeta">-</span>
+        </div>
+        <div class="overview-item" id="ovWorker">
+          <span class="overview-label">TDLib Worker</span>
+          <strong class="overview-value" id="ovWorkerStatus">-</strong>
+          <span class="overview-sub tabular-nums" id="ovWorkerMeta">-</span>
+        </div>
+        <div class="overview-item" id="ovSources">
+          <span class="overview-label">Faol tashqi manbalar</span>
+          <strong class="overview-value tabular-nums" id="ovSourcesCount">-</strong>
+          <span class="overview-sub" id="ovSourcesMeta">Passiv kuzatuv</span>
+        </div>
+        <div class="overview-item" id="ovOutbox">
+          <span class="overview-label">Telegram Outbox</span>
+          <strong class="overview-value tabular-nums" id="ovOutboxPending">-</strong>
+          <span class="overview-sub tabular-nums" id="ovOutboxMeta">-</span>
+        </div>
+      </section>
+
+      <!-- Viewer Read-only Banner -->
+      <div class="alert-box alert-info" id="viewerModeBanner" hidden>
+        Siz faqat ko'rish (VIEWER) rolida kirdingiz. Qaror qabul qilish, manba boshqarish va sozlama o'zgartirish amallari cheklangan.
+      </div>
+
+      <!-- Statistics Header & KPIs -->
+      <section class="stats-section" aria-label="Aniqlash statistikasi">
+        <div class="section-bar">
+          <div class="section-bar-title">
+            <h2>Ko'rsatkichlar</h2>
+            <span class="muted" id="statsRangeLabel">Oxirgi 7 kun</span>
+          </div>
+          <div class="segmented" id="statsPeriodGroup" role="group" aria-label="Statistika davri">
+            <button type="button" class="seg-btn" data-days="1">24 soat</button>
+            <button type="button" class="seg-btn is-active" data-days="7">7 kun</button>
+            <button type="button" class="seg-btn" data-days="30">30 kun</button>
+          </div>
+        </div>
+
+        <div class="stats-grid" id="statsGrid">
+          <article class="stat-card">
+            <div class="stat-top">
+              <span class="stat-label">Jami alertlar</span>
+              <span class="stat-icon stat-icon-info" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                </svg>
+              </span>
+            </div>
+            <strong class="stat-value tabular-nums" id="statAlertsTotal">-</strong>
+            <span class="stat-foot" id="statAlertsFoot">Tanlangan davrda yaratilgan</span>
+          </article>
+
+          <article class="stat-card">
+            <div class="stat-top">
+              <span class="stat-label">CRITICAL / HIGH</span>
+              <span class="stat-icon stat-icon-danger" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                  <line x1="12" y1="9" x2="12" y2="13"></line>
+                  <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                </svg>
+              </span>
+            </div>
+            <strong class="stat-value tabular-nums" id="statHighCritical">-</strong>
+            <div class="ratio-bar-wrap" aria-hidden="true">
+              <svg id="severitySplitSvg" class="ratio-svg" viewBox="0 0 100 6" preserveAspectRatio="none">
+                <rect class="ratio-track" x="0" y="0" width="100" height="6" rx="3"></rect>
+                <rect id="ratioCriticalBar" class="ratio-critical" x="0" y="0" width="0" height="6" rx="3"></rect>
+                <rect id="ratioHighBar" class="ratio-high" x="0" y="0" width="0" height="6" rx="3"></rect>
+              </svg>
+            </div>
+            <span class="stat-foot tabular-nums" id="statSeverityFoot">CRITICAL va HIGH nisbati</span>
+          </article>
+
+          <article class="stat-card">
+            <div class="stat-top">
+              <span class="stat-label">BAN qilinganlar</span>
+              <span class="stat-icon stat-icon-ok" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
+                </svg>
+              </span>
+            </div>
+            <strong class="stat-value tabular-nums" id="statBans">-</strong>
+            <span class="stat-foot">Admin tasdig'i bilan bajarilgan</span>
+          </article>
+
+          <article class="stat-card">
+            <div class="stat-top">
+              <span class="stat-label">Xato (False Positive)</span>
+              <span class="stat-icon stat-icon-warn" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                  <polyline points="22 4 12 14.01 9 11.01"></polyline>
+                </svg>
+              </span>
+            </div>
+            <strong class="stat-value tabular-nums" id="statFp">-</strong>
+            <progress id="fpProgress" class="kpi-progress" value="0" max="100"></progress>
+            <span class="stat-foot">Oq ro'yxatga olingan xato signallar</span>
+          </article>
+        </div>
+      </section>
+
+      <!-- Tabs Navigation -->
+      <nav class="tabs" role="tablist" aria-label="Boshqaruv bo'limlari" id="mainTablist">
+        <button type="button" class="tab is-active" id="tabBtn-members" role="tab" aria-selected="true" aria-controls="tab-members" data-tab="members">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+          <span>Barcha a'zolar</span>
+          <span class="tab-count tabular-nums" id="membersCountBadge" hidden>0</span>
+        </button>
+
+        <button type="button" class="tab" id="tabBtn-suspects" role="tab" aria-selected="false" aria-controls="tab-suspects" data-tab="suspects" tabindex="-1">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <line x1="12" y1="9" x2="12" y2="13"></line>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+          <span>Shubhali a'zolar</span>
+          <span class="tab-count tabular-nums" id="suspectsCountBadge" hidden>0</span>
+        </button>
+
+        <button type="button" class="tab" id="tabBtn-sources" role="tab" aria-selected="false" aria-controls="tab-sources" data-tab="sources" tabindex="-1">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="2"></circle>
+            <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"></path>
+          </svg>
+          <span>Tashqi manbalar</span>
+          <span class="tab-count tabular-nums" id="sourcesCountBadge" hidden>0</span>
+        </button>
+
+        <button type="button" class="tab" id="tabBtn-tenants" role="tab" aria-selected="false" aria-controls="tab-tenants" data-tab="tenants" tabindex="-1" hidden>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="8.5" cy="7" r="4"></circle>
+            <polyline points="17 11 19 13 23 9"></polyline>
+          </svg>
+          <span>So'rovlar va Mijozlar</span>
+          <span class="tab-count tab-count-warn tabular-nums" id="pendingChatsBadge" hidden>0</span>
+        </button>
+
+        <button type="button" class="tab" id="tabBtn-settings" role="tab" aria-selected="false" aria-controls="tab-settings" data-tab="settings" tabindex="-1">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span>Sozlamalar</span>
+          <span class="unsaved-dot" id="settingsDirtyDot" hidden aria-label="Saqlanmagan o'zgarishlar"></span>
+        </button>
+
+        <button type="button" class="tab" id="tabBtn-audit" role="tab" aria-selected="false" aria-controls="tab-audit" data-tab="audit" tabindex="-1">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+          </svg>
+          <span>Audit log</span>
+          <span class="tab-lock" id="auditLockBadge" hidden title="Faqat OWNER roli uchun">OWNER</span>
+        </button>
+      </nav>
+
+      <!-- TAB 0: ALL MEMBERS DIRECTORY -->
+      <section id="tab-members" class="card tab-panel" role="tabpanel" aria-labelledby="tabBtn-members">
+        <div class="panel-head">
+          <div>
+            <h2>Barcha a'zolar</h2>
+            <p class="muted" id="membersSummaryLine">Tanlangan guruh a'zolari va to'liq moderatsiya</p>
+          </div>
+          <div class="chip-group" id="memberFilterChips" role="group" aria-label="A'zolarni saralash">
+            <button type="button" class="filter-chip is-active" data-mfilter="ALL">Barchasi</button>
+            <button type="button" class="filter-chip" data-mfilter="ACTIVE">Faol</button>
+            <button type="button" class="filter-chip" data-mfilter="NEW24">Yangi 24s</button>
+            <button type="button" class="filter-chip" data-mfilter="NEW168">Yangi 7k</button>
+            <button type="button" class="filter-chip chip-high" data-mfilter="SUSPICIOUS">Shubhalilar</button>
+            <button type="button" class="filter-chip" data-mfilter="RESTRICTED">Muted</button>
+            <button type="button" class="filter-chip chip-critical" data-mfilter="KICKED">Banned</button>
+            <button type="button" class="filter-chip" data-mfilter="LEFT">Chiqib ketgan</button>
+            <button type="button" class="filter-chip" data-mfilter="WHITELISTED">Oq ro'yxat</button>
+          </div>
+        </div>
+
+        <div class="members-kpi-strip" id="membersKpiStrip">
+          <div class="mini-kpi"><span>Jami</span><strong id="mkTotal" class="tabular-nums">-</strong></div>
+          <div class="mini-kpi"><span>Faol</span><strong id="mkActive" class="tabular-nums">-</strong></div>
+          <div class="mini-kpi"><span>Yangi 24s</span><strong id="mkNew24" class="tabular-nums">-</strong></div>
+          <div class="mini-kpi"><span>Muted</span><strong id="mkMuted" class="tabular-nums">-</strong></div>
+          <div class="mini-kpi"><span>Banned</span><strong id="mkBanned" class="tabular-nums">-</strong></div>
+          <div class="mini-kpi"><span>Shubhali</span><strong id="mkSuspicious" class="tabular-nums">-</strong></div>
+        </div>
+
+        <div class="toolbar">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <label for="membersSearch" class="sr-only">A'zo qidirish</label>
+            <input id="membersSearch" type="search" placeholder="Telegram ID, @username, ism yoki bio bo'yicha qidirish... ( / )" autocomplete="off">
+          </div>
+        </div>
+
+        <div id="membersErrorBox" class="state-box state-error" hidden></div>
+
+        <div class="table-wrap desktop-only">
+          <table>
+            <thead>
+              <tr>
+                <th class="checkbox-col" id="membersSelectAllHead">
+                  <input type="checkbox" id="selectAllMembersCb" aria-label="Barchasini tanlash">
+                </th>
+                <th>Telegram ID</th>
+                <th>A'zo / Username</th>
+                <th>Holat</th>
+                <th>Risk</th>
+                <th>Xabarlar</th>
+                <th>Oxirgi faollik</th>
+                <th>Amallar</th>
+              </tr>
+            </thead>
+            <tbody id="membersBody"></tbody>
+          </table>
+        </div>
+
+        <div id="membersCards" class="cards-list mobile-only"></div>
+
+        <div class="pagination-bar" id="membersPagination" hidden>
+          <span class="muted tabular-nums" id="membersLoadedInfo"></span>
+          <button type="button" class="btn btn-secondary" id="loadMoreMembersBtn">Yana yuklash</button>
+        </div>
+      </section>
+
+      <!-- TAB 1: SUSPICIOUS MEMBERS -->
+      <section id="tab-suspects" class="card tab-panel" role="tabpanel" aria-labelledby="tabBtn-suspects" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>Shubhali a'zolar</h2>
+            <p class="muted" id="suspectsSummaryLine">Yuklangan a'zolar ro'yxati</p>
+          </div>
+          <div class="chip-group" id="riskFilterChips" role="group" aria-label="Risk darajasi bo'yicha saralash">
+            <button type="button" class="filter-chip is-active" data-level="">Barchasi</button>
+            <button type="button" class="filter-chip chip-critical" data-level="CRITICAL">CRITICAL</button>
+            <button type="button" class="filter-chip chip-high" data-level="HIGH">HIGH</button>
+            <button type="button" class="filter-chip chip-medium" data-level="MEDIUM">MEDIUM</button>
+            <button type="button" class="filter-chip chip-low" data-level="LOW">LOW</button>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <label for="suspectsSearch" class="sr-only">Qidiruv</label>
+            <input id="suspectsSearch" type="search" placeholder="Telegram ID, @username, ism yoki sabab bo'yicha qidirish... ( / )" autocomplete="off">
+          </div>
+          <div class="toolbar-select">
+            <label for="statusFilter" class="sr-only">A'zolik holati</label>
+            <select id="statusFilter">
+              <option value="">Barcha holatlar</option>
+              <option value="MEMBER">Faol a'zo (MEMBER)</option>
+              <option value="KICKED">Ban qilingan (KICKED)</option>
+              <option value="LEFT">Guruhdan chiqqan (LEFT)</option>
+              <option value="RESTRICTED">Cheklangan (RESTRICTED)</option>
+              <option value="ADMINISTRATOR">Admin (ADMINISTRATOR)</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="suspectsErrorBox" class="state-box state-error" hidden></div>
+
+        <div class="table-wrap desktop-only">
           <table>
             <thead>
               <tr>
@@ -108,37 +464,87 @@
                 <th>Username / Ism</th>
                 <th>Holat</th>
                 <th>Sabab</th>
-                <th>Vaqt</th>
-                <th>Amal</th>
+                <th>Baholangan</th>
+                <th>Amallar</th>
               </tr>
             </thead>
             <tbody id="suspectsBody"></tbody>
           </table>
         </div>
+
+        <div id="suspectsCards" class="cards-list mobile-only"></div>
+
+        <div class="pagination-bar" id="suspectsPagination" hidden>
+          <span class="muted tabular-nums" id="suspectsLoadedInfo"></span>
+          <button type="button" class="btn btn-secondary" id="loadMoreSuspectsBtn">Yana yuklash</button>
+        </div>
       </section>
 
-      <section id="tab-sources" class="card tab-panel" hidden>
+      <!-- TAB 2: EXTERNAL SOURCES -->
+      <section id="tab-sources" class="card tab-panel" role="tabpanel" aria-labelledby="tabBtn-sources" hidden>
         <div class="panel-head">
-          <h2>Tashqi kuzatiladigan manbalar</h2>
+          <div>
+            <h2>Tashqi kuzatiladigan manbalar</h2>
+            <p class="muted">TDLib worker ushbu public guruh va kanallarni faqat passiv rejimda kuzatadi.</p>
+          </div>
+          <div class="search-box search-box-compact">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <label for="sourcesSearch" class="sr-only">Manba qidirish</label>
+            <input id="sourcesSearch" type="search" placeholder="Manba nomi, Chat ID yoki @username..." autocomplete="off">
+          </div>
         </div>
-        <form id="addSourceForm" class="inline-form">
-          <input id="srcChatId" type="number" placeholder="Chat ID (-100...)" required>
-          <input id="srcUsername" type="text" placeholder="Username (ixtiyoriy)">
-          <input id="srcTitle" type="text" placeholder="Manba nomi" required>
-          <select id="srcType">
-            <option value="CHANNEL">CHANNEL</option>
-            <option value="SUPERGROUP">SUPERGROUP</option>
-            <option value="GROUP">GROUP</option>
-          </select>
-          <button type="submit" class="btn btn-primary">Qo'shish</button>
+
+        <div id="sourcesConflictBanner" class="alert-box alert-warn conflict-bar" hidden>
+          <span id="sourcesConflictText"></span>
+          <button type="button" class="btn btn-secondary btn-sm" id="reloadSourcesConflictBtn">Ro'yxatni yangilash</button>
+        </div>
+
+        <form id="addSourceForm" class="source-form" novalidate>
+          <div class="source-form-grid">
+            <div class="field">
+              <label for="srcChatId">Chat ID (manfiy son)</label>
+              <input id="srcChatId" type="number" class="mono" placeholder="-1001234567890" required>
+              <span class="field-hint">Kanal/superguruh ID si <code>-100</code> bilan boshlanadi</span>
+            </div>
+            <div class="field">
+              <label for="srcTitle">Manba nomi</label>
+              <input id="srcTitle" type="text" placeholder="Masalan: Chust Taksi E'lonlar" required maxlength="120">
+            </div>
+            <div class="field">
+              <label for="srcUsername">Username (ixtiyoriy)</label>
+              <input id="srcUsername" type="text" placeholder="chust_taxi (@ belgisiz ham bo'ladi)" maxlength="64">
+            </div>
+            <div class="field">
+              <label for="srcType">Manba turi</label>
+              <select id="srcType">
+                <option value="CHANNEL">CHANNEL (Kanal)</option>
+                <option value="SUPERGROUP">SUPERGROUP (Superguruh)</option>
+                <option value="GROUP">GROUP (Guruh)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="srcInviteLink">Taklif havolasi (ixtiyoriy)</label>
+              <input id="srcInviteLink" type="url" placeholder="https://t.me/+..." maxlength="255">
+            </div>
+          </div>
+          <div class="alert-box alert-error" id="sourceFormError" role="alert" hidden></div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" id="addSourceBtn">Manba qo'shish</button>
+          </div>
         </form>
-        <div class="table-wrap">
+
+        <div id="sourcesErrorBox" class="state-box state-error" hidden></div>
+
+        <div class="table-wrap desktop-only">
           <table>
             <thead>
               <tr>
-                <th>Nomi</th>
+                <th>Manba</th>
                 <th>Chat ID</th>
-                <th>Username</th>
+                <th>Username / Havola</th>
                 <th>Turi</th>
                 <th>Holat</th>
                 <th>Amallar</th>
@@ -147,72 +553,283 @@
             <tbody id="sourcesBody"></tbody>
           </table>
         </div>
+
+        <div id="sourcesCards" class="cards-list mobile-only"></div>
       </section>
 
-      <section id="tab-settings" class="card tab-panel" hidden>
+      <!-- TAB 2B: OWNER REQUESTS & CLIENTS -->
+      <section id="tab-tenants" class="card tab-panel" role="tabpanel" aria-labelledby="tabBtn-tenants" hidden>
         <div class="panel-head">
-          <h2>Aniqlash parametrlari (Detection Thresholds)</h2>
-          <span class="muted" id="settingsVersionLabel"></span>
+          <div>
+            <h2>So'rovlar, Guruhlar va Mijozlar</h2>
+            <p class="muted">Yangi ulanish so'rovlarini tasdiqlash, guruhlarni yoqish/to'xtatish va mijoz rollarini boshqarish (faqat OWNER)</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="reloadTenantsBtn">Yangilash</button>
         </div>
-        <form id="settingsForm" class="settings-grid">
-          <label>SimHash min similarity (0.50 - 1.00)
-            <input id="setSimhash" type="number" step="0.01" min="0.50" max="1.00" required>
-          </label>
-          <label>Match oynasi (soat)
-            <input id="setMatchWindow" type="number" min="1" required>
-          </label>
-          <label>A2 max kechikish (soniya)
-            <input id="setA2Delay" type="number" min="1" required>
-          </label>
-          <label>A2 min takror (24 soatda)
-            <input id="setA2Count" type="number" min="1" required>
-          </label>
-          <label>B1 join to'lqini (daqiqa)
-            <input id="setB1Window" type="number" min="1" required>
-          </label>
-          <label>B1 min to'lqin soni
-            <input id="setB1Size" type="number" min="1" required>
-          </label>
-          <label>C2 yangi qo'shilgan muddat (soat)
-            <input id="setC2Hours" type="number" min="1" required>
-          </label>
-          <div class="full-row">
-            <button type="submit" class="btn btn-primary">Saqlash</button>
+
+        <div class="tenant-section">
+          <h3 class="sub-heading">Kutilayotgan ulanish so'rovlari (PENDING_APPROVAL)</h3>
+          <div id="pendingChatsList" class="cards-list"></div>
+        </div>
+
+        <div class="tenant-section">
+          <h3 class="sub-heading">Ro'yxatdan o'tgan guruh va kanallar</h3>
+          <div id="managedChatsList" class="cards-list"></div>
+        </div>
+
+        <div class="tenant-section">
+          <h3 class="sub-heading">Tanlangan guruh mijozlari</h3>
+          <form id="assignClientForm" class="source-form" novalidate>
+            <div class="source-form-grid">
+              <div class="field">
+                <label for="clientChatSelect">Guruh / Kanal</label>
+                <select id="clientChatSelect" required></select>
+              </div>
+              <div class="field">
+                <label for="clientTgId">Mijoz Telegram ID</label>
+                <input id="clientTgId" type="number" class="mono" placeholder="123456789" required>
+              </div>
+              <div class="field">
+                <label for="clientUsername">Username (ixtiyoriy)</label>
+                <input id="clientUsername" type="text" placeholder="username">
+              </div>
+              <div class="field">
+                <label for="clientDisplayName">Ism (ixtiyoriy)</label>
+                <input id="clientDisplayName" type="text" placeholder="Guruh egasi">
+              </div>
+              <div class="field">
+                <label for="clientRoleSelect">Rol</label>
+                <select id="clientRoleSelect">
+                  <option value="CLIENT_ADMIN">CLIENT_ADMIN (To'liq boshqaruv)</option>
+                  <option value="CLIENT_VIEWER">CLIENT_VIEWER (Faqat ko'rish)</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary" id="assignClientBtn">Mijozni biriktirish</button>
+            </div>
+          </form>
+          <div id="clientsList" class="cards-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: DETECTION SETTINGS -->
+      <section id="tab-settings" class="card tab-panel" role="tabpanel" aria-labelledby="tabBtn-settings" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>Aniqlash sozlamalari</h2>
+            <p class="muted">Signal chegaralari va false-positive himoya parametrlari</p>
+          </div>
+          <div class="settings-meta">
+            <span class="pill pill-warn" id="settingsUnsavedBadge" hidden>Saqlanmagan o'zgarishlar</span>
+            <span class="meta-chip mono" id="settingsVersionLabel">Versiya: -</span>
+          </div>
+        </div>
+
+        <div id="settingsConflictBanner" class="alert-box alert-warn conflict-bar" hidden>
+          <span id="settingsConflictText"></span>
+          <button type="button" class="btn btn-secondary btn-sm" id="reloadSettingsConflictBtn">Yangi versiyani yuklash</button>
+        </div>
+
+        <div id="settingsErrorBox" class="state-box state-error" hidden></div>
+
+        <form id="settingsForm" class="settings-grid" novalidate>
+          <div class="setting-item">
+            <label for="setSimhash">SimHash minimal o'xshashlik</label>
+            <input id="setSimhash" type="number" step="0.01" min="0.50" max="1.00" required class="tabular-nums">
+            <p class="field-hint">Matn barmoq izi o'xshashlik chegarasi (0.50–1.00). Yuqoriroq qiymat false-positive'ni kamaytiradi. Tavsiya: 0.85.</p>
+          </div>
+
+          <div class="setting-item">
+            <label for="setMatchWindow">Solishtirish oynasi (soat)</label>
+            <input id="setMatchWindow" type="number" min="1" max="168" required class="tabular-nums">
+            <p class="field-hint">Tashqi xabar oxirgi necha soatlik guruh e'lonlari bilan solishtirilishi. Tavsiya: 24 soat.</p>
+          </div>
+
+          <div class="setting-item">
+            <label for="setA2Delay">A2 maksimal kechikish (soniya)</label>
+            <input id="setA2Delay" type="number" min="1" max="600" required class="tabular-nums">
+            <p class="field-hint">E'lon guruhdan tashqariga necha soniya ichida chiqsa "tezkor nusxa" (A2) hisoblanishi. Tavsiya: 30 soniya.</p>
+          </div>
+
+          <div class="setting-item">
+            <label for="setA2Count">A2 minimal takror (24 soatda)</label>
+            <input id="setA2Count" type="number" min="1" max="100" required class="tabular-nums">
+            <p class="field-hint">Bitta tashqi manbada 24 soat ichida nechta tezkor nusxa bo'lsa A2 signali yoqilishi. Tavsiya: 3 ta.</p>
+          </div>
+
+          <div class="setting-item">
+            <label for="setB1Window">B1 kirish to'lqini oynasi (daqiqa)</label>
+            <input id="setB1Window" type="number" min="1" max="120" required class="tabular-nums">
+            <p class="field-hint">Yangi a'zolar ommaviy qo'shilishini aniqlash vaqt oynasi. Tavsiya: 5 daqiqa.</p>
+          </div>
+
+          <div class="setting-item">
+            <label for="setB1Size">B1 minimal to'lqin hajmi</label>
+            <input id="setB1Size" type="number" min="2" max="500" required class="tabular-nums">
+            <p class="field-hint">B1 oynasida kamida nechta a'zo bir vaqtda kirsa shubhali to'lqin qayd etilishi. Tavsiya: 5 a'zo.</p>
+          </div>
+
+          <div class="setting-item">
+            <label for="setC2Hours">C2 yangi qo'shilgan muddat (soat)</label>
+            <input id="setC2Hours" type="number" min="1" max="720" required class="tabular-nums">
+            <p class="field-hint">A'zo guruhga qo'shilganidan necha soat ichida kuchsiz profil (C2) signali qo'llanishi. Tavsiya: 72 soat.</p>
+          </div>
+
+          <div class="settings-footer full-row">
+            <button type="button" class="btn btn-secondary" id="resetSettingsBtn" disabled>Bekor qilish</button>
+            <button type="submit" class="btn btn-primary" id="saveSettingsBtn" disabled>O'zgarishlarni saqlash</button>
           </div>
         </form>
       </section>
 
-      <section id="tab-audit" class="card tab-panel" hidden>
+      <!-- TAB 4: AUDIT LOG -->
+      <section id="tab-audit" class="card tab-panel" role="tabpanel" aria-labelledby="tabBtn-audit" hidden>
         <div class="panel-head">
-          <h2>Admin Audit Log (faqat OWNER)</h2>
-          <button type="button" class="btn btn-secondary" id="loadAuditBtn">Yangilash</button>
+          <div>
+            <h2>Admin Audit Log</h2>
+            <p class="muted">O'zgarmas (append-only) boshqaruv amallari jurnali — faqat OWNER roli uchun</p>
+          </div>
+          <div class="controls" id="auditHeaderControls">
+            <label for="auditLimitSelect" class="sr-only">Yozuvlar soni</label>
+            <select id="auditLimitSelect" class="select-compact">
+              <option value="50">Oxirgi 50 ta</option>
+              <option value="100">Oxirgi 100 ta</option>
+              <option value="200">Oxirgi 200 ta</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" id="loadAuditBtn">Yangilash</button>
+          </div>
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Vaqt</th>
-                <th>Admin</th>
-                <th>Rol</th>
-                <th>Amal</th>
-                <th>Nishon ID</th>
-                <th>Tafsilotlar</th>
-              </tr>
-            </thead>
-            <tbody id="auditBody"></tbody>
-          </table>
+
+        <div id="auditLockedBox" class="state-box" hidden>
+          <p class="state-title">OWNER roli talab qilinadi</p>
+          <p class="muted">Audit jurnalini ko'rish uchun Telegram admin chatida <code>/web_login owner</code> buyrug'i bilan yangi bir martalik kod olib qayta kiring.</p>
+        </div>
+
+        <div id="auditContentWrap">
+          <div class="toolbar">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <label for="auditSearch" class="sr-only">Audit qidiruv</label>
+              <input id="auditSearch" type="search" placeholder="Admin, nishon ID, traceId yoki tafsilot bo'yicha qidirish..." autocomplete="off">
+            </div>
+            <div class="toolbar-select">
+              <label for="auditActionFilter" class="sr-only">Amal turi</label>
+              <select id="auditActionFilter">
+                <option value="">Barcha amallar</option>
+                <option value="BAN">BAN</option>
+                <option value="UNBAN">UNBAN</option>
+                <option value="WATCH">WATCH</option>
+                <option value="FALSE_POSITIVE">FALSE_POSITIVE</option>
+                <option value="SETTINGS_UPDATED">SETTINGS_UPDATED</option>
+                <option value="EXTERNAL_SOURCE_ADDED">EXTERNAL_SOURCE_ADDED</option>
+                <option value="EXTERNAL_SOURCE_STATUS_CHANGED">EXTERNAL_SOURCE_STATUS_CHANGED</option>
+                <option value="EXTERNAL_SOURCE_REMOVED">EXTERNAL_SOURCE_REMOVED</option>
+                <option value="ADMIN_WEB_LOGIN">ADMIN_WEB_LOGIN</option>
+                <option value="BOT_COMMAND">BOT_COMMAND</option>
+                <option value="UNAUTHORIZED_MODERATION_ATTEMPT">UNAUTHORIZED_MODERATION_ATTEMPT</option>
+                <option value="INVALID_CALLBACK_SIGNATURE">INVALID_CALLBACK_SIGNATURE</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="auditErrorBox" class="state-box state-error" hidden></div>
+
+          <div class="table-wrap desktop-only">
+            <table>
+              <thead>
+                <tr>
+                  <th>Vaqt</th>
+                  <th>Admin</th>
+                  <th>Rol</th>
+                  <th>Amal</th>
+                  <th>Nishon ID</th>
+                  <th>Tafsilotlar</th>
+                </tr>
+              </thead>
+              <tbody id="auditBody"></tbody>
+            </table>
+          </div>
+
+          <div id="auditCards" class="cards-list mobile-only"></div>
         </div>
       </section>
     </section>
   </main>
 
-  <dialog id="memberDialog" class="modal">
-    <div class="modal-head">
-      <h3 id="modalTitle">A'zo tafsilotlari</h3>
-      <button type="button" class="btn btn-secondary" id="closeDialogBtn">Yopish</button>
+  <!-- MEMBER DETAIL DRAWER / MODAL -->
+  <dialog id="memberDialog" class="drawer-dialog" aria-labelledby="modalTitle">
+    <div class="drawer-shell">
+      <div class="drawer-head">
+        <div>
+          <h3 id="modalTitle">A'zo tafsilotlari</h3>
+          <p class="muted tabular-nums" id="modalSubtitle"></p>
+        </div>
+        <button type="button" class="btn btn-icon" id="closeDialogBtn" aria-label="Oynani yopish" title="Yopish (Esc)">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div id="modalBody" class="drawer-body"></div>
     </div>
-    <div id="modalBody" class="stack"></div>
   </dialog>
+
+  <!-- CUSTOM CONFIRMATION DIALOG -->
+  <dialog id="confirmDialog" class="confirm-dialog" aria-labelledby="confirmTitle">
+    <form id="confirmForm" class="confirm-shell" novalidate>
+      <div class="confirm-head">
+        <span class="confirm-icon" id="confirmIcon" aria-hidden="true"></span>
+        <div>
+          <h3 id="confirmTitle">Amalni tasdiqlash</h3>
+          <p class="muted" id="confirmTarget"></p>
+        </div>
+      </div>
+
+      <p class="confirm-message" id="confirmMessage"></p>
+      <div class="alert-box alert-warn" id="confirmWarning" hidden></div>
+
+      <div class="field" id="confirmDurationWrap" hidden>
+        <label for="confirmDurationSelect">Muddat</label>
+        <select id="confirmDurationSelect">
+          <option value="">Doimiy (muddatsiz)</option>
+          <option value="1">1 soat</option>
+          <option value="24">24 soat (1 kun)</option>
+          <option value="168">7 kun</option>
+          <option value="720">30 kun</option>
+        </select>
+      </div>
+
+      <div class="field" id="confirmReasonWrap" hidden>
+        <label for="confirmReasonInput">Sabab (ixtiyoriy)</label>
+        <input id="confirmReasonInput" type="text" maxlength="200" placeholder="Masalan: Tasdiqlangan userbot e'lon o'g'irlashi">
+      </div>
+
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-secondary" id="confirmCancelBtn">Bekor qilish</button>
+        <button type="submit" class="btn btn-primary" id="confirmProceedBtn">Tasdiqlash</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- FLOATING BULK ACTION BAR -->
+  <div id="bulkActionBar" class="bulk-action-bar" role="region" aria-label="Ommaviy amallar" hidden>
+    <span class="bulk-count tabular-nums" id="bulkSelectedCount">0 ta tanlandi</span>
+    <div class="bulk-buttons">
+      <button type="button" class="btn btn-danger btn-sm" id="bulkBanBtn">BAN</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="bulkMuteBtn">MUTE 24s</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="bulkWatchBtn">Kuzatish</button>
+      <button type="button" class="btn btn-ok btn-sm" id="bulkWhitelistBtn">Oq ro'yxat</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="bulkClearBtn">Bekor</button>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATIONS -->
+  <div id="toastContainer" class="toast-container" role="region" aria-label="Bildirishnomalar" aria-live="polite"></div>
 
   <script src="/admin/app.js" defer></script>
 </body>

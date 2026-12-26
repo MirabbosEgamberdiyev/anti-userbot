@@ -8,3 +8,4 @@ tdlib-session/
 deploy/backups/
 *.dump
 *.partial
+*.stackdump

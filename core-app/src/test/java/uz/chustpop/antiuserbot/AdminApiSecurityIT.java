@@ -405,6 +405,69 @@ class AdminApiSecurityIT {
                 .contains("simhashMinSimilarity");
     }
 
+    @Test
+    void rejectsNonNegativeChatIdAndInvalidExternalSourceEnumsWith400ProblemDetail()
+            throws Exception {
+        String admin = mintHs256Jwt("tg:100002", List.of("ADMIN"));
+
+        // Positive and zero telegramChatId must be rejected by @Negative validation
+        for (String invalidChatId : List.of("123456", "0")) {
+            ResponseEntity<String> res =
+                    restTemplate.exchange(
+                            "/api/v1/external-sources",
+                            HttpMethod.POST,
+                            new HttpEntity<>(
+                                    "{\"telegramChatId\":"
+                                            + invalidChatId
+                                            + ",\"title\":\"Bad\",\"sourceType\":\"GROUP\"}",
+                                    jsonBearer(admin, UUID.randomUUID().toString(), null)),
+                            String.class);
+            assertThat(res.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(res.getHeaders().getContentType().toString())
+                    .contains("application/problem+json");
+            assertThat(res.getBody()).contains("telegramChatId");
+        }
+
+        // Invalid sourceType enum must return 400 RFC 9457 ProblemDetail without leaking enum class
+        ResponseEntity<String> badType =
+                restTemplate.exchange(
+                        "/api/v1/external-sources",
+                        HttpMethod.POST,
+                        new HttpEntity<>(
+                                "{\"telegramChatId\":-100999,\"title\":\"Bad\",\"sourceType\":\"INVALID_TYPE\"}",
+                                jsonBearer(admin, UUID.randomUUID().toString(), null)),
+                        String.class);
+        assertThat(badType.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(badType.getHeaders().getContentType().toString())
+                .contains("application/problem+json");
+        assertThat(badType.getBody()).doesNotContain("ExternalSourceType");
+
+        // Create valid source, then attempt PATCH with invalid status enum
+        ResponseEntity<String> created =
+                restTemplate.exchange(
+                        "/api/v1/external-sources",
+                        HttpMethod.POST,
+                        new HttpEntity<>(
+                                "{\"telegramChatId\":-100998,\"title\":\"Good\",\"sourceType\":\"group\"}",
+                                jsonBearer(admin, UUID.randomUUID().toString(), null)),
+                        String.class);
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        String id = created.getBody().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+
+        ResponseEntity<String> badStatus =
+                restTemplate.exchange(
+                        "/api/v1/external-sources/" + id,
+                        HttpMethod.PATCH,
+                        new HttpEntity<>(
+                                "{\"status\":\"NOT_A_STATUS\"}",
+                                jsonBearer(admin, null, created.getHeaders().getETag())),
+                        String.class);
+        assertThat(badStatus.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(badStatus.getHeaders().getContentType().toString())
+                .contains("application/problem+json");
+        assertThat(badStatus.getBody()).doesNotContain("ExternalSourceStatus");
+    }
+
     private static HttpHeaders bearer(String jwt) {
         HttpHeaders h = new HttpHeaders();
         h.setBearerAuth(jwt);

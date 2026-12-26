@@ -109,8 +109,20 @@ class ProductionHardeningIT {
         stubOk("/banChatMember", "{\"ok\":true,\"result\":true}");
         TELEGRAM_MOCK.stubFor(
                 get(urlPathEqualTo(API + "/getChatMember"))
-                        .willReturn(
-                                json("{\"ok\":true,\"result\":{\"status\":\"administrator\"}}")));
+                        .atPriority(10)
+                        .willReturn(json("{\"ok\":true,\"result\":{\"status\":\"member\"}}")));
+        for (String adminId : List.of("100001", "100002")) {
+            TELEGRAM_MOCK.stubFor(
+                    get(urlPathEqualTo(API + "/getChatMember"))
+                            .atPriority(8)
+                            .withQueryParam(
+                                    "user_id",
+                                    com.github.tomakehurst.wiremock.client.WireMock.equalTo(
+                                            adminId))
+                            .willReturn(
+                                    json(
+                                            "{\"ok\":true,\"result\":{\"status\":\"administrator\"}}")));
+        }
         manageExternalSources.registerOrReactivate(
                 new RegisterExternalSourceCommand(
                         EXTERNAL_GROUP_ID, "raqobat_taxi", "Raqobat Taxi", "GROUP", null));

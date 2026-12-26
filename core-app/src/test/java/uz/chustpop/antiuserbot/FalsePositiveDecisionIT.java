@@ -11,7 +11,7 @@ import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationD
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.DecisionAction;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.DecisionResult;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.ModerationCommand;
-import uz.chustpop.antiuserbot.moderation.application.usecase.ModerationService;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ManageWhitelistUseCase;
 import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService.CallbackAction;
 
 /** "Xato" closes the evidence it was pressed on; only later A1/A3 evidence may alert again. */
@@ -20,7 +20,7 @@ class FalsePositiveDecisionIT extends TelegramFlowTestSupport {
     private static final long LEAKER = 62002L;
 
     @Autowired private ExecuteModerationDecisionUseCase moderation;
-    @Autowired private ModerationService whitelist;
+    @Autowired private ManageWhitelistUseCase whitelist;
 
     @Test
     void weakSignalAfterFalsePositiveDoesNotReopenTheOldLeak() {

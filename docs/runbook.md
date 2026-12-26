@@ -158,3 +158,20 @@ Bot bir vaqtda **bitta** asosiy guruhni kuzatadi. Uni faqat `TELEGRAM_ADMIN_USER
 3. Botda qilingan tanlov `.env` dagi `TELEGRAM_MONITORED_GROUP_ID` dan ustun, `/unlink_group` ham: keyin faqat `/set_group` qayta yoqadi.
 4. Bot begona odam uni qo'shgan guruhdan o'zi chiqib ketadi. Istisno: anonim admin qo'shgan bo'lsa qoladi (u sizning adminingiz bo'lishi mumkin), lekin hech narsani kuzatmaydi. Hali ulanmagan oddiy guruhni uning egasi superguruhga aylantirsa, bot uni ham begona deb o'ylab chiqib ketishi mumkin: botni qayta qo'shib, `/set_group` yuboring.
 5. Oddiy guruh superguruhga aylansa chat ID o'zgaradi: bot yangisiga o'zi o'tadi va xabar beradi.
+
+## 14. Bot profil rasmi (Avatar) va BotFather sozlamalari
+
+Loyiha ishga tushganda `TelegramBotLifecycleRunner` quyidagilarni Telegram Bot API orqali **avtomatik** sozlaydi (`TELEGRAM_REGISTER_BOT_COMMANDS=true` bo'lganda):
+- `setMyCommands` — shaxsiy chatlar uchun ixcham (`/start`, `/help`), admin chat uchun to'liq buyruqlar menyusi;
+- `setMyShortDescription` — profil "About" qisqa tavsifi;
+- `setMyDescription` — yangi foydalanuvchi `START` bosishidan oldin ko'radigan "What can this bot do?" ekrani.
+
+**Bot profil rasmini yuklash (Bot API avatar yuklashni qo'llab-quvvatlamagani uchun 1 marta `@BotFather` orqali qilinadi):**
+1. Tayyor yuqori sifatli avatarlar `docs/assets/` papkasida joylashgan:
+   - `docs/assets/posbon-avatar-1024.png` (`1024×1024`, tavsiya etiladi)
+   - `docs/assets/posbon-avatar-512.png` (`512×512`)
+   - `docs/assets/posbon-avatar.svg` (vektor manba, Web Admin Panelda favicon va brend belgisi sifatida ham ishlatiladi)
+2. Telegramda `@BotFather` ga kiring va `/setuserpic` buyrug'ini yuboring.
+3. `@PosbonOnlineBot` ni tanlang va `docs/assets/posbon-avatar-1024.png` faylini **rasm (Photo)** sifatida yuboring.
+4. Ixtiyoriy ravishda `/setname` orqali ko'rinadigan nomni `PosbonOnlineBot · Anti-Userbot` qilib qo'yish mumkin.
+5. Guruhda barcha xabarlarni o'qishi uchun `@BotFather` -> `/setprivacy` -> `@PosbonOnlineBot` -> **Disable** holatida bo'lishi shart.

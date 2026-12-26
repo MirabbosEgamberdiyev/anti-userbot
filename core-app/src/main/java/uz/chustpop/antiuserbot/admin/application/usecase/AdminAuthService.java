@@ -49,12 +49,25 @@ public class AdminAuthService {
 
     @Transactional
     public IssuedCode issueOneTimeCode(long telegramUserId, String role) {
-        String normalizedRole = "OWNER".equalsIgnoreCase(role) ? "OWNER" : "ADMIN";
+        String normalizedRole = normalizeRole(role);
         String rawCode = generateCode();
         Instant now = clock.instant();
         Instant expiresAt = now.plus(Duration.ofMinutes(properties.ops().loginCodeTtlMinutes()));
         codeRepository.insertCode(sha256(rawCode), telegramUserId, normalizedRole, expiresAt, now);
         return new IssuedCode(rawCode, normalizedRole, expiresAt);
+    }
+
+    private static String normalizeRole(String role) {
+        if (role == null || role.isBlank()) {
+            return "ADMIN";
+        }
+        return switch (role.trim().toUpperCase(java.util.Locale.ROOT)) {
+            case "OWNER" -> "OWNER";
+            case "VIEWER" -> "VIEWER";
+            case "CLIENT_ADMIN" -> "CLIENT_ADMIN";
+            case "CLIENT_VIEWER" -> "CLIENT_VIEWER";
+            default -> "ADMIN";
+        };
     }
 
     @Transactional

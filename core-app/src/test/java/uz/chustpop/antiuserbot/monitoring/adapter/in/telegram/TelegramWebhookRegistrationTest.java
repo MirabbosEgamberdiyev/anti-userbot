@@ -1,10 +1,12 @@
 package uz.chustpop.antiuserbot.monitoring.adapter.in.telegram;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -20,15 +22,18 @@ import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
 class TelegramWebhookRegistrationTest {
 
     private static final String SET_WEBHOOK = "/bottoken/setWebhook";
+    private static final String SET_COMMANDS = "/bottoken/setMyCommands";
+    private static final String SET_SHORT_DESC = "/bottoken/setMyShortDescription";
+    private static final String SET_DESC = "/bottoken/setMyDescription";
 
     private final WireMockServer telegram = new WireMockServer(wireMockConfig().dynamicPort());
+    private AntiUserbotProperties.TelegramProperties settings;
     private TelegramBotLifecycleRunner runner;
 
     @BeforeEach
     void start() {
         telegram.start();
-        AntiUserbotProperties.TelegramProperties settings =
-                mock(AntiUserbotProperties.TelegramProperties.class);
+        settings = mock(AntiUserbotProperties.TelegramProperties.class);
         when(settings.apiBaseUrl()).thenReturn(telegram.baseUrl());
         when(settings.botToken()).thenReturn("token");
         when(settings.webhookSecretToken()).thenReturn("secret");
@@ -57,7 +62,38 @@ class TelegramWebhookRegistrationTest {
         runner.retryWebhookRegistration();
         runner.retryWebhookRegistration();
 
-        telegram.verify(3, postRequestedFor(urlPathEqualTo(SET_WEBHOOK)));
+        telegram.verify(
+                3,
+                postRequestedFor(urlPathEqualTo(SET_WEBHOOK))
+                        .withRequestBody(containing("channel_post"))
+                        .withRequestBody(containing("edited_channel_post")));
+    }
+
+    @Test
+    void startupConfiguresBotCommandsAndProfileDescriptionsWithinTelegramLimits() {
+        assertThat(TelegramBotLifecycleRunner.SHORT_DESCRIPTION.length()).isLessThanOrEqualTo(120);
+        assertThat(TelegramBotLifecycleRunner.FULL_DESCRIPTION.length()).isLessThanOrEqualTo(512);
+
+        when(settings.registerBotCommands()).thenReturn(true);
+        when(settings.adminChatId()).thenReturn(-100999L);
+        telegram.stubFor(post(urlPathEqualTo(SET_WEBHOOK)).willReturn(aResponse().withStatus(200)));
+        telegram.stubFor(
+                post(urlPathEqualTo(SET_COMMANDS)).willReturn(aResponse().withStatus(200)));
+        telegram.stubFor(
+                post(urlPathEqualTo(SET_SHORT_DESC)).willReturn(aResponse().withStatus(200)));
+        telegram.stubFor(post(urlPathEqualTo(SET_DESC)).willReturn(aResponse().withStatus(200)));
+
+        runner.onApplicationReady();
+
+        telegram.verify(2, postRequestedFor(urlPathEqualTo(SET_COMMANDS)));
+        telegram.verify(
+                1,
+                postRequestedFor(urlPathEqualTo(SET_SHORT_DESC))
+                        .withRequestBody(containing("short_description")));
+        telegram.verify(
+                1,
+                postRequestedFor(urlPathEqualTo(SET_DESC))
+                        .withRequestBody(containing("PosbonOnlineBot")));
     }
 
     private void answer(int status) {

@@ -2,6 +2,7 @@ package uz.chustpop.antiuserbot.externalsource.application.usecase;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -42,6 +43,24 @@ public class ManageExternalSourcesService implements ManageExternalSourcesUseCas
 
     @Override
     @Transactional(readOnly = true)
+    public List<ExternalSourceView> listForChat(UUID monitoredChatId) {
+        if (monitoredChatId == null) {
+            return listAll();
+        }
+        return repository.findForChat(monitoredChatId).stream()
+                .filter(src -> src.status() != ExternalSourceStatus.REMOVED)
+                .map(ManageExternalSourcesService::toView)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ExternalSourceView> findById(UUID id) {
+        return repository.findById(id).map(ManageExternalSourcesService::toView);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<ExternalSourceView> listActive() {
         return repository.findByStatus(ExternalSourceStatus.ACTIVE).stream()
                 .map(ManageExternalSourcesService::toView)
@@ -53,12 +72,13 @@ public class ManageExternalSourcesService implements ManageExternalSourcesUseCas
     public ExternalSourceView registerOrReactivate(RegisterExternalSourceCommand command) {
         refuseWatchedGroup(command.telegramChatId());
         ExternalSource saved =
-                repository.upsert(
+                repository.upsertForChat(
                         UuidV7.generate(clock),
+                        command.monitoredChatId(),
                         command.telegramChatId(),
                         command.username(),
                         command.title(),
-                        ExternalSourceType.valueOf(command.sourceType().toUpperCase()),
+                        ExternalSourceType.valueOf(command.sourceType().toUpperCase(Locale.ROOT)),
                         command.inviteLink(),
                         clock.instant());
         return toView(saved);
@@ -68,17 +88,15 @@ public class ManageExternalSourcesService implements ManageExternalSourcesUseCas
     @Transactional
     public ExternalSourceView updateStatus(
             UUID id, String newStatus, Optional<Long> expectedVersion) {
-        if (ExternalSourceStatus.valueOf(newStatus.toUpperCase()) == ExternalSourceStatus.ACTIVE) {
+        ExternalSourceStatus targetStatus =
+                ExternalSourceStatus.valueOf(newStatus.toUpperCase(Locale.ROOT));
+        if (targetStatus == ExternalSourceStatus.ACTIVE) {
             repository
                     .findById(id)
                     .ifPresent(source -> refuseWatchedGroup(source.telegramChatId()));
         }
         ExternalSource updated =
-                repository.updateStatus(
-                        id,
-                        ExternalSourceStatus.valueOf(newStatus.toUpperCase()),
-                        expectedVersion,
-                        clock.instant());
+                repository.updateStatus(id, targetStatus, expectedVersion, clock.instant());
         return toView(updated);
     }
 
@@ -98,6 +116,7 @@ public class ManageExternalSourcesService implements ManageExternalSourcesUseCas
     private static ExternalSourceView toView(ExternalSource source) {
         return new ExternalSourceView(
                 source.id(),
+                source.monitoredChatId(),
                 source.telegramChatId(),
                 source.username(),
                 source.title(),

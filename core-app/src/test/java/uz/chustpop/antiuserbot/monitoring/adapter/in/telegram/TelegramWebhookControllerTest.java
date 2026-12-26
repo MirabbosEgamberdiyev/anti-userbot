@@ -35,6 +35,7 @@ class TelegramWebhookControllerTest {
                                 -1001L,
                                 -1002L,
                                 List.of(1L),
+                                List.of(1L),
                                 1000L,
                                 null,
                                 false,

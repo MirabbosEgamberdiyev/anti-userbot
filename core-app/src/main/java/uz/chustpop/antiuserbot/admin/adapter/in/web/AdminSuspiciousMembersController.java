@@ -23,6 +23,8 @@ import uz.chustpop.antiuserbot.admin.adapter.in.security.JwtPrincipalClaims;
 import uz.chustpop.antiuserbot.admin.adapter.out.persistence.ApiIdempotencyPersistenceAdapter;
 import uz.chustpop.antiuserbot.admin.adapter.out.persistence.ApiIdempotencyPersistenceAdapter.Reservation;
 import uz.chustpop.antiuserbot.admin.adapter.out.persistence.ApiIdempotencyPersistenceAdapter.State;
+import uz.chustpop.antiuserbot.admin.application.usecase.ChatAccessAuthorizationService;
+import uz.chustpop.antiuserbot.admin.application.usecase.ChatAccessAuthorizationService.AccessibleChat;
 import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort;
 import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort.SuspiciousMemberDetail;
 import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort.SuspiciousMemberPage;
@@ -40,6 +42,7 @@ public class AdminSuspiciousMembersController {
     private final DetectionQueryPort detectionQueryPort;
     private final ModerationHistoryQueryPort moderationHistoryQueryPort;
     private final ExecuteModerationDecisionUseCase moderationUseCase;
+    private final ChatAccessAuthorizationService authorizationService;
     private final ApiIdempotencyPersistenceAdapter idempotencyStore;
     private final ObjectMapper objectMapper;
 
@@ -47,28 +50,40 @@ public class AdminSuspiciousMembersController {
             DetectionQueryPort detectionQueryPort,
             ModerationHistoryQueryPort moderationHistoryQueryPort,
             ExecuteModerationDecisionUseCase moderationUseCase,
+            ChatAccessAuthorizationService authorizationService,
             ApiIdempotencyPersistenceAdapter idempotencyStore,
             ObjectMapper objectMapper) {
         this.detectionQueryPort = detectionQueryPort;
         this.moderationHistoryQueryPort = moderationHistoryQueryPort;
         this.moderationUseCase = moderationUseCase;
+        this.authorizationService = authorizationService;
         this.idempotencyStore = idempotencyStore;
         this.objectMapper = objectMapper;
     }
 
     @GetMapping
     public SuspiciousMemberPage listSuspiciousMembers(
+            @RequestParam(required = false) UUID chatId,
             @RequestParam(required = false) String level,
             @RequestParam(required = false) String cursor,
-            @RequestParam(defaultValue = "20") int limit) {
-        return detectionQueryPort.listSuspiciousMembers(level, cursor, limit);
+            @RequestParam(defaultValue = "20") int limit,
+            @AuthenticationPrincipal Jwt jwt) {
+        UUID scopedChat = resolveReadableChat(chatId, jwt);
+        return scopedChat != null
+                ? detectionQueryPort.listSuspiciousMembersForChat(scopedChat, level, cursor, limit)
+                : detectionQueryPort.listSuspiciousMembers(level, cursor, limit);
     }
 
     @GetMapping("/{telegramUserId}")
     public ResponseEntity<MemberFullDetailResponse> getMemberDetail(
-            @PathVariable long telegramUserId) {
+            @PathVariable long telegramUserId,
+            @RequestParam(required = false) UUID chatId,
+            @AuthenticationPrincipal Jwt jwt) {
+        UUID scopedChat = resolveReadableChat(chatId, jwt);
         Optional<SuspiciousMemberDetail> detailOpt =
-                detectionQueryPort.getMemberDetail(telegramUserId);
+                scopedChat != null
+                        ? detectionQueryPort.getMemberDetailForChat(scopedChat, telegramUserId)
+                        : detectionQueryPort.getMemberDetail(telegramUserId);
         if (detailOpt.isEmpty()) {
             return ResponseEntity.notFound().build();
         }
@@ -81,9 +96,11 @@ public class AdminSuspiciousMembersController {
     @PostMapping("/{telegramUserId}/decisions")
     public ResponseEntity<DecisionResult> applyDecision(
             @PathVariable long telegramUserId,
+            @RequestParam(required = false) UUID chatId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody ModerationDecisionRequest request) {
+        UUID scopedChat = resolveWritableChat(chatId, jwt);
         String path = "/api/v1/suspicious-members/" + telegramUserId + "/decisions";
         InvalidIdempotencyKeyException.requireValid(idempotencyKey);
         Reservation reservation =
@@ -100,20 +117,24 @@ public class AdminSuspiciousMembersController {
         Long actorTelegramId = extractTelegramUserIdClaim(jwt);
         String actorName = jwt != null && jwt.getSubject() != null ? jwt.getSubject() : "api-admin";
         String actorRole = JwtPrincipalClaims.highestRole(jwt, "ADMIN");
+        boolean verifyTgAdmin =
+                actorTelegramId != null && authorizationService.isGlobalRole(actorRole);
 
         DecisionResult result;
         try {
             result =
                     moderationUseCase.execute(
                             new ModerationCommand(
+                                    scopedChat,
                                     telegramUserId,
                                     request.adminAlertId(),
                                     request.decision(),
+                                    request.durationHours(),
                                     actorTelegramId,
                                     actorName,
                                     actorRole,
                                     request.reason(),
-                                    actorTelegramId != null));
+                                    verifyTgAdmin));
         } catch (RuntimeException ex) {
             idempotencyStore.release(reservation);
             throw ex;
@@ -123,11 +144,47 @@ public class AdminSuspiciousMembersController {
         if (status.is2xxSuccessful()) {
             idempotencyStore.complete(reservation, status.value(), result);
         } else {
-            // A decision that could not be applied (member left, Telegram error, ...) is not
-            // cached, so the same request can be retried once the cause is fixed.
             idempotencyStore.release(reservation);
         }
         return ResponseEntity.status(status).body(result);
+    }
+
+    private UUID resolveReadableChat(UUID chatId, Jwt jwt) {
+        String role = JwtPrincipalClaims.highestRole(jwt, "VIEWER");
+        Long tgId = JwtPrincipalClaims.telegramUserId(jwt);
+        if (chatId != null) {
+            authorizationService.requireReadAccess(chatId, role, tgId);
+            return chatId;
+        }
+        if (authorizationService.isGlobalRole(role)) {
+            return null;
+        }
+        List<AccessibleChat> accessible = authorizationService.listAccessibleChats(role, tgId);
+        if (accessible.isEmpty()) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "No active chat access");
+        }
+        return accessible.getFirst().chat().id();
+    }
+
+    private UUID resolveWritableChat(UUID chatId, Jwt jwt) {
+        String role = JwtPrincipalClaims.highestRole(jwt, "VIEWER");
+        Long tgId = JwtPrincipalClaims.telegramUserId(jwt);
+        if (chatId != null) {
+            authorizationService.requireWriteAccess(chatId, role, tgId);
+            return chatId;
+        }
+        if (authorizationService.isGlobalRole(role)) {
+            return null;
+        }
+        List<AccessibleChat> accessible = authorizationService.listAccessibleChats(role, tgId);
+        if (accessible.isEmpty()) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "No active chat access");
+        }
+        UUID first = accessible.getFirst().chat().id();
+        authorizationService.requireWriteAccess(first, role, tgId);
+        return first;
     }
 
     static HttpStatus statusFor(DecisionResult result) {
@@ -170,7 +227,10 @@ public class AdminSuspiciousMembersController {
     }
 
     public record ModerationDecisionRequest(
-            @NotNull DecisionAction decision, UUID adminAlertId, String reason) {}
+            @NotNull DecisionAction decision,
+            UUID adminAlertId,
+            Integer durationHours,
+            String reason) {}
 
     public record MemberFullDetailResponse(
             SuspiciousMemberDetail account, List<ModerationDecisionView> decisions) {}

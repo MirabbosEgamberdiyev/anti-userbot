@@ -9,19 +9,47 @@ public interface ExecuteModerationDecisionUseCase {
     enum DecisionAction {
         BAN,
         UNBAN,
+        MUTE,
+        UNMUTE,
+        KICK,
         WATCH,
         FALSE_POSITIVE
     }
 
     record ModerationCommand(
+            UUID monitoredChatId,
             long targetTelegramUserId,
             UUID adminAlertId,
             DecisionAction action,
+            Integer durationHours,
             Long actorTelegramUserId,
             String actorDisplayName,
             String actorRole,
             String reason,
-            boolean verifyTelegramAdmin) {}
+            boolean verifyTelegramAdmin) {
+
+        public ModerationCommand(
+                long targetTelegramUserId,
+                UUID adminAlertId,
+                DecisionAction action,
+                Long actorTelegramUserId,
+                String actorDisplayName,
+                String actorRole,
+                String reason,
+                boolean verifyTelegramAdmin) {
+            this(
+                    null,
+                    targetTelegramUserId,
+                    adminAlertId,
+                    action,
+                    null,
+                    actorTelegramUserId,
+                    actorDisplayName,
+                    actorRole,
+                    reason,
+                    verifyTelegramAdmin);
+        }
+    }
 
     record DecisionResult(
             boolean applied,

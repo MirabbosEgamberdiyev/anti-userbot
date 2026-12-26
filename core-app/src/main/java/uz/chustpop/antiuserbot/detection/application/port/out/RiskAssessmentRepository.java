@@ -32,7 +32,16 @@ public interface RiskAssessmentRepository {
 
     SuspiciousMemberPage findSuspiciousMembers(String levelFilter, String cursor, int limit);
 
+    default SuspiciousMemberPage findSuspiciousMembersForChat(
+            UUID monitoredChatId, String levelFilter, String cursor, int limit) {
+        return findSuspiciousMembers(levelFilter, cursor, limit);
+    }
+
     List<RiskSnapshot> findHistory(UUID memberId);
 
     DetectionStats computeStats(Instant from, Instant to);
+
+    default DetectionStats computeStatsForChat(UUID monitoredChatId, Instant from, Instant to) {
+        return computeStats(from, to);
+    }
 }

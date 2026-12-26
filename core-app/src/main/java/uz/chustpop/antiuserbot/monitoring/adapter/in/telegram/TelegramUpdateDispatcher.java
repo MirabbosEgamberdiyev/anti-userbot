@@ -110,16 +110,22 @@ public class TelegramUpdateDispatcher {
             log.debug("Skipped duplicate Telegram updateId={}", payload.updateId());
             return;
         }
-        if (isCommandMessage(payload.message())) {
+        if (isAdminOrPrivateMessage(payload.message())) {
             TelegramMessage msg = payload.message();
+            TelegramUpdatePayload.TelegramChat forwarded = msg.forwardedChat();
+            String text = msg.effectiveText() != null ? msg.effectiveText().trim() : "";
             eventPublisher.publishEvent(
                     new AdminChatCommandEvent(
                             msg.chat().id(),
                             msg.from().id(),
                             msg.from().username(),
                             msg.messageId(),
-                            msg.effectiveText().trim(),
-                            clock.instant()));
+                            text,
+                            clock.instant(),
+                            forwarded != null ? forwarded.id() : null,
+                            forwarded != null ? forwarded.title() : null,
+                            forwarded != null ? forwarded.username() : null,
+                            forwarded != null ? forwarded.type() : null));
         }
     }
 
@@ -134,10 +140,13 @@ public class TelegramUpdateDispatcher {
     private void publishBotMembership(ChatMemberUpdated mcm) {
         Long chatId = mcm.chat() != null ? mcm.chat().id() : null;
         String title = mcm.chat() != null ? mcm.chat().title() : null;
+        String chatUsername = mcm.chat() != null ? mcm.chat().username() : null;
         String type = mcm.chat() != null ? mcm.chat().type() : null;
         String status = mcm.newChatMember() != null ? mcm.newChatMember().status() : null;
         String oldStatus = mcm.oldChatMember() != null ? mcm.oldChatMember().status() : null;
         Long actorId = mcm.from() != null ? mcm.from().id() : null;
+        String actorUsername = mcm.from() != null ? mcm.from().username() : null;
+        String actorName = formatDisplayName(mcm.from());
         log.info(
                 "Observed bot membership update chatId={} type={} status={} oldStatus={}",
                 chatId,
@@ -147,25 +156,51 @@ public class TelegramUpdateDispatcher {
         if (chatId != null && status != null) {
             eventPublisher.publishEvent(
                     new BotMembershipUpdatedEvent(
-                            chatId, title, type, status, actorId, clock.instant(), oldStatus));
+                            chatId,
+                            title,
+                            type,
+                            status,
+                            actorId,
+                            clock.instant(),
+                            oldStatus,
+                            chatUsername,
+                            actorUsername,
+                            actorName));
         }
     }
 
+    private static String formatDisplayName(TelegramUser user) {
+        if (user == null) {
+            return null;
+        }
+        String first = user.firstName() != null ? user.firstName().trim() : "";
+        String last = user.lastName() != null ? user.lastName().trim() : "";
+        String combined = (first + " " + last).trim();
+        return combined.isEmpty() ? null : combined;
+    }
+
     /**
-     * Slash commands from the admin chat or from any private chat. Authorization (configured admin
-     * ids) is enforced by the command handler, which also warns unauthorized users.
+     * Slash commands, plain-text replies, or forwarded messages from the admin chat or any private
+     * chat (for admin and active client interactive prompts). Authorization is enforced by the
+     * command handler; strangers sending plain text are silently ignored.
      */
-    private boolean isCommandMessage(TelegramMessage msg) {
-        return msg != null
-                && msg.chat() != null
-                && msg.chat().id() != null
-                && (Objects.equals(msg.chat().id(), properties.telegram().adminChatId())
-                        || "private".equalsIgnoreCase(msg.chat().type()))
-                && msg.from() != null
-                && msg.from().id() != null
-                && !Boolean.TRUE.equals(msg.from().isBot())
-                && msg.effectiveText() != null
-                && msg.effectiveText().trim().startsWith("/");
+    private boolean isAdminOrPrivateMessage(TelegramMessage msg) {
+        if (msg == null
+                || msg.chat() == null
+                || msg.chat().id() == null
+                || msg.from() == null
+                || msg.from().id() == null
+                || Boolean.TRUE.equals(msg.from().isBot())) {
+            return false;
+        }
+        String text = msg.effectiveText();
+        boolean isSlash = text != null && text.trim().startsWith("/");
+        boolean hasText = text != null && !text.isBlank();
+        if (Objects.equals(msg.chat().id(), properties.telegram().adminChatId())) {
+            return isSlash || hasText || msg.forwardedChat() != null;
+        }
+        return "private".equalsIgnoreCase(msg.chat().type())
+                && (isSlash || hasText || msg.forwardedChat() != null);
     }
 
     private void dispatchCallback(long updateId, CallbackQuery cq) {
@@ -195,6 +230,16 @@ public class TelegramUpdateDispatcher {
         if (payload.editedMessage() != null) {
             return fromMessage(
                     payload.updateId(), UpdateKind.EDITED_MESSAGE, payload.editedMessage(), now);
+        }
+        if (payload.channelPost() != null) {
+            return fromMessage(payload.updateId(), UpdateKind.MESSAGE, payload.channelPost(), now);
+        }
+        if (payload.editedChannelPost() != null) {
+            return fromMessage(
+                    payload.updateId(),
+                    UpdateKind.EDITED_MESSAGE,
+                    payload.editedChannelPost(),
+                    now);
         }
         if (payload.chatMember() != null) {
             ChatMemberUpdated cm = payload.chatMember();

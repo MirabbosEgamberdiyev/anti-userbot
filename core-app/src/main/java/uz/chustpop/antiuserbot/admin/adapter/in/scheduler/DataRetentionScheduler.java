@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import uz.chustpop.antiuserbot.admin.application.usecase.MonitoredChatOnboardingService;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
 
 /**
@@ -31,16 +32,19 @@ public class DataRetentionScheduler {
     private final JdbcTemplate jdbcTemplate;
     private final AntiUserbotProperties properties;
     private final MeterRegistry meterRegistry;
+    private final MonitoredChatOnboardingService onboardingService;
     private final Clock clock;
 
     public DataRetentionScheduler(
             JdbcTemplate jdbcTemplate,
             AntiUserbotProperties properties,
             MeterRegistry meterRegistry,
+            MonitoredChatOnboardingService onboardingService,
             Clock clock) {
         this.jdbcTemplate = jdbcTemplate;
         this.properties = properties;
         this.meterRegistry = meterRegistry;
+        this.onboardingService = onboardingService;
         this.clock = clock;
     }
 
@@ -163,6 +167,9 @@ public class DataRetentionScheduler {
                 jdbcTemplate.queryForObject(
                         "SELECT purge_expired_evidence(?)", Integer.class, evidenceCutoff);
         deleted.put("evidence", evidence == null ? 0 : evidence);
+        deleted.put(
+                "stale_pending_chats",
+                onboardingService.cleanupStalePendingApprovals(Duration.ofDays(7)));
 
         deleted.forEach(
                 (table, count) ->

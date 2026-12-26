@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="PosbonOnlineBot">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#172A4A"/>
+      <stop offset="58%" stop-color="#0D1729"/>
+      <stop offset="100%" stop-color="#070C16"/>
+    </radialGradient>
+    <linearGradient id="shieldBorder" x1="18%" y1="10%" x2="82%" y2="92%">
+      <stop offset="0%" stop-color="#4CC9FF"/>
+      <stop offset="52%" stop-color="#2596FF"/>
+      <stop offset="100%" stop-color="#12B76A"/>
+    </linearGradient>
+    <linearGradient id="shieldFill" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#1B355B"/>
+      <stop offset="100%" stop-color="#0C172B"/>
+    </linearGradient>
+    <linearGradient id="shieldFacet" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#12B76A" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="eyeStroke" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#7DD3FC"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+    <radialGradient id="pupilGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#34D399" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1024" height="1024" fill="url(#bgGrad)"/>
+
+  <!-- Subtle precision radar rings (safe inside circular Telegram crop) -->
+  <circle cx="512" cy="512" r="424" fill="none" stroke="#38BDF8" stroke-opacity="0.10" stroke-width="2"/>
+  <circle cx="512" cy="512" r="356" fill="none" stroke="#38BDF8" stroke-opacity="0.14" stroke-width="2" stroke-dasharray="10 14"/>
+  <circle cx="512" cy="512" r="286" fill="none" stroke="#12B76A" stroke-opacity="0.12" stroke-width="2"/>
+
+  <!-- Subtle radar sweep wedge -->
+  <path d="M512 512 L512 156 A356 356 0 0 1 785 284 Z" fill="#38BDF8" fill-opacity="0.06"/>
+  <line x1="512" y1="512" x2="785" y2="284" stroke="#38BDF8" stroke-opacity="0.28" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Subtle cardinal ticks -->
+  <g stroke="#4CC9FF" stroke-opacity="0.32" stroke-width="4" stroke-linecap="round">
+    <line x1="512" y1="74" x2="512" y2="104"/>
+    <line x1="512" y1="920" x2="512" y2="950"/>
+    <line x1="74" y1="512" x2="104" y2="512"/>
+    <line x1="920" y1="512" x2="950" y2="512"/>
+  </g>
+
+  <!-- Main Shield Silhouette -->
+  <path d="M512 184 L742 272 C754 277 762 288 762 301 L762 496 C762 664 654 786 524 844 C516 848 508 848 500 844 C370 786 262 664 262 496 L262 301 C262 288 270 277 282 272 Z"
+        fill="url(#shieldFill)" stroke="url(#shieldBorder)" stroke-width="22" stroke-linejoin="round"/>
+
+  <!-- Left faceted highlight -->
+  <path d="M512 206 L512 824 C394 769 286 653 286 496 L286 306 Z" fill="url(#shieldFacet)"/>
+
+  <!-- Inner precision shield rim -->
+  <path d="M512 232 L714 310 L714 494 C714 636 624 742 512 794 C400 742 310 636 310 494 L310 310 Z"
+        fill="none" stroke="#7DD3FC" stroke-opacity="0.20" stroke-width="4" stroke-linejoin="round"/>
+
+  <!-- Sentinel Eye Glow -->
+  <circle cx="512" cy="496" r="142" fill="url(#pupilGlow)"/>
+
+  <!-- Minimalist Sentinel Eye Contour -->
+  <path d="M356 496 C398 422 454 388 512 388 C570 388 626 422 668 496 C626 570 570 604 512 604 C454 604 398 570 356 496 Z"
+        fill="#0A1426" stroke="url(#eyeStroke)" stroke-width="18" stroke-linejoin="round"/>
+
+  <!-- Radar Iris Ring -->
+  <circle cx="512" cy="496" r="68" fill="#0F2942" stroke="#38BDF8" stroke-width="12"/>
+  <circle cx="512" cy="496" r="32" fill="#12B76A"/>
+  <circle cx="532" cy="476" r="12" fill="#ECFEFF"/>
+
+  <!-- Bottom protection chevron accent -->
+  <path d="M446 664 L512 712 L578 664" fill="none" stroke="#34D399" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

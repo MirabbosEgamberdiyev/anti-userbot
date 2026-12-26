@@ -13,6 +13,10 @@ import uz.chustpop.antiuserbot.alerting.application.port.in.AdminNotificationPor
 import uz.chustpop.antiuserbot.alerting.application.port.out.OutboxTaskRepository;
 import uz.chustpop.antiuserbot.alerting.application.port.out.OutboxTaskRepository.OutboxStats;
 import uz.chustpop.antiuserbot.alerting.application.port.out.TelegramMessagingClient;
+import uz.chustpop.antiuserbot.alerting.application.port.out.TelegramMessagingClient.EditMessageCommand;
+import uz.chustpop.antiuserbot.alerting.application.port.out.TelegramMessagingClient.InlineButton;
+import uz.chustpop.antiuserbot.alerting.application.port.out.TelegramMessagingClient.TelegramSendResult;
+import uz.chustpop.antiuserbot.alerting.domain.AdminPanelLink;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
 import uz.chustpop.antiuserbot.shared.domain.UuidV7;
 
@@ -42,6 +46,12 @@ public class AdminNotificationService implements AdminNotificationPort {
     @Transactional
     public void sendToAdminChat(String text) {
         sendToChat(properties.telegram().adminChatId(), text, List.of());
+    }
+
+    @Override
+    @Transactional
+    public void sendToAdminChat(String text, List<List<NoticeButton>> buttons) {
+        sendToChat(properties.telegram().adminChatId(), text, buttons);
     }
 
     @Override
@@ -95,6 +105,46 @@ public class AdminNotificationService implements AdminNotificationPort {
         }
         outboxRepository.enqueue(
                 UuidV7.generate(clock), "SEND_NOTICE", UuidV7.generate(clock), payload, now);
+    }
+
+    @Override
+    @Transactional
+    public void editChatMessage(
+            long chatId, long messageId, String text, List<List<NoticeButton>> buttons) {
+        if (messageId <= 0L) {
+            sendToChat(chatId, text, buttons);
+            return;
+        }
+        List<List<InlineButton>> keyboard = toInlineKeyboard(buttons);
+        TelegramSendResult result =
+                messagingClient.editMessageText(
+                        new EditMessageCommand(chatId, messageId, text, keyboard));
+        if (result instanceof TelegramSendResult.Sent
+                || result instanceof TelegramSendResult.NotModified) {
+            return;
+        }
+        sendToChat(chatId, text, buttons);
+    }
+
+    private static List<List<InlineButton>> toInlineKeyboard(List<List<NoticeButton>> buttons) {
+        if (buttons == null || buttons.isEmpty()) {
+            return List.of();
+        }
+        List<List<InlineButton>> rows = new ArrayList<>();
+        for (List<NoticeButton> row : buttons) {
+            List<InlineButton> mapped = new ArrayList<>();
+            for (NoticeButton button : row) {
+                if (button.callbackData() != null) {
+                    mapped.add(InlineButton.callback(button.text(), button.callbackData()));
+                } else if (button.url() != null && AdminPanelLink.isPublicHttps(button.url())) {
+                    mapped.add(InlineButton.link(button.text(), button.url()));
+                }
+            }
+            if (!mapped.isEmpty()) {
+                rows.add(List.copyOf(mapped));
+            }
+        }
+        return List.copyOf(rows);
     }
 
     @Override

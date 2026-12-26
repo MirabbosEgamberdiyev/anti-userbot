@@ -56,7 +56,7 @@ class AppendOnlyPrivilegeIT {
                         id, telegram_user_id, membership_status, first_seen_at, last_seen_at,
                         created_at, updated_at, version
                     ) VALUES ('%s', 888777666, 'MEMBER', now(), now(), now(), now(), 0)
-                    ON CONFLICT (telegram_user_id) DO NOTHING
+                    ON CONFLICT DO NOTHING
                     """
                             .formatted(memberId));
 

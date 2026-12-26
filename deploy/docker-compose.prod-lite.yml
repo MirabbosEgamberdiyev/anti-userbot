@@ -1,0 +1,151 @@
+name: anti-userbot
+
+# Minimal-disk, zero-log production stack for small Linux VPS deployments:
+# - Only PostgreSQL 16 (alpine) + core-app run by default.
+# - monitor-worker is opt-in via `--profile tdlib` (enable only when TDLIB_ENABLED=true).
+# - Prometheus, Grafana, and Alertmanager are omitted to save disk and RAM.
+# - Docker container log driver is `none`, PostgreSQL statement logging is off, and core-app logs
+#   only WARN/ERROR so logs never fill the disk.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: anti-userbot-postgres
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - log_statement=none
+      - -c
+      - log_min_duration_statement=-1
+      - -c
+      - log_connections=off
+      - -c
+      - log_disconnections=off
+      - -c
+      - log_checkpoints=off
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - max_wal_size=256MB
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-anti_userbot}
+      POSTGRES_USER: ${POSTGRES_USER:-anti_userbot_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      APP_DB_USER: ${APP_DB_USER:-anti_userbot_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init-roles.sh:/docker-entrypoint-initdb.d/01-init-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-anti_userbot_owner} -d ${POSTGRES_DB:-anti_userbot}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 128
+    logging:
+      driver: "none"
+
+  core-app:
+    image: anti-userbot-core-app:prod
+    container_name: anti-userbot-core
+    restart: unless-stopped
+    stop_grace_period: 40s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-anti_userbot}
+      SPRING_DATASOURCE_USERNAME: ${APP_DB_USER:-anti_userbot_app}
+      SPRING_DATASOURCE_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+      SPRING_FLYWAY_USER: ${POSTGRES_USER:-anti_userbot_owner}
+      SPRING_FLYWAY_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      MANAGEMENT_SERVER_PORT: "8090"
+      LOGGING_LEVEL_ROOT: "ERROR"
+      LOGGING_LEVEL_UZ_CHUSTPOP_ANTIUSERBOT: "WARN"
+      TELEGRAM_API_BASE_URL: ${TELEGRAM_API_BASE_URL:-https://api.telegram.org}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in .env}
+      TELEGRAM_WEBHOOK_SECRET_TOKEN: ${TELEGRAM_WEBHOOK_SECRET_TOKEN:?set TELEGRAM_WEBHOOK_SECRET_TOKEN in .env}
+      TELEGRAM_MONITORED_GROUP_ID: ${TELEGRAM_MONITORED_GROUP_ID:-0}
+      TELEGRAM_ADMIN_CHAT_ID: ${TELEGRAM_ADMIN_CHAT_ID:?set TELEGRAM_ADMIN_CHAT_ID in .env}
+      TELEGRAM_ADMIN_USER_IDS: ${TELEGRAM_ADMIN_USER_IDS:?set TELEGRAM_ADMIN_USER_IDS in .env}
+      TELEGRAM_OWNER_USER_IDS: ${TELEGRAM_OWNER_USER_IDS:-}
+      TELEGRAM_MIN_SEND_INTERVAL_MS: ${TELEGRAM_MIN_SEND_INTERVAL_MS:-1000}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}
+      PHONE_ENCRYPTION_KEY_BASE64: ${PHONE_ENCRYPTION_KEY_BASE64:?set PHONE_ENCRYPTION_KEY_BASE64 in .env}
+      PHONE_HMAC_KEY_BASE64: ${PHONE_HMAC_KEY_BASE64:?set PHONE_HMAC_KEY_BASE64 in .env}
+      CALLBACK_HMAC_KEY_BASE64: ${CALLBACK_HMAC_KEY_BASE64:?set CALLBACK_HMAC_KEY_BASE64 in .env}
+      OAUTH2_JWT_ISSUER_URI: ${OAUTH2_JWT_ISSUER_URI:-}
+      OAUTH2_JWT_JWK_SET_URI: ${OAUTH2_JWT_JWK_SET_URI:-}
+      JWT_HMAC_SECRET_BASE64: ${JWT_HMAC_SECRET_BASE64:-}
+      ADMIN_PANEL_BASE_URL: ${ADMIN_PANEL_BASE_URL:-}
+      TELEGRAM_POLLING_ENABLED: ${TELEGRAM_POLLING_ENABLED:-true}
+      TELEGRAM_WEBHOOK_PUBLIC_URL: ${TELEGRAM_WEBHOOK_PUBLIC_URL:-}
+      TELEGRAM_REGISTER_BOT_COMMANDS: ${TELEGRAM_REGISTER_BOT_COMMANDS:-true}
+      MONITOR_WORKER_BASE_URL: ${MONITOR_WORKER_BASE_URL:-http://monitor-worker:8081}
+      OPENAPI_ENABLED: ${OPENAPI_ENABLED:-false}
+    ports:
+      - "${CORE_APP_BIND_IP:-127.0.0.1}:${CORE_APP_PORT:-18080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8090/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    pids_limit: 256
+    logging:
+      driver: "none"
+
+  monitor-worker:
+    profiles: ["tdlib"]
+    image: anti-userbot-monitor-worker:prod
+    container_name: anti-userbot-worker
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      core-app:
+        condition: service_healthy
+    environment:
+      CORE_APP_BASE_URL: http://core-app:8080
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}
+      MONITOR_WORKER_ID: ${MONITOR_WORKER_ID:-worker-primary}
+      LOGGING_LEVEL_ROOT: "ERROR"
+      LOGGING_LEVEL_UZ_CHUSTPOP_ANTIUSERBOT: "WARN"
+      TDLIB_ENABLED: ${TDLIB_ENABLED:-false}
+      TDLIB_API_ID: ${TDLIB_API_ID:-0}
+      TDLIB_API_HASH: ${TDLIB_API_HASH:-}
+      TDLIB_PHONE_NUMBER: ${TDLIB_PHONE_NUMBER:-}
+      TDLIB_SESSION_DIR: /var/lib/monitor-worker/tdlib
+    volumes:
+      - tdlib_session:/var/lib/monitor-worker/tdlib
+    expose:
+      - "8081"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    pids_limit: 128
+    logging:
+      driver: "none"
+
+volumes:
+  postgres_data:
+  tdlib_session:

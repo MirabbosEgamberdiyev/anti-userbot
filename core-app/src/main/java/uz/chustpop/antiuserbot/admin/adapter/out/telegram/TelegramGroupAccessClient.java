@@ -20,6 +20,7 @@ public class TelegramGroupAccessClient implements GroupAccessPort {
     private static final Logger log = LoggerFactory.getLogger(TelegramGroupAccessClient.class);
 
     private final RestClient restClient;
+    private volatile String cachedBotUsername;
 
     public TelegramGroupAccessClient(
             RestClient.Builder restClientBuilder, AntiUserbotProperties properties) {
@@ -42,6 +43,9 @@ public class TelegramGroupAccessClient implements GroupAccessPort {
             BotResponse bot = restClient.get().uri("/getMe").retrieve().body(BotResponse.class);
             if (found == null || found.result() == null || bot == null || bot.result() == null) {
                 throw new GroupAccessUnavailableException("Telegram sent an incomplete answer");
+            }
+            if (bot.result().username() != null && !bot.result().username().isBlank()) {
+                cachedBotUsername = bot.result().username();
             }
             Chat group = found.result();
             MemberResponse member =
@@ -83,6 +87,27 @@ public class TelegramGroupAccessClient implements GroupAccessPort {
                 .toBodilessEntity();
     }
 
+    @Override
+    public Optional<String> botUsername() {
+        String existing = cachedBotUsername;
+        if (existing != null && !existing.isBlank()) {
+            return Optional.of(existing);
+        }
+        try {
+            BotResponse bot = restClient.get().uri("/getMe").retrieve().body(BotResponse.class);
+            if (bot != null
+                    && bot.result() != null
+                    && bot.result().username() != null
+                    && !bot.result().username().isBlank()) {
+                cachedBotUsername = bot.result().username();
+                return Optional.of(cachedBotUsername);
+            }
+        } catch (RestClientException ex) {
+            log.debug("Could not fetch bot username: {}", LogSanitizer.describe(ex));
+        }
+        return Optional.empty();
+    }
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     record ChatResponse(Chat result) {}
 
@@ -93,7 +118,7 @@ public class TelegramGroupAccessClient implements GroupAccessPort {
     record BotResponse(Bot result) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record Bot(long id) {}
+    record Bot(long id, String username) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record MemberResponse(Member result) {}

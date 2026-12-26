@@ -46,29 +46,33 @@ public class ModerationPersistenceAdapter
                 jdbcTemplate.update(
                         """
                 INSERT INTO moderation_decisions (
-                    id, member_id, admin_alert_id, decision_type,
+                    id, monitored_chat_id, member_id, admin_alert_id, decision_type,
                     decided_by_telegram_id, decided_by_actor, reason,
                     is_active_ban, unban_available_until, decided_at,
                     created_at, updated_at, pending_until, version
-                ) VALUES (?, ?, ?, 'BAN', ?, ?, ?, true, ?, ?, ?, ?, ?, 0)
+                ) VALUES (
+                    ?, (SELECT monitored_chat_id FROM members WHERE id = ?),
+                    ?, ?, 'BAN', ?, ?, ?, true, ?, ?, ?, ?, ?, 0
+                )
                 ON CONFLICT (member_id) WHERE is_active_ban = true DO NOTHING
                 """,
                         ps -> {
                             ps.setObject(1, id);
                             ps.setObject(2, memberId);
-                            ps.setObject(3, adminAlertId);
+                            ps.setObject(3, memberId);
+                            ps.setObject(4, adminAlertId);
                             if (decidedByTelegramId != null) {
-                                ps.setLong(4, decidedByTelegramId);
+                                ps.setLong(5, decidedByTelegramId);
                             } else {
-                                ps.setNull(4, Types.BIGINT);
+                                ps.setNull(5, Types.BIGINT);
                             }
-                            ps.setString(5, decidedByActor);
-                            ps.setString(6, reason);
-                            ps.setTimestamp(7, Timestamp.from(unbanAvailableUntil));
-                            ps.setTimestamp(8, ts);
+                            ps.setString(6, decidedByActor);
+                            ps.setString(7, reason);
+                            ps.setTimestamp(8, Timestamp.from(unbanAvailableUntil));
                             ps.setTimestamp(9, ts);
                             ps.setTimestamp(10, ts);
-                            ps.setTimestamp(11, Timestamp.from(pendingUntil));
+                            ps.setTimestamp(11, ts);
+                            ps.setTimestamp(12, Timestamp.from(pendingUntil));
                         });
         return inserted > 0;
     }
@@ -206,31 +210,63 @@ public class ModerationPersistenceAdapter
             String decidedByActor,
             String reason,
             Instant decidedAt) {
+        insertNonBanDecision(
+                id,
+                memberId,
+                adminAlertId,
+                decisionType,
+                null,
+                decidedByTelegramId,
+                decidedByActor,
+                reason,
+                decidedAt);
+    }
+
+    @Override
+    public void insertNonBanDecision(
+            UUID id,
+            UUID memberId,
+            UUID adminAlertId,
+            DecisionType decisionType,
+            Integer durationHours,
+            Long decidedByTelegramId,
+            String decidedByActor,
+            String reason,
+            Instant decidedAt) {
         Timestamp ts = Timestamp.from(decidedAt);
         jdbcTemplate.update(
                 """
                 INSERT INTO moderation_decisions (
-                    id, member_id, admin_alert_id, decision_type,
+                    id, monitored_chat_id, member_id, admin_alert_id, decision_type, duration_hours,
                     decided_by_telegram_id, decided_by_actor, reason,
                     is_active_ban, unban_available_until, decided_at,
                     created_at, updated_at, version
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, false, NULL, ?, ?, ?, 0)
+                ) VALUES (
+                    ?, (SELECT monitored_chat_id FROM members WHERE id = ?),
+                    ?, ?, ?, ?, ?, ?, ?, false, NULL, ?, ?, ?, 0
+                )
                 """,
                 ps -> {
                     ps.setObject(1, id);
                     ps.setObject(2, memberId);
-                    ps.setObject(3, adminAlertId);
-                    ps.setString(4, decisionType.name());
-                    if (decidedByTelegramId != null) {
-                        ps.setLong(5, decidedByTelegramId);
+                    ps.setObject(3, memberId);
+                    ps.setObject(4, adminAlertId);
+                    ps.setString(5, decisionType.name());
+                    if (durationHours != null) {
+                        ps.setInt(6, durationHours);
                     } else {
-                        ps.setNull(5, Types.BIGINT);
+                        ps.setNull(6, Types.INTEGER);
                     }
-                    ps.setString(6, decidedByActor);
-                    ps.setString(7, reason);
-                    ps.setTimestamp(8, ts);
-                    ps.setTimestamp(9, ts);
+                    if (decidedByTelegramId != null) {
+                        ps.setLong(7, decidedByTelegramId);
+                    } else {
+                        ps.setNull(7, Types.BIGINT);
+                    }
+                    ps.setString(8, decidedByActor);
+                    ps.setString(9, reason);
                     ps.setTimestamp(10, ts);
+                    ps.setTimestamp(11, ts);
+                    ps.setTimestamp(12, ts);
                 });
     }
 
@@ -266,8 +302,13 @@ public class ModerationPersistenceAdapter
         Timestamp ts = Timestamp.from(now);
         jdbcTemplate.update(
                 """
-                INSERT INTO whitelist (id, member_id, added_by_actor, reason, active, created_at, updated_at, version)
-                VALUES (?, ?, ?, ?, true, ?, ?, 0)
+                INSERT INTO whitelist (
+                    id, monitored_chat_id, member_id, added_by_actor, reason, active,
+                    created_at, updated_at, version
+                ) VALUES (
+                    ?, (SELECT monitored_chat_id FROM members WHERE id = ?),
+                    ?, ?, ?, true, ?, ?, 0
+                )
                 ON CONFLICT (member_id) DO UPDATE SET
                     added_by_actor = EXCLUDED.added_by_actor,
                     reason = EXCLUDED.reason,
@@ -276,6 +317,7 @@ public class ModerationPersistenceAdapter
                     version = whitelist.version + 1
                 """,
                 id,
+                memberId,
                 memberId,
                 addedByActor,
                 reason,

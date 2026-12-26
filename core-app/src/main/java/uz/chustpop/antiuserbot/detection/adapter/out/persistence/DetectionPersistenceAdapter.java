@@ -38,12 +38,16 @@ public class DetectionPersistenceAdapter implements EvidenceRepository, RiskAsse
                 jdbcTemplate.update(
                         """
                 INSERT INTO evidence (
-                    id, member_id, signal_code, occurred_at, external_link,
+                    id, monitored_chat_id, member_id, signal_code, occurred_at, external_link,
                     summary, details, dedup_key, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?)
+                ) VALUES (
+                    ?, (SELECT monitored_chat_id FROM members WHERE id = ?),
+                    ?, ?, ?, ?, ?, ?::jsonb, ?, ?
+                )
                 ON CONFLICT (member_id, signal_code, dedup_key) DO NOTHING
                 """,
                         ev.id(),
+                        ev.memberId(),
                         ev.memberId(),
                         ev.signalCode().name(),
                         Timestamp.from(ev.occurredAt()),
@@ -147,11 +151,15 @@ public class DetectionPersistenceAdapter implements EvidenceRepository, RiskAsse
         jdbcTemplate.update(
                 """
                 INSERT INTO risk_assessments (
-                    id, member_id, risk_level, risk_score, explanation,
+                    id, monitored_chat_id, member_id, risk_level, risk_score, explanation,
                     is_current, assessed_at, created_at, updated_at, version
-                ) VALUES (?, ?, ?, ?, ?, true, ?, ?, ?, 0)
+                ) VALUES (
+                    ?, (SELECT monitored_chat_id FROM members WHERE id = ?),
+                    ?, ?, ?, ?, true, ?, ?, ?, 0
+                )
                 """,
                 assessmentId,
+                memberId,
                 memberId,
                 level.name(),
                 score,
@@ -164,11 +172,17 @@ public class DetectionPersistenceAdapter implements EvidenceRepository, RiskAsse
     @Override
     public SuspiciousMemberPage findSuspiciousMembers(
             String levelFilter, String cursor, int limit) {
+        return findSuspiciousMembersForChat(null, levelFilter, cursor, limit);
+    }
+
+    @Override
+    public SuspiciousMemberPage findSuspiciousMembersForChat(
+            UUID monitoredChatId, String levelFilter, String cursor, int limit) {
         CursorKey cursorKey = decodeCursor(cursor);
         String normalizedLevel =
-                (levelFilter == null || levelFilter.isBlank()) ? null : levelFilter.toUpperCase();
-        // Built from fixed fragments only (values are always bound), so every variant has its own
-        // plan on the keyset indexes instead of one generic "? IS NULL OR ..." plan.
+                (levelFilter == null || levelFilter.isBlank())
+                        ? null
+                        : levelFilter.toUpperCase(java.util.Locale.ROOT);
         StringBuilder sql =
                 new StringBuilder(
                         """
@@ -180,6 +194,10 @@ public class DetectionPersistenceAdapter implements EvidenceRepository, RiskAsse
                         WHERE r.is_current = true
                         """);
         List<Object> args = new ArrayList<>();
+        if (monitoredChatId != null) {
+            sql.append(" AND m.monitored_chat_id = ?");
+            args.add(monitoredChatId);
+        }
         if (normalizedLevel != null) {
             sql.append(" AND r.risk_level = ?");
             args.add(normalizedLevel);
@@ -278,6 +296,88 @@ public class DetectionPersistenceAdapter implements EvidenceRepository, RiskAsse
         long decided = bans + fps;
         double fpRate = decided > 0 ? (double) fps / decided : 0.0;
 
+        return new DetectionStats(
+                total,
+                highAlerts != null ? highAlerts : 0L,
+                criticalAlerts != null ? criticalAlerts : 0L,
+                bans,
+                fps,
+                fpRate);
+    }
+
+    @Override
+    public DetectionStats computeStatsForChat(UUID monitoredChatId, Instant from, Instant to) {
+        if (monitoredChatId == null) {
+            return computeStats(from, to);
+        }
+        Timestamp fromTs = Timestamp.from(from);
+        Timestamp toTs = Timestamp.from(to);
+
+        Long alertsTotal =
+                jdbcTemplate.queryForObject(
+                        """
+                        SELECT count(*) FROM admin_alerts a
+                        JOIN members m ON m.id = a.member_id
+                        WHERE m.monitored_chat_id = ? AND a.created_at >= ? AND a.created_at <= ?
+                        """,
+                        Long.class,
+                        monitoredChatId,
+                        fromTs,
+                        toTs);
+        Long highAlerts =
+                jdbcTemplate.queryForObject(
+                        """
+                        SELECT count(*) FROM admin_alerts a
+                        JOIN members m ON m.id = a.member_id
+                        WHERE m.monitored_chat_id = ? AND a.risk_level = 'HIGH'
+                          AND a.created_at >= ? AND a.created_at <= ?
+                        """,
+                        Long.class,
+                        monitoredChatId,
+                        fromTs,
+                        toTs);
+        Long criticalAlerts =
+                jdbcTemplate.queryForObject(
+                        """
+                        SELECT count(*) FROM admin_alerts a
+                        JOIN members m ON m.id = a.member_id
+                        WHERE m.monitored_chat_id = ? AND a.risk_level = 'CRITICAL'
+                          AND a.created_at >= ? AND a.created_at <= ?
+                        """,
+                        Long.class,
+                        monitoredChatId,
+                        fromTs,
+                        toTs);
+        Long bansCount =
+                jdbcTemplate.queryForObject(
+                        """
+                        SELECT count(*) FROM moderation_decisions d
+                        JOIN members m ON m.id = d.member_id
+                        WHERE m.monitored_chat_id = ? AND d.decision_type = 'BAN'
+                          AND d.decided_at >= ? AND d.decided_at <= ?
+                        """,
+                        Long.class,
+                        monitoredChatId,
+                        fromTs,
+                        toTs);
+        Long fpCount =
+                jdbcTemplate.queryForObject(
+                        """
+                        SELECT count(*) FROM moderation_decisions d
+                        JOIN members m ON m.id = d.member_id
+                        WHERE m.monitored_chat_id = ? AND d.decision_type = 'FALSE_POSITIVE'
+                          AND d.decided_at >= ? AND d.decided_at <= ?
+                        """,
+                        Long.class,
+                        monitoredChatId,
+                        fromTs,
+                        toTs);
+
+        long total = alertsTotal != null ? alertsTotal : 0L;
+        long bans = bansCount != null ? bansCount : 0L;
+        long fps = fpCount != null ? fpCount : 0L;
+        long decided = bans + fps;
+        double fpRate = decided > 0 ? (double) fps / decided : 0.0;
         return new DetectionStats(
                 total,
                 highAlerts != null ? highAlerts : 0L,
