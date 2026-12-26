@@ -12,6 +12,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -183,7 +184,7 @@ class AcceptanceScenariosE2ETest {
                 "Odam bor 2 kishi Chustdan Toshkentga hozirga +998901234567",
                 Instant.ofEpochSecond(nowSec - 12));
 
-        outboxService.processPendingBatch();
+        deliverOutbox();
 
         // Scenario 1 assertions: HIGH alert sent via sendMessage with link
         TELEGRAM_MOCK.verify(
@@ -226,7 +227,7 @@ class AcceptanceScenariosE2ETest {
                 "Popdan Toshkentga 1 ta odam bor ertaga ertalab +998917778899",
                 Instant.ofEpochSecond(nowSec));
 
-        outboxService.processPendingBatch();
+        deliverOutbox();
 
         TELEGRAM_MOCK.verify(2, postRequestedFor(urlPathEqualTo("/bottest-bot-token/sendMessage")));
         TELEGRAM_MOCK.verify(
@@ -272,7 +273,7 @@ class AcceptanceScenariosE2ETest {
                 "Odam bor 1 kishi Chustdan Toshkentga 93 111 22 33",
                 Instant.ofEpochSecond(nowSec));
 
-        outboxService.processPendingBatch();
+        deliverOutbox();
 
         TELEGRAM_MOCK.verify(0, postRequestedFor(urlPathEqualTo("/bottest-bot-token/sendMessage")));
         Integer evidenceCount =
@@ -301,7 +302,7 @@ class AcceptanceScenariosE2ETest {
                 """
                         .formatted(MONITORED_GROUP_ID, nowSec);
         postWebhook(joinUpdate);
-        outboxService.processPendingBatch();
+        deliverOutbox();
 
         TELEGRAM_MOCK.verify(0, postRequestedFor(urlPathEqualTo("/bottest-bot-token/sendMessage")));
         String level =
@@ -332,7 +333,7 @@ class AcceptanceScenariosE2ETest {
                 "https://t.me/raqobat_taxi/701",
                 "Odam bor 1 kishi Popdan Toshkentga 94 222 33 44",
                 Instant.ofEpochSecond(nowSec - 2));
-        outboxService.processPendingBatch();
+        deliverOutbox();
 
         UUID alertId =
                 jdbcTemplate.queryForObject("SELECT id FROM admin_alerts LIMIT 1", UUID.class);
@@ -398,7 +399,7 @@ class AcceptanceScenariosE2ETest {
             assertThat(f2.get().getStatusCode()).isEqualTo(HttpStatus.OK);
         }
 
-        outboxService.processPendingBatch();
+        deliverOutbox();
 
         TELEGRAM_MOCK.verify(
                 1, postRequestedFor(urlPathEqualTo("/bottest-bot-token/banChatMember")));
@@ -441,13 +442,13 @@ class AcceptanceScenariosE2ETest {
                 "https://t.me/raqobat_taxi/801",
                 "Odam bor Chustdan Toshkentga 90 999 88 77",
                 Instant.ofEpochSecond(nowSec - 2));
-        outboxService.processPendingBatch();
+        deliverOutbox();
 
         UUID alertId =
                 jdbcTemplate.queryForObject("SELECT id FROM admin_alerts LIMIT 1", UUID.class);
         String fpData = callbackTokens.sign(alertId, CallbackAction.FALSE_POSITIVE);
         postCallbackWebhook(5002L, "cb_fp", 100001L, "admin1", ADMIN_CHAT_ID, 9001L, fpData);
-        outboxService.processPendingBatch();
+        deliverOutbox();
 
         Boolean whitelisted =
                 jdbcTemplate.queryForObject(
@@ -524,7 +525,7 @@ class AcceptanceScenariosE2ETest {
                 Instant.ofEpochSecond(nowSec - 2));
 
         // First attempt hits 429 retry_after=1s -> stays PENDING
-        outboxService.processPendingBatch();
+        deliverOutbox();
         String statusAfter429 =
                 jdbcTemplate.queryForObject(
                         "SELECT status FROM outbox_tasks LIMIT 1", String.class);
@@ -533,7 +534,7 @@ class AcceptanceScenariosE2ETest {
         // Advance available_at to simulate 1s elapsed and rerun outbox (crash/restart recovery
         // path)
         jdbcTemplate.update("UPDATE outbox_tasks SET available_at = now() - interval '1 second'");
-        outboxService.processPendingBatch();
+        deliverOutbox();
 
         String statusAfterRetry =
                 jdbcTemplate.queryForObject(
@@ -550,7 +551,7 @@ class AcceptanceScenariosE2ETest {
         jdbcTemplate.update(
                 "UPDATE worker_heartbeats SET last_heartbeat_at = now() - interval '15 minutes'");
         heartbeatUseCase.checkStaleWorkers();
-        outboxService.processPendingBatch();
+        deliverOutbox();
 
         assertThat(meterRegistry.get("monitor_worker_up").gauge().value()).isEqualTo(0.0);
         TELEGRAM_MOCK.verify(
@@ -680,7 +681,7 @@ class AcceptanceScenariosE2ETest {
                         UUID.class);
         // The buttons live from the delivery on, so it must not happen after the alert is aged.
         for (int i = 0; i < 100 && !isDelivered(alertId); i++) {
-            outboxService.processPendingBatch();
+            deliverOutbox();
             Thread.sleep(50);
         }
         assertThat(isDelivered(alertId)).isTrue();
@@ -696,6 +697,22 @@ class AcceptanceScenariosE2ETest {
                         "SELECT count(*) FROM moderation_decisions md JOIN members m ON m.id = md.member_id WHERE m.telegram_user_id = 92602 AND md.is_active_ban = true",
                         Integer.class);
         assertThat(activeBans).isZero();
+    }
+
+    /** The scheduler delivers too: a task it has claimed must be finished before the checks. */
+    private void deliverOutbox() {
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        do {
+            outboxService.processPendingBatch();
+        } while (isDeliveryInProgress() && System.nanoTime() < deadline);
+    }
+
+    private boolean isDeliveryInProgress() {
+        Integer claimed =
+                jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM outbox_tasks WHERE status = 'PROCESSING'",
+                        Integer.class);
+        return claimed != null && claimed > 0;
     }
 
     private boolean isDelivered(UUID alertId) {
@@ -732,7 +749,7 @@ class AcceptanceScenariosE2ETest {
                     "Odam bor 2 kishi Chustdan Toshkentga +99890123000" + i,
                     Instant.ofEpochSecond(nowSec - 2));
             if (i == 0) {
-                outboxService.processPendingBatch();
+                deliverOutbox();
                 UUID alertId =
                         jdbcTemplate.queryForObject(
                                 "SELECT id FROM admin_alerts LIMIT 1", UUID.class);
@@ -745,12 +762,12 @@ class AcceptanceScenariosE2ETest {
                         ADMIN_CHAT_ID,
                         9001L,
                         callbackTokens.sign(alertId, CallbackAction.WATCH));
-                outboxService.processPendingBatch();
+                deliverOutbox();
             }
         }
 
         // 2nd & 3rd leaks escalated to CRITICAL -> breaks WATCH mute, edits alert, and records A2
-        outboxService.processPendingBatch();
+        deliverOutbox();
         Integer a2Count =
                 jdbcTemplate.queryForObject(
                         "SELECT count(*) FROM evidence e JOIN members m ON m.id = e.member_id WHERE m.telegram_user_id = ? AND e.signal_code = 'A2'",
@@ -776,7 +793,7 @@ class AcceptanceScenariosE2ETest {
                 ADMIN_CHAT_ID,
                 9001L,
                 callbackTokens.sign(alertId, CallbackAction.BAN));
-        outboxService.processPendingBatch();
+        deliverOutbox();
 
         // Delayed leak for already BANNED user must NOT reopen alert to OPEN
         sendGroupMessageWebhook(
@@ -811,7 +828,7 @@ class AcceptanceScenariosE2ETest {
                 ADMIN_CHAT_ID,
                 9001L,
                 callbackTokens.sign(alertId, CallbackAction.UNBAN));
-        outboxService.processPendingBatch();
+        deliverOutbox();
 
         TELEGRAM_MOCK.verify(
                 1, postRequestedFor(urlPathEqualTo("/bottest-bot-token/unbanChatMember")));
