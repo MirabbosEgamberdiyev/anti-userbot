@@ -14,7 +14,7 @@ import uz.chustpop.antiuserbot.worker.client.CoreAppHttpClient.ActiveSourceDto;
 /** A source that could not be opened is opened again on the next source refresh. */
 class SourceChatOpenerTest {
 
-    private static final long CHAT_ID = -100123L;
+    private static final long CHAT_ID = -1_000_000_000_123L;
     private static final ActiveSourceDto SOURCE =
             new ActiveSourceDto("s1", CHAT_ID, "raqobat_taxi", "Raqobat", "GROUP", "ACTIVE");
 
@@ -83,6 +83,49 @@ class SourceChatOpenerTest {
                 request -> request instanceof TdApi.SearchPublicChat ? chat() : new TdApi.Ok();
         refreshSources();
         assertThat(opener.unopenedChatIds()).isEmpty();
+    }
+
+    @Test
+    void openedPrivateSourceThatRemovedTheWorkerIsReportedUntilItReturns() {
+        telegram =
+                request -> request instanceof TdApi.SearchPublicChat ? chat() : new TdApi.Ok();
+        refreshSources();
+
+        opener.onAccessChanged(supergroup(new TdApi.ChatMemberStatusBanned()));
+        assertThat(opener.unopenedChatIds()).containsExactly(CHAT_ID);
+        refreshSources();
+        assertThat(opener.unopenedChatIds()).containsExactly(CHAT_ID);
+
+        opener.onAccessChanged(supergroup(new TdApi.ChatMemberStatusMember()));
+        assertThat(opener.unopenedChatIds()).isEmpty();
+        refreshSources();
+        assertThat(openChatRequests()).isEqualTo(2);
+    }
+
+    @Test
+    void publicSourceIsReadableWithoutMembershipAndOtherChatsDoNotMatter() {
+        telegram =
+                request -> request instanceof TdApi.SearchPublicChat ? chat() : new TdApi.Ok();
+        refreshSources();
+
+        TdApi.Supergroup open = supergroup(new TdApi.ChatMemberStatusLeft());
+        open.usernames = new TdApi.Usernames();
+        open.usernames.activeUsernames = new String[] {"raqobat_taxi"};
+        opener.onAccessChanged(open);
+        TdApi.Supergroup unrelated = supergroup(new TdApi.ChatMemberStatusBanned());
+        unrelated.id = 999L;
+        opener.onAccessChanged(unrelated);
+        assertThat(opener.unopenedChatIds()).isEmpty();
+
+        opener.onAccessChanged(supergroup(new TdApi.ChatMemberStatusLeft()));
+        assertThat(opener.unopenedChatIds()).containsExactly(CHAT_ID);
+    }
+
+    private static TdApi.Supergroup supergroup(TdApi.ChatMemberStatus status) {
+        TdApi.Supergroup group = new TdApi.Supergroup();
+        group.id = -1_000_000_000_000L - CHAT_ID;
+        group.status = status;
+        return group;
     }
 
     private List<Long> openedIds() {

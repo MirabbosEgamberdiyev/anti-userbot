@@ -19,10 +19,17 @@ final class SourceChatOpener {
     /** One failed refresh may be a passing network error. */
     private static final int FAILURES_TO_REPORT = 3;
 
+    private static final long SUPERGROUP_CHAT_ID_BASE = -1_000_000_000_000L;
+
     private final RequestSender sender;
     private final BiConsumer<String, TdApi.Error> errorHandler;
     private final Set<Long> openedChatIds = ConcurrentHashMap.newKeySet();
     private final Map<Long, Integer> failuresInARow = new ConcurrentHashMap<>();
+
+    /** Chats the account was removed from; TDLib reports it but keeps the chat open. */
+    private final Set<Long> unreadableChatIds = ConcurrentHashMap.newKeySet();
+
+    private volatile Set<Long> sourceChatIds = Set.of();
 
     SourceChatOpener(RequestSender sender, BiConsumer<String, TdApi.Error> errorHandler) {
         this.sender = sender;
@@ -30,9 +37,11 @@ final class SourceChatOpener {
     }
 
     void openMissing(Collection<ActiveSourceDto> sources) {
-        failuresInARow
-                .keySet()
-                .retainAll(sources.stream().map(ActiveSourceDto::telegramChatId).toList());
+        sourceChatIds =
+                sources.stream()
+                        .map(ActiveSourceDto::telegramChatId)
+                        .collect(Collectors.toUnmodifiableSet());
+        failuresInARow.keySet().retainAll(sourceChatIds);
         for (ActiveSourceDto source : sources) {
             if (!openedChatIds.add(source.telegramChatId())) {
                 continue;
@@ -47,15 +56,46 @@ final class SourceChatOpener {
 
     /** Sources that keep failing to open: nothing posted there reaches the worker. */
     Set<Long> unopenedChatIds() {
-        return failuresInARow.entrySet().stream()
-                .filter(e -> e.getValue() >= FAILURES_TO_REPORT)
-                .map(Map.Entry::getKey)
+        return sourceChatIds.stream()
+                .filter(
+                        id ->
+                                unreadableChatIds.contains(id)
+                                        || failuresInARow.getOrDefault(id, 0)
+                                                >= FAILURES_TO_REPORT)
                 .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** A public chat stays readable without membership, unless the account is banned. */
+    void onAccessChanged(TdApi.Supergroup group) {
+        boolean isPublic =
+                group.usernames != null
+                        && group.usernames.activeUsernames != null
+                        && group.usernames.activeUsernames.length > 0;
+        boolean readable =
+                !(group.status instanceof TdApi.ChatMemberStatusBanned)
+                        && (isPublic || !(group.status instanceof TdApi.ChatMemberStatusLeft));
+        setReadable(SUPERGROUP_CHAT_ID_BASE - group.id, readable);
+    }
+
+    void onAccessChanged(TdApi.BasicGroup group) {
+        setReadable(
+                -group.id,
+                !(group.status instanceof TdApi.ChatMemberStatusBanned)
+                        && !(group.status instanceof TdApi.ChatMemberStatusLeft));
+    }
+
+    private void setReadable(long chatId, boolean readable) {
+        if (!readable) {
+            unreadableChatIds.add(chatId);
+        } else if (unreadableChatIds.remove(chatId)) {
+            openedChatIds.remove(chatId);
+        }
     }
 
     /** A new TDLib session has no open chats. */
     void forgetAll() {
         openedChatIds.clear();
+        unreadableChatIds.clear();
     }
 
     private void searchAndOpen(ActiveSourceDto source) {

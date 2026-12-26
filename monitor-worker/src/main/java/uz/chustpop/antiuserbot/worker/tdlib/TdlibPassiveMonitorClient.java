@@ -121,6 +121,10 @@ public class TdlibPassiveMonitorClient {
         builder.setClientInteraction(authCoordinator);
         builder.addUpdateHandler(TdApi.UpdateAuthorizationState.class, this::onAuthState);
         builder.addUpdateHandler(TdApi.UpdateUser.class, this::onUserUpdate);
+        builder.addUpdateHandler(
+                TdApi.UpdateSupergroup.class, u -> chatOpener.onAccessChanged(u.supergroup));
+        builder.addUpdateHandler(
+                TdApi.UpdateBasicGroup.class, u -> chatOpener.onAccessChanged(u.basicGroup));
         builder.addUpdateHandler(TdApi.UpdateNewMessage.class, this::onNewMessage);
         builder.addUpdateHandler(TdApi.UpdateMessageContent.class, this::onMessageEdited);
         AuthenticationSupplier<?> authSupplier =
