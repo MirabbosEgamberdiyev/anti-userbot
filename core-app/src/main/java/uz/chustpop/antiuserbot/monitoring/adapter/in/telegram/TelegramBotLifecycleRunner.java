@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.MediaType;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
@@ -35,6 +36,7 @@ public class TelegramBotLifecycleRunner {
 
     private final RestClient restClient;
     private final AntiUserbotProperties properties;
+    private volatile boolean webhookPending;
 
     public TelegramBotLifecycleRunner(
             RestClient.Builder restClientBuilder, AntiUserbotProperties properties) {
@@ -56,6 +58,16 @@ public class TelegramBotLifecycleRunner {
                 && webhookUrl != null
                 && !webhookUrl.isBlank()) {
             registerWebhook(webhookUrl.trim());
+        }
+    }
+
+    /**
+     * Until it is registered Telegram sends no updates at all, or signs them with an old secret.
+     */
+    @Scheduled(initialDelay = 60_000, fixedDelay = 60_000)
+    public void retryWebhookRegistration() {
+        if (webhookPending) {
+            registerWebhook(properties.telegram().webhookPublicUrl().trim());
         }
     }
 
@@ -117,6 +129,7 @@ public class TelegramBotLifecycleRunner {
             log.warn("Skipping setWebhook because TELEGRAM_WEBHOOK_PUBLIC_URL is not public HTTPS");
             return;
         }
+        webhookPending = true;
         try {
             restClient
                     .post()
@@ -132,9 +145,12 @@ public class TelegramBotLifecycleRunner {
                                     ALLOWED_UPDATES))
                     .retrieve()
                     .toBodilessEntity();
+            webhookPending = false;
             log.info("Registered Telegram webhook url={}", url);
         } catch (Exception ex) {
-            log.warn("Could not register Telegram webhook: {}", LogSanitizer.describe(ex));
+            log.warn(
+                    "Could not register Telegram webhook, trying again in a minute: {}",
+                    LogSanitizer.describe(ex));
         }
     }
 

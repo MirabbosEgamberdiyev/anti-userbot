@@ -60,6 +60,10 @@ public class TdlibPassiveMonitorClient {
             new SourceChatOpener(this::send, this::handleTdError);
     private static final Duration MAX_RECONNECT_DELAY = Duration.ofMinutes(10);
 
+    private static final Duration CONNECTION_CHECK_INTERVAL = Duration.ofMinutes(1);
+
+    private final TelegramConnectionWatch connection = new TelegramConnectionWatch();
+    private volatile boolean connectionLossReported;
     private volatile boolean tdlibReady;
     private volatile boolean shuttingDown;
     private volatile Instant floodUntil = Instant.EPOCH;
@@ -113,6 +117,11 @@ public class TdlibPassiveMonitorClient {
         relay.registerUnopenedSources(chatOpener::unopenedChatIds);
         authCoordinator.registerRetrySender(this::sendAuthAnswer);
         buildClient();
+        scheduler.scheduleWithFixedDelay(
+                this::reportConnectionLoss,
+                CONNECTION_CHECK_INTERVAL.toSeconds(),
+                CONNECTION_CHECK_INTERVAL.toSeconds(),
+                TimeUnit.SECONDS);
         log.info("TDLib passive monitor client initialized with headless auth coordinator");
     }
 
@@ -120,6 +129,8 @@ public class TdlibPassiveMonitorClient {
         SimpleTelegramClientBuilder builder = clientFactory.builder(settings);
         builder.setClientInteraction(authCoordinator);
         builder.addUpdateHandler(TdApi.UpdateAuthorizationState.class, this::onAuthState);
+        builder.addUpdateHandler(
+                TdApi.UpdateConnectionState.class, u -> connection.onState(u.state, Instant.now()));
         builder.addUpdateHandler(TdApi.UpdateUser.class, this::onUserUpdate);
         builder.addUpdateHandler(
                 TdApi.UpdateSupergroup.class, u -> chatOpener.onAccessChanged(u.supergroup));
@@ -131,6 +142,20 @@ public class TdlibPassiveMonitorClient {
                 AuthenticationSupplier.user(properties.tdlib().phoneNumber());
         chatOpener.forgetAll();
         client = builder.build(authSupplier);
+    }
+
+    private void reportConnectionLoss() {
+        boolean lost = tdlibReady && connection.isLost(Instant.now());
+        if (lost == connectionLossReported) {
+            return;
+        }
+        connectionLossReported = lost;
+        if (lost) {
+            log.warn("TDLib has had no connection to Telegram for minutes");
+            relay.updateTdlibState("DOWN", "READY", "Telegram bilan aloqa yo'q");
+        } else if (tdlibReady) {
+            relay.updateTdlibState("UP", "READY", "TDLib aktiv kuzatuv rejimida");
+        }
     }
 
     /** The only way requests reach TDLib: read-only functions, enforced by the guard. */
