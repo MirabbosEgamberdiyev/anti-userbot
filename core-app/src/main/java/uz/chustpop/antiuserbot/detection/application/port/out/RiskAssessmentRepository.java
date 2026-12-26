@@ -13,6 +13,9 @@ public interface RiskAssessmentRepository {
 
     Optional<RiskLevel> findCurrentLevel(UUID memberId);
 
+    /** Members whose current level is above LOW. */
+    List<UUID> findElevatedMembers();
+
     /**
      * Serializes evaluation of one member until the current transaction ends, so concurrent updates
      * for the same member cannot race on the "current assessment" row or the evidence count.

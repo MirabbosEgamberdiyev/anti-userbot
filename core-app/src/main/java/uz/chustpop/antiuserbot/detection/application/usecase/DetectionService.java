@@ -168,6 +168,58 @@ public class DetectionService {
         evaluateAndPersist(member.id(), member.telegramUserId(), ctx, now);
     }
 
+    @Transactional(readOnly = true)
+    public List<UUID> findElevatedMembers() {
+        return riskRepository.findElevatedMembers();
+    }
+
+    /**
+     * Evidence ages and gets dismissed without any new activity, so an elevated level is judged
+     * again from time to time. Only the stored level changes; nobody is notified.
+     */
+    @Transactional
+    public void reassess(UUID memberId) {
+        Instant now = clock.instant();
+        riskRepository.lockMember(memberId);
+        Optional<MemberSnapshot> found = memberQueryPort.findById(memberId);
+        if (found.isEmpty()) {
+            return;
+        }
+        MemberSnapshot member = found.get();
+        Set<EvidenceKey> trueNow = new HashSet<>();
+        SignalEvaluationContext profile = profileContext(member, now);
+        for (SignalEvaluator evaluator : signalEvaluators) {
+            evaluator
+                    .evaluate(profile)
+                    .ifPresent(f -> trueNow.add(new EvidenceKey(f.signalCode(), f.dedupKey())));
+        }
+        RiskEvaluationOutcome outcome =
+                judge(memberId, member.telegramUserId(), relevantEvidence(memberId, trueNow, now));
+        if (riskRepository.findCurrentLevel(memberId).orElse(null) != outcome.riskLevel()) {
+            record(memberId, outcome, now);
+        }
+    }
+
+    private SignalEvaluationContext profileContext(MemberSnapshot member, Instant now) {
+        DetectionThresholds settings = settingsProvider.currentThresholds();
+        return new SignalEvaluationContext(
+                member.id(),
+                member.telegramUserId(),
+                member.currentUsername(),
+                member.firstName(),
+                member.lastName(),
+                member.bio(),
+                member.hasProfilePhoto(),
+                member.joinedAt(),
+                false,
+                0L,
+                settings.b1MinWaveSize(),
+                settings.c2RecentJoinHours(),
+                null,
+                0L,
+                now);
+    }
+
     private void evaluateAndPersist(
             UUID memberId, long telegramUserId, SignalEvaluationContext ctx, Instant now) {
         riskRepository.lockMember(memberId);
@@ -200,48 +252,9 @@ public class DetectionService {
             return;
         }
 
-        Instant clearedAt = clearedAt(memberId);
-        Instant relevantSince = latest(clearedAt, relevantSince(now));
-        List<StoredEvidence> stored =
-                evidenceRepository.findByMemberId(memberId).stream()
-                        .filter(
-                                e ->
-                                        e.createdAt()
-                                                .isAfter(
-                                                        trueNow.contains(EvidenceKey.of(e))
-                                                                ? clearedAt
-                                                                : relevantSince))
-                        .toList();
-        List<EvidenceItem> items =
-                stored.stream()
-                        .map(
-                                e ->
-                                        new EvidenceItem(
-                                                e.signalCode(),
-                                                e.dedupKey(),
-                                                e.occurredAt(),
-                                                e.externalLink(),
-                                                e.summary()))
-                        .toList();
-
-        boolean whitelisted = whitelistLookup.isWhitelisted(memberId);
-        boolean protectedAdmin =
-                settingsProvider.configuredAdminTelegramIds().contains(telegramUserId)
-                        || memberQueryPort
-                                .findById(memberId)
-                                .map(MemberSnapshot::groupAdmin)
-                                .orElse(false);
-
-        RiskEvaluationOutcome outcome =
-                RiskDecisionEngine.evaluate(items, whitelisted, protectedAdmin);
-
-        riskRepository.recordCurrentAssessment(
-                UuidV7.generate(clock),
-                memberId,
-                outcome.riskLevel(),
-                outcome.riskScore(),
-                outcome.explanation(),
-                now);
+        List<StoredEvidence> stored = relevantEvidence(memberId, trueNow, now);
+        RiskEvaluationOutcome outcome = judge(memberId, telegramUserId, stored);
+        record(memberId, outcome, now);
 
         if (outcome.riskLevel() == RiskLevel.LOW) {
             log.info("LOW risk recorded for memberId={} score={}", memberId, outcome.riskScore());
@@ -271,6 +284,56 @@ public class DetectionService {
                             recentLines,
                             now));
         }
+    }
+
+    private List<StoredEvidence> relevantEvidence(
+            UUID memberId, Set<EvidenceKey> trueNow, Instant now) {
+        Instant clearedAt = clearedAt(memberId);
+        Instant relevantSince = latest(clearedAt, relevantSince(now));
+        return evidenceRepository.findByMemberId(memberId).stream()
+                .filter(
+                        e ->
+                                e.createdAt()
+                                        .isAfter(
+                                                trueNow.contains(EvidenceKey.of(e))
+                                                        ? clearedAt
+                                                        : relevantSince))
+                .toList();
+    }
+
+    private RiskEvaluationOutcome judge(
+            UUID memberId, long telegramUserId, List<StoredEvidence> stored) {
+        List<EvidenceItem> items =
+                stored.stream()
+                        .map(
+                                e ->
+                                        new EvidenceItem(
+                                                e.signalCode(),
+                                                e.dedupKey(),
+                                                e.occurredAt(),
+                                                e.externalLink(),
+                                                e.summary()))
+                        .toList();
+
+        boolean whitelisted = whitelistLookup.isWhitelisted(memberId);
+        boolean protectedAdmin =
+                settingsProvider.configuredAdminTelegramIds().contains(telegramUserId)
+                        || memberQueryPort
+                                .findById(memberId)
+                                .map(MemberSnapshot::groupAdmin)
+                                .orElse(false);
+
+        return RiskDecisionEngine.evaluate(items, whitelisted, protectedAdmin);
+    }
+
+    private void record(UUID memberId, RiskEvaluationOutcome outcome, Instant now) {
+        riskRepository.recordCurrentAssessment(
+                UuidV7.generate(clock),
+                memberId,
+                outcome.riskLevel(),
+                outcome.riskScore(),
+                outcome.explanation(),
+                now);
     }
 
     /** Evidence up to the last FALSE_POSITIVE decision was judged and dismissed by an admin. */

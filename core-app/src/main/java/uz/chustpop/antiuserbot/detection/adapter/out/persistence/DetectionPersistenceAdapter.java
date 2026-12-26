@@ -111,6 +111,17 @@ public class DetectionPersistenceAdapter implements EvidenceRepository, RiskAsse
     }
 
     @Override
+    public List<UUID> findElevatedMembers() {
+        return jdbcTemplate.queryForList(
+                """
+                SELECT member_id FROM risk_assessments
+                WHERE is_current = true AND risk_level IN ('MEDIUM', 'HIGH', 'CRITICAL')
+                ORDER BY member_id
+                """,
+                UUID.class);
+    }
+
+    @Override
     public void lockMember(UUID memberId) {
         jdbcTemplate.query(
                 "SELECT pg_advisory_xact_lock(7301, hashtext(?))", rs -> null, memberId.toString());

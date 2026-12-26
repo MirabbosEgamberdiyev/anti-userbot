@@ -5,11 +5,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import uz.chustpop.antiuserbot.detection.adapter.in.scheduler.RiskReassessmentScheduler;
 
 /** Old evidence stays on record but stops counting towards today's risk. */
 class EvidenceAgingIT extends TelegramFlowTestSupport {
 
     private static final long LEAKER = 68002L;
+
+    @Autowired private RiskReassessmentScheduler reassessment;
 
     @Test
     void leakOlderThanTheRelevanceWindowDoesNotMakeANewLeakCritical() {
@@ -47,6 +51,26 @@ class EvidenceAgingIT extends TelegramFlowTestSupport {
         joinWithoutUsername(1860L, LEAKER, nowSec - 5);
 
         assertThat(currentRisk()).isEqualTo("MEDIUM");
+    }
+
+    @Test
+    void currentLevelFallsWhenItsEvidenceGetsOldOrIsDismissed() {
+        recordOldLeakToAnotherSource(29);
+        leak(1870L);
+        assertThat(currentRisk()).isEqualTo("CRITICAL");
+        drainOutbox();
+        int sent = sentMessages().size();
+
+        reassessment.reassess();
+        assertThat(currentRisk()).isEqualTo("CRITICAL");
+
+        jdbcTemplate.execute("TRUNCATE evidence");
+        insertEvidence("A1", "old-leak", 31);
+        reassessment.reassess();
+        drainOutbox();
+
+        assertThat(currentRisk()).isEqualTo("LOW");
+        assertThat(sentMessages()).hasSize(sent);
     }
 
     /** Inserted directly: the evidence table refuses updates, so a row cannot be aged later. */
