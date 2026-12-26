@@ -113,6 +113,96 @@ class ExternalMessageAttributionIT extends TelegramFlowTestSupport {
                 .containsExactly(100L, 10L);
     }
 
+    @Test
+    void whoRepostsAnOwnAdEveryDayIsNotAccused() {
+        long nowSec = Instant.now().getEpochSecond();
+        ingest(2080L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 86_700));
+        sendGroupMessage(2080L, 2080L, 70081L, "Vali", AD_ONE, nowSec - 82_800);
+
+        ingest(2081L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 10));
+
+        assertThat(leakMatches()).isZero();
+    }
+
+    @Test
+    void whoPostedInTheGroupADayAgoIsNotAccusedForPostingOutside() {
+        long nowSec = Instant.now().getEpochSecond();
+        sendGroupMessage(2090L, 2090L, LEAKER, "Karim", AD_ONE, nowSec - 86_700);
+        sendGroupMessage(2091L, 2091L, 70091L, "Vali", AD_ONE, nowSec - 82_800);
+
+        ingest(2090L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 10));
+
+        assertThat(leakMatches()).isZero();
+    }
+
+    @Test
+    void forwardOfSomebodyElsesAdIsNotAnOwnPost() {
+        long nowSec = Instant.now().getEpochSecond();
+        ingest(2095L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 600));
+        jdbcTemplate.update("UPDATE external_messages SET forward_origin_user_id = 70095");
+        sendGroupMessage(2095L, 2095L, 70095L, "Vali", AD_ONE, nowSec - 300);
+
+        ingest(2096L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 100));
+
+        assertThat(alerts()).isEqualTo(1);
+    }
+
+    @Test
+    void repeatingSomebodysAdInTheGroupYesterdayDoesNotHideTodaysLeak() {
+        long nowSec = Instant.now().getEpochSecond();
+        sendGroupMessage(2097L, 2097L, 70097L, "Vali", AD_ONE, nowSec - 86_800);
+        sendGroupMessage(2098L, 2098L, LEAKER, "Leaker", AD_ONE, nowSec - 86_700);
+        sendGroupMessage(2099L, 2099L, 70097L, "Vali", AD_ONE, nowSec - 20);
+
+        ingest(2097L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 10));
+
+        assertThat(alerts()).isEqualTo(1);
+    }
+
+    @Test
+    void anOwnAdWithTheSamePhoneDoesNotExcuseCopyingAnotherAd() {
+        long nowSec = Instant.now().getEpochSecond();
+        String ad =
+                "Assalomu alaykum ertaga ertalab soat sakkizda Chustdan Toshkentga ikki kishi bor"
+                        + " yuklari yengil manzil Chilonzor ";
+        ingest(
+                2110L,
+                LEAKER,
+                "Odam bor 1 kishi Chustdan Toshkentga 99 000 11 22",
+                Instant.ofEpochSecond(nowSec - 600));
+        sendGroupMessage(2110L, 2110L, 70110L, "Vali", ad + "90 123 45 67", nowSec - 300);
+
+        ingest(2111L, LEAKER, ad + "99 000 11 22", Instant.ofEpochSecond(nowSec - 295));
+
+        assertThat(alerts()).isEqualTo(1);
+    }
+
+    @Test
+    void whoRewordedTheirOwnAdIsNotAccused() {
+        long nowSec = Instant.now().getEpochSecond();
+        String phone = " 90 123 45 67";
+        ingest(
+                2120L,
+                LEAKER,
+                "Chustdan Toshkentga 2 kishi bor" + phone,
+                Instant.ofEpochSecond(nowSec - 600));
+        sendGroupMessage(
+                2120L,
+                2120L,
+                70120L,
+                "Vali",
+                "Chustdan Toshkentga 2 kishi bor" + phone,
+                nowSec - 300);
+
+        ingest(
+                2121L,
+                LEAKER,
+                "Salom ertalabga odam bor Chustdan Toshkentga" + phone,
+                Instant.ofEpochSecond(nowSec - 100));
+
+        assertThat(leakMatches()).isZero();
+    }
+
     private Integer leakMatches() {
         return jdbcTemplate.queryForObject("SELECT count(*) FROM leak_matches", Integer.class);
     }

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -239,28 +240,30 @@ public class IngestExternalMessageService
         int maxHammingDistance =
                 (int) Math.floor((1.0 - settings.simhashMinSimilarity()) * 64.0 + 1e-9);
         List<AdFingerprintCandidate> candidates =
-                fingerprintQueryPort.findRecentCandidates(
-                        analysis.phoneHmac(),
-                        analysis.route(),
-                        analysis.simhash(),
-                        analysis.normalizedTextHash(),
-                        maxHammingDistance,
-                        windowStart,
-                        publishedAt);
+                findCandidates(analysis, maxHammingDistance, windowStart, publishedAt);
+        if (candidates.isEmpty()) {
+            return 0;
+        }
 
-        Optional<Instant> ownAdSince =
+        // Own posts count from one more window back: they must be older than the oldest candidate.
+        Instant ownSince = windowStart.minus(Duration.ofHours(settings.matchWindowHours()));
+        Predicate<AdFingerprintCandidate> matchesMessage =
+                c -> evaluateCandidate(analysis, c, command, publishedAt, settings).matched();
+        List<AdFingerprintCandidate> inGroup =
                 Stream.concat(
                                 candidates.stream(),
-                                ownEarlierPosts(
-                                        externalMessageId, command, windowStart, publishedAt))
-                        .filter(c -> isSelfRepost(c, command.externalAuthorId()))
-                        .filter(
-                                c ->
-                                        evaluateCandidate(
-                                                        analysis, c, command, publishedAt, settings)
-                                                .matched())
-                        .map(AdFingerprintCandidate::groupMessageSentAt)
-                        .min(Comparator.naturalOrder());
+                                findCandidates(analysis, maxHammingDistance, ownSince, windowStart)
+                                        .stream())
+                        .filter(matchesMessage)
+                        .sorted(
+                                Comparator.comparing(AdFingerprintCandidate::groupMessageSentAt)
+                                        .thenComparing(
+                                                c -> !isSelfRepost(c, command.externalAuthorId())))
+                        .toList();
+        List<AdFingerprintCandidate> ownOutside =
+                ownEarlierPosts(externalMessageId, command, ownSince, publishedAt)
+                        .filter(matchesMessage)
+                        .toList();
 
         AdFingerprintCandidate bestCandidate = null;
         MatchCheck bestCheck = MatchCheck.noMatch();
@@ -269,9 +272,23 @@ public class IngestExternalMessageService
                 continue;
             }
             // Whoever repeated the author's ad after them does not make the author a copier.
-            if (ownAdSince.isPresent()
-                    && !candidate.groupMessageSentAt().isBefore(ownAdSince.get())
-                    && !isForwardFromAuthorOf(command, candidate)) {
+            // Only the first to bring the ad into the group counts as its author there; outside, a
+            // copy is often made within the same second as the ad.
+            boolean repeatsOwnAd =
+                    inGroup.stream()
+                                    .filter(first -> isSameAd(first, candidate, settings))
+                                    .findFirst()
+                                    .filter(c -> isSelfRepost(c, command.externalAuthorId()))
+                                    .isPresent()
+                            || ownOutside.stream()
+                                    .filter(own -> isSameAd(own, candidate, settings))
+                                    .anyMatch(
+                                            own ->
+                                                    own.groupMessageSentAt()
+                                                            .isBefore(
+                                                                    candidate
+                                                                            .groupMessageSentAt()));
+            if (repeatsOwnAd && !isForwardFromAuthorOf(command, candidate)) {
                 continue;
             }
             MatchCheck check =
@@ -300,6 +317,39 @@ public class IngestExternalMessageService
         return 1;
     }
 
+    private List<AdFingerprintCandidate> findCandidates(
+            TextAnalysis analysis, int maxHammingDistance, Instant from, Instant to) {
+        return fingerprintQueryPort.findRecentCandidates(
+                analysis.phoneHmac(),
+                analysis.route(),
+                analysis.simhash(),
+                analysis.normalizedTextHash(),
+                maxHammingDistance,
+                from,
+                to);
+    }
+
+    /** An own ad excuses only its own repetition, not every ad with the same phone and route. */
+    private boolean isSameAd(
+            AdFingerprintCandidate own,
+            AdFingerprintCandidate candidate,
+            DetectionThresholds settings) {
+        boolean samePhoneAndRoute =
+                own.phoneHmac() != null
+                        && candidate.phoneHmac() != null
+                        && MessageDigest.isEqual(own.phoneHmac(), candidate.phoneHmac())
+                        && Objects.equals(own.route(), candidate.route());
+        boolean sameText =
+                own.normalizedTextHash() != null
+                        && candidate.normalizedTextHash() != null
+                        && MessageDigest.isEqual(
+                                own.normalizedTextHash(), candidate.normalizedTextHash());
+        return samePhoneAndRoute
+                || sameText
+                || classifyTextQueryPort.simhashSimilarity(own.simhash(), candidate.simhash())
+                        >= settings.simhashMinSimilarity();
+    }
+
     /** The author's own ad may have been outside before anybody brought it into the group. */
     private Stream<AdFingerprintCandidate> ownEarlierPosts(
             UUID externalMessageId,
@@ -317,6 +367,10 @@ public class IngestExternalMessageService
                         to,
                         MAX_LATE_COMPARISONS)
                 .stream()
+                .filter(
+                        post ->
+                                post.forwardOriginUserId() == null
+                                        && post.forwardOriginChatId() == null)
                 .map(
                         post ->
                                 new AdFingerprintCandidate(
