@@ -215,6 +215,7 @@ class QueryPlanVerificationIT {
                   -- rarely analysed whitelist and then scans every member.
                   AND NOT EXISTS (SELECT 1 FROM whitelist w
                                   WHERE w.member_id = r.member_id AND w.active = true)
+                  AND m.membership_status NOT IN ('ADMIN', 'CREATOR')
                 ORDER BY r.risk_score DESC, r.assessed_at DESC
                 LIMIT 50
                 """,

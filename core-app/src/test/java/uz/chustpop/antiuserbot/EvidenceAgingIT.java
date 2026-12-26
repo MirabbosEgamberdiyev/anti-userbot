@@ -95,6 +95,37 @@ class EvidenceAgingIT extends TelegramFlowTestSupport {
         assertThat(alerting.buildDigestText(Instant.now())).isEmpty();
     }
 
+    @Test
+    void adminsAreNotListedInTheDigest() {
+        long configuredAdmin = 100001L;
+        for (long user : new long[] {LEAKER, 1777L, configuredAdmin}) {
+            joinMember(1890L + user % 10, user, "user" + user, Instant.now().getEpochSecond() - 60);
+            jdbcTemplate.update(
+                    "INSERT INTO evidence (id, member_id, signal_code, occurred_at, summary,"
+                            + " details, dedup_key, created_at) SELECT gen_random_uuid(), id, 'B1',"
+                            + " now(), 'x', '{}', 'digest', now() FROM members"
+                            + " WHERE telegram_user_id = ?",
+                    user);
+            jdbcTemplate.update(
+                    "UPDATE risk_assessments SET is_current = false WHERE member_id ="
+                            + " (SELECT id FROM members WHERE telegram_user_id = ?)",
+                    user);
+            jdbcTemplate.update(
+                    "INSERT INTO risk_assessments (id, member_id, risk_level, risk_score,"
+                            + " explanation, is_current, assessed_at, created_at, updated_at,"
+                            + " version) SELECT gen_random_uuid(), id, 'MEDIUM', 40, 'x', true,"
+                            + " now(), now(), now(), 0 FROM members WHERE telegram_user_id = ?",
+                    user);
+        }
+        jdbcTemplate.update(
+                "UPDATE members SET membership_status = 'ADMIN' WHERE telegram_user_id = 1777");
+
+        assertThat(alerting.buildDigestText(Instant.now()).orElseThrow())
+                .contains("ID: " + LEAKER)
+                .doesNotContain("ID: 1777")
+                .doesNotContain("ID: " + configuredAdmin);
+    }
+
     /** Inserted directly: the evidence table refuses updates, so a row cannot be aged later. */
     private void recordOldLeakToAnotherSource(int daysAgo) {
         joinMember(1799L, LEAKER, "leaker", Instant.now().getEpochSecond() - 3600);
