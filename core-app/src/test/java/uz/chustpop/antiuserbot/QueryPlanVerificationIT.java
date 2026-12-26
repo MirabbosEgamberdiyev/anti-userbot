@@ -235,8 +235,9 @@ class QueryPlanVerificationIT {
                 WHERE ((e.content_since IS NULL AND e.published_at BETWEEN ? AND ?)
                        OR e.content_since BETWEEN ? AND ?)
                   AND e.message_type = 'PASSENGER_AVAILABLE'
-                  AND NOT EXISTS (
-                      SELECT 1 FROM leak_matches lm WHERE lm.external_message_id = e.id)
+                  -- Looked up per ad: as NOT EXISTS the planner may read all matches instead.
+                  AND (SELECT lm.id FROM leak_matches lm
+                       WHERE lm.external_message_id = e.id LIMIT 1) IS NULL
                 UNION ALL
                 SELECT e.id, e.external_source_id, e.source_chat_id, e.message_id,
                        e.external_author_id, e.external_author_username, e.message_link,
@@ -246,8 +247,8 @@ class QueryPlanVerificationIT {
                 FROM external_message_versions v
                 JOIN external_messages e ON e.id = v.external_message_id
                 WHERE v.content_since BETWEEN ? AND ?
-                  AND NOT EXISTS (
-                      SELECT 1 FROM leak_matches lm WHERE lm.external_message_id = e.id)
+                  AND (SELECT lm.id FROM leak_matches lm
+                       WHERE lm.external_message_id = e.id LIMIT 1) IS NULL
                 ORDER BY text_since
                 LIMIT ?
                 """,
