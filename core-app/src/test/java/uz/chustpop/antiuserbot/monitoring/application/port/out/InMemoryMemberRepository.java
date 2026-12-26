@@ -95,6 +95,13 @@ class InMemoryMemberRepository implements MemberRepository {
     }
 
     @Override
+    public void forgetMemberships(Instant now) {
+        for (MemberProfile member : List.copyOf(byTelegramId.values())) {
+            updateStatus(member.id(), MembershipStatus.UNKNOWN, now);
+        }
+    }
+
+    @Override
     public void updateStatus(UUID memberId, MembershipStatus status, Instant now) {
         findById(memberId)
                 .ifPresent(

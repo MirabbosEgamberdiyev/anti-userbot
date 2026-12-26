@@ -1,5 +1,6 @@
 package uz.chustpop.antiuserbot.shared.domain;
 
+import java.time.Instant;
 import java.util.Optional;
 
 /**
@@ -19,5 +20,13 @@ public interface MonitoredGroupProvider {
 
     Optional<LinkedGroup> linkedGroup();
 
-    record LinkedGroup(long chatId, String title, String source) {}
+    /**
+     * @param since when the bot switched to this group from another one; null if it never did
+     */
+    record LinkedGroup(long chatId, String title, String source, Instant since) {
+
+        public LinkedGroup(long chatId, String title, String source) {
+            this(chatId, title, source, null);
+        }
+    }
 }

@@ -22,6 +22,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import uz.chustpop.antiuserbot.admin.application.port.out.GroupAccessPort;
+import uz.chustpop.antiuserbot.admin.application.port.out.GroupAccessPort.GroupAccess;
 import uz.chustpop.antiuserbot.admin.application.port.out.TelegramPublicChatLookupPort;
 import uz.chustpop.antiuserbot.admin.application.port.out.TelegramPublicChatLookupPort.PublicChatInfo;
 import uz.chustpop.antiuserbot.admin.application.port.out.WorkerControlPort;
@@ -62,6 +64,7 @@ class AdminBotCommandTest {
     private TelegramPublicChatLookupPort publicChatLookupPort;
     private WorkerControlPort workerControlPort;
     private AdminAuthService authService;
+    private GroupAccessPort groupAccess;
     private HmacCallbackTokenService callbackTokens;
     private final RecordAdminActionUseCase auditUseCase = mock(RecordAdminActionUseCase.class);
     private AdminBotCommandService service;
@@ -87,6 +90,12 @@ class AdminBotCommandTest {
         publicChatLookupPort = mock(TelegramPublicChatLookupPort.class);
         workerControlPort = mock(WorkerControlPort.class);
         authService = mock(AdminAuthService.class);
+        groupAccess = mock(GroupAccessPort.class);
+        when(groupAccess.find(any()))
+                .thenReturn(
+                        Optional.of(
+                                new GroupAccess(
+                                        -100777888L, "Chust Pop Taksi", "supergroup", true, true)));
 
         when(settingsProvider.configuredAdminTelegramIds()).thenReturn(List.of(910000001L));
         when(notificationPort.outboxSnapshot()).thenReturn(new OutboxSnapshot(0, 0, 0, 0));
@@ -141,7 +150,16 @@ class AdminBotCommandTest {
                 detectionQueryPort,
                 whitelistUseCase,
                 memberQueryPort,
-                linkMonitoredGroupUseCase,
+                new MonitoredGroupControlService(
+                        notificationPort,
+                        linkMonitoredGroupUseCase,
+                        monitoredGroupProvider,
+                        externalSourcesUseCase,
+                        groupAccess,
+                        callbackTokens,
+                        auditUseCase,
+                        props,
+                        Clock.fixed(at, ZoneOffset.UTC)),
                 monitoredGroupProvider,
                 settingsProvider,
                 publicChatLookupPort,
@@ -339,7 +357,7 @@ class AdminBotCommandTest {
         String signedLink = buttons.getValue().get(0).get(0).callbackData();
         assertThat(signedLink.getBytes(java.nio.charset.StandardCharsets.UTF_8).length)
                 .isLessThanOrEqualTo(64);
-        when(linkMonitoredGroupUseCase.linkGroup(-100777888L, null))
+        when(linkMonitoredGroupUseCase.linkGroup(eq(-100777888L), any()))
                 .thenReturn(new LinkedGroup(-100777888L, "Telegram Group", "RUNTIME_LINK"));
 
         service.handleAdminCallback(

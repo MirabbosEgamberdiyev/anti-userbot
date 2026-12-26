@@ -23,6 +23,9 @@ public interface MemberRepository {
 
     void updateStatus(UUID memberId, MembershipStatus status, Instant now);
 
+    /** Another group is watched from now on: who is in it has to be learnt anew. */
+    void forgetMemberships(Instant now);
+
     /**
      * @param joinedAt set only for a real join (inactive to active); a rejoin replaces the old
      *     value so that "recently joined" signals see the new join.

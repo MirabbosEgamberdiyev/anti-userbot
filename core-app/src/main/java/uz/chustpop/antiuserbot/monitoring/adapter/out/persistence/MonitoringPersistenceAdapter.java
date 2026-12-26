@@ -259,6 +259,18 @@ public class MonitoringPersistenceAdapter
     }
 
     @Override
+    public void forgetMemberships(Instant now) {
+        jdbcTemplate.update(
+                """
+                UPDATE members
+                SET membership_status = 'UNKNOWN', joined_at = NULL, updated_at = ?,
+                    version = version + 1
+                WHERE membership_status <> 'UNKNOWN' OR joined_at IS NOT NULL
+                """,
+                Timestamp.from(now));
+    }
+
+    @Override
     public UUID upsertGroupMessage(UpsertGroupMessageCommand cmd) {
         return jdbcTemplate.queryForObject(
                 """

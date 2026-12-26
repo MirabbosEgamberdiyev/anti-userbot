@@ -46,6 +46,7 @@ import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService.CallbackAction
 import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService.VerifiedCallback;
 import uz.chustpop.antiuserbot.shared.domain.DetectionSettingsProvider;
 import uz.chustpop.antiuserbot.shared.domain.MonitoredGroupProvider;
+import uz.chustpop.antiuserbot.shared.domain.MonitoredGroupProvider.LinkedGroup;
 import uz.chustpop.antiuserbot.shared.domain.UuidV7;
 import uz.chustpop.antiuserbot.shared.domain.WhitelistLookup;
 
@@ -230,6 +231,18 @@ public class ModerationService
         }
         Instant actionableSince =
                 alert.actionableSince() != null ? alert.actionableSince() : alert.createdAt();
+        if (actionableSince != null
+                && monitoredGroupProvider
+                        .linkedGroup()
+                        .map(LinkedGroup::since)
+                        .filter(actionableSince::isBefore)
+                        .isPresent()) {
+            telegramModerationClient.answerCallbackQuery(
+                    command.callbackQueryId(),
+                    "Bu ogohlantirish avval kuzatilgan guruhga tegishli",
+                    true);
+            return;
+        }
         if (verified.action() != CallbackAction.UNBAN
                 && actionableSince != null
                 && clock.instant()

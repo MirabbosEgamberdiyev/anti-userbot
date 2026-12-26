@@ -23,7 +23,6 @@ import uz.chustpop.antiuserbot.admin.application.port.out.WorkerControlPort.Auth
 import uz.chustpop.antiuserbot.admin.application.port.out.WorkerControlPort.WorkerControlStatus;
 import uz.chustpop.antiuserbot.admin.application.usecase.AdminAuthService.IssuedCode;
 import uz.chustpop.antiuserbot.alerting.application.port.in.AdminNotificationPort;
-import uz.chustpop.antiuserbot.alerting.application.port.in.AdminNotificationPort.NoticeButton;
 import uz.chustpop.antiuserbot.alerting.application.port.in.AdminNotificationPort.OutboxSnapshot;
 import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort;
 import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort.DetectionStats;
@@ -37,7 +36,6 @@ import uz.chustpop.antiuserbot.externalsource.application.port.in.MonitorWorkerH
 import uz.chustpop.antiuserbot.moderation.application.port.in.ManageWhitelistUseCase;
 import uz.chustpop.antiuserbot.moderation.application.port.in.RecordAdminActionUseCase;
 import uz.chustpop.antiuserbot.moderation.application.port.in.RecordAdminActionUseCase.AdminAction;
-import uz.chustpop.antiuserbot.monitoring.application.port.in.LinkMonitoredGroupUseCase;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberQueryPort;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberQueryPort.MemberSnapshot;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.UpdateDeduplicationPort;
@@ -60,8 +58,8 @@ public class AdminBotCommandService {
     private static final Logger log = LoggerFactory.getLogger(AdminBotCommandService.class);
     private static final ZoneId TASHKENT_ZONE = ZoneId.of("Asia/Tashkent");
 
-    /** A "link this group" button is valid for this long after the prompt was sent. */
-    static final Duration LINK_PROMPT_TTL = Duration.ofHours(24);
+    /** Telegram's stand-in for an admin who acts anonymously: it may be one of ours. */
+    private static final long ANONYMOUS_ADMIN_ID = 1_087_968_824L;
 
     private static final DateTimeFormatter SHORT_DT =
             DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(TASHKENT_ZONE);
@@ -72,7 +70,7 @@ public class AdminBotCommandService {
     private final DetectionQueryPort detectionQueryPort;
     private final ManageWhitelistUseCase whitelistUseCase;
     private final MemberQueryPort memberQueryPort;
-    private final LinkMonitoredGroupUseCase linkMonitoredGroupUseCase;
+    private final MonitoredGroupControlService groupControl;
     private final MonitoredGroupProvider monitoredGroupProvider;
     private final DetectionSettingsProvider settingsProvider;
     private final TelegramPublicChatLookupPort publicChatLookupPort;
@@ -104,7 +102,7 @@ public class AdminBotCommandService {
             DetectionQueryPort detectionQueryPort,
             ManageWhitelistUseCase whitelistUseCase,
             MemberQueryPort memberQueryPort,
-            LinkMonitoredGroupUseCase linkMonitoredGroupUseCase,
+            MonitoredGroupControlService groupControl,
             MonitoredGroupProvider monitoredGroupProvider,
             DetectionSettingsProvider settingsProvider,
             TelegramPublicChatLookupPort publicChatLookupPort,
@@ -121,7 +119,7 @@ public class AdminBotCommandService {
         this.detectionQueryPort = detectionQueryPort;
         this.whitelistUseCase = whitelistUseCase;
         this.memberQueryPort = memberQueryPort;
-        this.linkMonitoredGroupUseCase = linkMonitoredGroupUseCase;
+        this.groupControl = groupControl;
         this.monitoredGroupProvider = monitoredGroupProvider;
         this.settingsProvider = settingsProvider;
         this.publicChatLookupPort = publicChatLookupPort;
@@ -229,6 +227,9 @@ public class AdminBotCommandService {
         switch (command) {
             case "/start", "/status" -> sendStatusReport(event.actorTelegramUserId());
             case "/help" -> sendHelp();
+            case "/group" -> groupControl.showGroup();
+            case "/set_group" -> groupControl.requestGroup(parts);
+            case "/unlink_group" -> groupControl.requestUnlink();
             case "/sources" -> listSources();
             case "/add_source" -> addSource(parts);
             case "/pause_source" -> updateSourceStatus(parts, "PAUSED");
@@ -307,24 +308,7 @@ public class AdminBotCommandService {
                         event.actorTelegramUserId());
                 return;
             }
-            String payload =
-                    event.chatId() + ":" + Long.toString(clock.instant().getEpochSecond(), 36);
-            String linkToken = callbackTokens.signAdminCallback('L', payload);
-            String cancelToken = callbackTokens.signAdminCallback('X', payload);
-            String text =
-                    "Bot yangi guruhga Admin qilib qo'shildi:\n"
-                            + "Nomi: "
-                            + title
-                            + "\nChat ID: "
-                            + event.chatId()
-                            + "\n\nUshbu guruhni asosiy kuzatiladigan guruh sifatida ulaymizmi?";
-            notificationPort.sendToChat(
-                    properties.telegram().adminChatId(),
-                    text,
-                    List.of(
-                            List.of(
-                                    NoticeButton.callback("Ushbu guruhni ulash", linkToken),
-                                    NoticeButton.callback("Bekor qilish", cancelToken))));
+            groupControl.offerLink(event.chatId(), title);
         } else if (("left".equalsIgnoreCase(status) || "kicked".equalsIgnoreCase(status))
                 && monitoredGroupProvider.isMonitored(event.chatId())) {
             notificationPort.sendWarningToAdminChat(
@@ -363,58 +347,40 @@ public class AdminBotCommandService {
             return;
         }
         AdminCallback cb = verifiedOpt.get();
-        if (cb.action() == 'X') {
-            notificationPort.answerCallback(event.callbackQueryId(), "Bekor qilindi", false);
-            notificationPort.sendToAdminChat("Guruh ulash bekor qilindi.");
-            return;
-        }
-        if (cb.action() == 'L') {
-            Optional<Long> targetOpt = parseLinkPayload(cb.payload());
-            if (targetOpt.isEmpty()) {
-                notificationPort.answerCallback(
-                        event.callbackQueryId(),
-                        "Bu tugma muddati tugagan. Botni guruhda qayta Admin qiling.",
-                        true);
-                return;
+        switch (cb.action()) {
+            case MonitoredGroupControlService.LINK -> groupControl.link(event, cb.payload());
+            case MonitoredGroupControlService.UNLINK -> groupControl.unlink(event, cb.payload());
+            case MonitoredGroupControlService.CANCEL -> {
+                notificationPort.answerCallback(event.callbackQueryId(), "Bekor qilindi", false);
+                notificationPort.sendToAdminChat("Bekor qilindi, hech narsa o'zgarmadi.");
             }
-            try {
-                long targetChatId = targetOpt.get();
-                LinkedGroup linked = linkMonitoredGroupUseCase.linkGroup(targetChatId, null);
-                notificationPort.answerCallback(
-                        event.callbackQueryId(), "Guruh ulandi: " + linked.chatId(), false);
-                notificationPort.sendToAdminChat(
-                        "Kuzatiladigan guruh muvaffaqiyatli ulandi:\nChat ID: "
-                                + linked.chatId()
-                                + " ("
-                                + linked.source()
-                                + ")\nEndi guruhdagi xabarlar va BAN/UNBAN to'liq ishlaydi.");
-            } catch (RuntimeException ex) {
-                log.warn("Linking monitored group failed: {}", LogSanitizer.describe(ex));
-                notificationPort.answerCallback(
-                        event.callbackQueryId(), "Guruhni ulab bo'lmadi", true);
-            }
+            default -> log.warn("Unknown admin callback action {} was ignored", (int) cb.action());
         }
     }
 
-    /** Payload {@code <chatId>:<issued epoch seconds, base 36>}; empty when malformed/expired. */
-    private Optional<Long> parseLinkPayload(String payload) {
-        int sep = payload.lastIndexOf(':');
-        if (sep <= 0) {
-            return Optional.empty();
+    /**
+     * Anyone can add a bot to a group. One that a stranger has just added it to is left, so that
+     * only admins decide where the bot is.
+     */
+    public void leaveIfAddedByAStranger(BotMembershipUpdatedEvent event) {
+        boolean justAdded =
+                "left".equalsIgnoreCase(event.oldStatus())
+                        || "kicked".equalsIgnoreCase(event.oldStatus());
+        boolean isIn =
+                !"left".equalsIgnoreCase(event.newStatus())
+                        && !"kicked".equalsIgnoreCase(event.newStatus());
+        Long actor = event.actorTelegramUserId();
+        if (!justAdded
+                || !isIn
+                || "private".equalsIgnoreCase(event.chatType())
+                || actor == null
+                || actor == ANONYMOUS_ADMIN_ID
+                || settingsProvider.configuredAdminTelegramIds().contains(actor)
+                || event.chatId() == properties.telegram().adminChatId()
+                || monitoredGroupProvider.isMonitored(event.chatId())) {
+            return;
         }
-        try {
-            long chatId = Long.parseLong(payload.substring(0, sep));
-            long issuedAt = Long.parseLong(payload.substring(sep + 1), 36);
-            Instant issued = Instant.ofEpochSecond(issuedAt);
-            Instant now = clock.instant();
-            if (issued.isAfter(now.plus(Duration.ofMinutes(5)))
-                    || now.isAfter(issued.plus(LINK_PROMPT_TTL))) {
-                return Optional.empty();
-            }
-            return Optional.of(chatId);
-        } catch (NumberFormatException ex) {
-            return Optional.empty();
-        }
+        groupControl.leaveForeignGroup(event.chatId());
     }
 
     private void sendStatusReport(long actorId) {
@@ -430,7 +396,7 @@ public class AdminBotCommandService {
                                                 + "]")
                         .orElse(
                                 "Kuzatilayotgan guruh: ULANMAGAN\n"
-                                        + "Botni guruhingizga Admin qilib qo'shing, shunda ulash tugmasi chiqadi.");
+                                        + "Tanlash: /set_group <chatId|@username>");
 
         String workerLine = formatWorkerLine();
         List<ExternalSourceView> activeSources = externalSourcesUseCase.listActive();
@@ -474,6 +440,9 @@ public class AdminBotCommandService {
                 """
                 Admin buyruqlari:
                 /status — tizim, guruh va TDLib worker holati
+                /group — kuzatilayotgan guruh va botning undagi huquqi
+                /set_group <chatId|@username> — kuzatiladigan guruhni tanlash yoki almashtirish
+                /unlink_group — kuzatuvni to'xtatish
                 /sources — tashqi kuzatiladigan manbalar ro'yxati
                 /add_source <@username|chatId> [nomi] — manba qo'shish
                 /pause_source <id|chatId|@username> — manbani to'xtatish
@@ -534,6 +503,10 @@ public class AdminBotCommandService {
                             + " ID manba bo'la olmaydi.");
             return;
         }
+        if (chatId != null && monitoredGroupProvider.isMonitored(chatId)) {
+            refuseWatchedGroupAsSource();
+            return;
+        }
         if (chatId != null) {
             String title =
                     explicitTitle != null && !explicitTitle.isBlank()
@@ -564,6 +537,10 @@ public class AdminBotCommandService {
             return;
         }
         PublicChatInfo info = lookedUp.get();
+        if (monitoredGroupProvider.isMonitored(info.chatId())) {
+            refuseWatchedGroupAsSource();
+            return;
+        }
         String title =
                 explicitTitle != null && !explicitTitle.isBlank() ? explicitTitle : info.title();
         ExternalSourceView saved =
@@ -584,6 +561,12 @@ public class AdminBotCommandService {
                         + saved.telegramChatId()
                         + " | id="
                         + saved.id().toString().substring(0, 8));
+    }
+
+    private void refuseWatchedGroupAsSource() {
+        notificationPort.sendToAdminChat(
+                "Bu asosiy guruh, u allaqachon kuzatilmoqda. Tashqi manba sifatida boshqa guruh yoki"
+                        + " kanal qo'shiladi.");
     }
 
     private void updateSourceStatus(String[] parts, String newStatus) {

@@ -89,13 +89,15 @@ class QueryPlanVerificationIT {
                     SELECT f.*, gm.sent_at AS text_since
                     FROM ad_fingerprints f
                     JOIN group_messages gm ON gm.id = f.group_message_id
-                    WHERE f.content_since IS NULL
+                    WHERE f.content_since IS NULL AND gm.chat_id = ?
                       AND gm.sent_at >= ? AND gm.sent_at <= ?
                       AND f.created_at >= ?
                     UNION ALL
                     SELECT f.*, f.content_since AS text_since
                     FROM ad_fingerprints f
-                    WHERE f.content_since >= ? AND f.content_since <= ?
+                    JOIN group_messages gm ON gm.id = f.group_message_id
+                    WHERE gm.chat_id = ?
+                      AND f.content_since >= ? AND f.content_since <= ?
                 ) c
                 WHERE ((CAST(? AS bytea) IS NOT NULL AND c.phone_hmac = CAST(? AS bytea))
                        OR c.normalized_text_hash = ?
@@ -105,9 +107,11 @@ class QueryPlanVerificationIT {
                          c.text_since DESC
                 LIMIT 300
                 """,
+                MONITORED_GROUP_ID,
                 dayAgo,
                 now,
                 Timestamp.from(dayAgo.toInstant().minus(1, ChronoUnit.HOURS)),
+                MONITORED_GROUP_ID,
                 dayAgo,
                 now,
                 phone,

@@ -19,9 +19,11 @@ public interface BotRuntimeStateRepository {
 
     Optional<LinkedGroupState> findLinkedGroup();
 
-    void saveLinkedGroup(long chatId, String title, Instant now);
+    void saveLinkedGroup(LinkedGroupState group, Instant now);
 
-    void clearLinkedGroup();
-
-    record LinkedGroupState(long chatId, String title, Instant updatedAt) {}
+    /**
+     * @param since when the bot switched to this group from another one; null if it never did
+     * @param active false after admins stopped watching it
+     */
+    record LinkedGroupState(long chatId, String title, Instant since, boolean active) {}
 }

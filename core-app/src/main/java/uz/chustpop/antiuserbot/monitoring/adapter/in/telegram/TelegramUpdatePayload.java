@@ -23,7 +23,8 @@ public record TelegramUpdatePayload(
             Long date,
             @JsonProperty("edit_date") Long editDate,
             String text,
-            String caption) {
+            String caption,
+            @JsonProperty("migrate_to_chat_id") Long migrateToChatId) {
 
         public String effectiveText() {
             return text != null ? text : caption;

@@ -24,6 +24,7 @@ import uz.chustpop.antiuserbot.classification.domain.MessageClassifier;
 import uz.chustpop.antiuserbot.classification.domain.MessageType;
 import uz.chustpop.antiuserbot.classification.domain.SimHash64;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
+import uz.chustpop.antiuserbot.shared.domain.MonitoredGroupProvider;
 import uz.chustpop.antiuserbot.shared.domain.PiiRedactor;
 import uz.chustpop.antiuserbot.shared.domain.UuidV7;
 
@@ -37,6 +38,7 @@ public class ClassificationService
     private final AdFingerprintRepository fingerprintRepository;
     private final PhoneCryptoPort phoneCrypto;
     private final ClassificationMetrics metrics;
+    private final MonitoredGroupProvider monitoredGroupProvider;
     private final Clock clock;
 
     public ClassificationService(
@@ -44,11 +46,13 @@ public class ClassificationService
             PhoneCryptoPort phoneCrypto,
             ClassificationMetrics metrics,
             AntiUserbotProperties properties,
+            MonitoredGroupProvider monitoredGroupProvider,
             Clock clock) {
         this.classifier = new MessageClassifier(lexiconFrom(properties));
         this.fingerprintRepository = fingerprintRepository;
         this.phoneCrypto = phoneCrypto;
         this.metrics = metrics;
+        this.monitoredGroupProvider = monitoredGroupProvider;
         this.clock = clock;
     }
 
@@ -102,6 +106,7 @@ public class ClassificationService
             Instant windowStart,
             Instant windowEnd) {
         return fingerprintRepository.findCandidates(
+                monitoredGroupProvider.monitoredGroupId(),
                 phoneHmac,
                 route,
                 simhash,

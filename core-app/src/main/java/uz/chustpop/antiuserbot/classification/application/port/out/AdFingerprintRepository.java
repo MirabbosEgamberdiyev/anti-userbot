@@ -12,6 +12,7 @@ public interface AdFingerprintRepository {
     void saveIfAbsent(NewAdFingerprint fingerprint);
 
     List<AdFingerprintCandidate> findCandidates(
+            long groupChatId,
             Optional<byte[]> phoneHmac,
             String route,
             long simhash,

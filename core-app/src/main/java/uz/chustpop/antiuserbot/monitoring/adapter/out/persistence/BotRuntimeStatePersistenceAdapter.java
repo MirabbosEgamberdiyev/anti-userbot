@@ -2,6 +2,8 @@ package uz.chustpop.antiuserbot.monitoring.adapter.out.persistence;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -60,9 +62,8 @@ public class BotRuntimeStatePersistenceAdapter implements BotRuntimeStateReposit
     public Optional<LinkedGroupState> findLinkedGroup() {
         return jdbcTemplate
                 .query(
-                        "SELECT state_value::text, updated_at FROM bot_runtime_state WHERE state_key = ?",
-                        (rs, rowNum) ->
-                                parseLinkedGroup(rs.getString(1), rs.getTimestamp(2).toInstant()),
+                        "SELECT state_value::text FROM bot_runtime_state WHERE state_key = ?",
+                        (rs, rowNum) -> parseLinkedGroup(rs.getString(1)),
                         KEY_MONITORED_GROUP)
                 .stream()
                 .flatMap(Optional::stream)
@@ -70,17 +71,13 @@ public class BotRuntimeStatePersistenceAdapter implements BotRuntimeStateReposit
     }
 
     @Override
-    public void saveLinkedGroup(long chatId, String title, Instant now) {
-        upsertState(
-                KEY_MONITORED_GROUP,
-                Map.of("chatId", chatId, "title", title != null ? title : ""),
-                now);
-    }
-
-    @Override
-    public void clearLinkedGroup() {
-        jdbcTemplate.update(
-                "DELETE FROM bot_runtime_state WHERE state_key = ?", KEY_MONITORED_GROUP);
+    public void saveLinkedGroup(LinkedGroupState group, Instant now) {
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("chatId", group.chatId());
+        value.put("title", group.title() != null ? group.title() : "");
+        value.put("since", group.since() != null ? group.since().toString() : "");
+        value.put("active", group.active());
+        upsertState(KEY_MONITORED_GROUP, value, now);
     }
 
     private void upsertState(String key, Map<String, Object> value, Instant now) {
@@ -119,16 +116,22 @@ public class BotRuntimeStatePersistenceAdapter implements BotRuntimeStateReposit
         }
     }
 
-    private Optional<LinkedGroupState> parseLinkedGroup(String json, Instant updatedAt) {
+    private Optional<LinkedGroupState> parseLinkedGroup(String json) {
         try {
             JsonNode root = objectMapper.readTree(json);
             JsonNode chatIdNode = root.path("chatId");
             if (!chatIdNode.isNumber() || chatIdNode.asLong() == 0L) {
                 return Optional.empty();
             }
-            String title = root.path("title").asString(null);
-            return Optional.of(new LinkedGroupState(chatIdNode.asLong(), title, updatedAt));
-        } catch (JacksonException ex) {
+            // Groups linked by older versions have neither of the last two.
+            String since = root.path("since").asString("");
+            return Optional.of(
+                    new LinkedGroupState(
+                            chatIdNode.asLong(),
+                            root.path("title").asString(null),
+                            since.isEmpty() ? null : Instant.parse(since),
+                            root.path("active").asBoolean(true)));
+        } catch (JacksonException | DateTimeParseException ex) {
             return Optional.empty();
         }
     }

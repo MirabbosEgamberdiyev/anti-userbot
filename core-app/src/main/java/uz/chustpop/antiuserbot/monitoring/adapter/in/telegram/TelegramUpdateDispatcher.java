@@ -20,6 +20,7 @@ import uz.chustpop.antiuserbot.monitoring.application.port.in.ProcessTelegramUpd
 import uz.chustpop.antiuserbot.monitoring.application.port.in.ProcessTelegramUpdateUseCase.UpdateKind;
 import uz.chustpop.antiuserbot.monitoring.domain.event.AdminChatCommandEvent;
 import uz.chustpop.antiuserbot.monitoring.domain.event.BotMembershipUpdatedEvent;
+import uz.chustpop.antiuserbot.monitoring.domain.event.GroupMigratedEvent;
 import uz.chustpop.antiuserbot.monitoring.domain.event.TelegramCallbackReceivedEvent;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
 import uz.chustpop.antiuserbot.shared.domain.MonitoredGroupProvider;
@@ -91,6 +92,20 @@ public class TelegramUpdateDispatcher {
                     });
             return;
         }
+        if (isMigrationOfTheWatchedGroup(payload.message())) {
+            TelegramMessage msg = payload.message();
+            transaction.executeWithoutResult(
+                    tx -> {
+                        if (processUpdateUseCase.process(command)) {
+                            eventPublisher.publishEvent(
+                                    new GroupMigratedEvent(
+                                            msg.chat().id(),
+                                            msg.migrateToChatId(),
+                                            msg.chat().title()));
+                        }
+                    });
+            return;
+        }
         if (!processUpdateUseCase.process(command)) {
             log.debug("Skipped duplicate Telegram updateId={}", payload.updateId());
             return;
@@ -106,6 +121,14 @@ public class TelegramUpdateDispatcher {
                             msg.effectiveText().trim(),
                             clock.instant()));
         }
+    }
+
+    private boolean isMigrationOfTheWatchedGroup(TelegramMessage msg) {
+        return msg != null
+                && msg.migrateToChatId() != null
+                && msg.chat() != null
+                && msg.chat().id() != null
+                && monitoredGroupProvider.isMonitored(msg.chat().id());
     }
 
     private void publishBotMembership(ChatMemberUpdated mcm) {
