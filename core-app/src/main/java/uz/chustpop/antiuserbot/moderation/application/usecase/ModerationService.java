@@ -315,7 +315,23 @@ public class ModerationService
             throw new NotAuthorizedAdminException(
                     "Admin authorization failed for moderation action");
         }
+        if (command.adminAlertId() != null && !isAlertOfTarget(command)) {
+            return new DecisionResult(
+                    false, false, false, "ALERT_MISMATCH", "Bu alert boshqa a'zoga tegishli", null);
+        }
         return executeInternal(command, () -> true).orElseThrow();
+    }
+
+    private boolean isAlertOfTarget(ModerationCommand command) {
+        Optional<UUID> target =
+                memberQueryPort
+                        .findByTelegramUserId(command.targetTelegramUserId())
+                        .map(MemberSnapshot::id);
+        return target.isEmpty()
+                || target.equals(
+                        alertUpdatePort
+                                .findById(command.adminAlertId())
+                                .map(AlertTarget::memberId));
     }
 
     /** Empty when {@code firstDelivery} says this very update was already handled. */

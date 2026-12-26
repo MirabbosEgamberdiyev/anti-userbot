@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.DecisionAction;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.DecisionResult;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.ModerationCommand;
 import uz.chustpop.antiuserbot.moderation.application.usecase.ModerationService;
 import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService.CallbackAction;
@@ -49,6 +50,26 @@ class FalsePositiveDecisionIT extends TelegramFlowTestSupport {
         assertThat(resolution(alertId)).isEqualTo("OPEN");
         // One leak since the decision is HIGH; counting the dismissed one would make it CRITICAL.
         assertThat(currentRisk(LEAKER).get("risk_level")).isEqualTo("HIGH");
+    }
+
+    @Test
+    void decisionAboutOneMemberCannotCloseTheAlertOfAnother() {
+        UUID alertId = createDeliveredAlert(62015L, LEAKER, 1235L);
+
+        DecisionResult result =
+                moderation.execute(
+                        new ModerationCommand(
+                                62015L,
+                                alertId,
+                                DecisionAction.FALSE_POSITIVE,
+                                100001L,
+                                "admin",
+                                "ADMIN",
+                                null,
+                                false));
+
+        assertThat(result.applied()).isFalse();
+        assertThat(resolution(alertId)).isEqualTo("OPEN");
     }
 
     @Test
