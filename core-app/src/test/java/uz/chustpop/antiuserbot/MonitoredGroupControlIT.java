@@ -251,6 +251,46 @@ class MonitoredGroupControlIT extends TelegramFlowTestSupport {
     }
 
     @Test
+    void alertOfThePreviousGroupDeliveredAfterTheSwitchDoesNotBanInTheNewOne() {
+        UUID alertId = createDeliveredAlert(74121L, LEAKER, 7480L);
+        switchGroup();
+        groupMessage(NEW_GROUP, 12, LEAKER, "Salom");
+        // As if Telegram had accepted it only now.
+        jdbcTemplate.update("UPDATE admin_alerts SET updated_at = now() + interval '1 second'");
+
+        postCallback(++nextUpdate, "cb-late", ADMIN, ALERT_MESSAGE_ID, ban(alertId));
+
+        assertThat(callsTo("/banChatMember")).isZero();
+    }
+
+    @Test
+    void nothingIsDetectedAfterUnlinkingAMigratedGroup() {
+        long nowSec = Instant.now().getEpochSecond();
+        sendGroupMessage(7490L, 7490L, 74131L, "Ali", AD_ONE, nowSec - 60);
+        migrate(MONITORED_GROUP_ID, NEW_GROUP);
+        command("/unlink_group");
+        press(firstButton(lastMessage()));
+
+        ingest(7490L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 50));
+
+        assertThat(count("leak_matches")).isZero();
+    }
+
+    @Test
+    void pausedSourceThatBecameTheWatchedGroupCannotBeResumed() {
+        command("/pause_source " + EXTERNAL_GROUP_ID);
+        stubGroup(EXTERNAL_GROUP_ID, "Raqobat");
+        command("/set_group " + EXTERNAL_GROUP_ID);
+        press(firstButton(lastMessage()));
+
+        command("/resume_source " + EXTERNAL_GROUP_ID);
+
+        assertThat(lastMessage()).contains("asosiy guruh");
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM external_sources", String.class))
+                .isEqualTo("PAUSED");
+    }
+
+    @Test
     void watchedGroupCannotBeAnExternalSourceToo() {
         command("/add_source " + MONITORED_GROUP_ID + " Oziniki");
         assertThat(lastMessage()).contains("asosiy guruh");

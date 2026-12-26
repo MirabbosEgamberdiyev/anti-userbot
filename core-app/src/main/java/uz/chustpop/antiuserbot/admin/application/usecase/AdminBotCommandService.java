@@ -590,6 +590,11 @@ public class AdminBotCommandService {
             notificationPort.sendToAdminChat("Manba topilmadi: " + key);
             return;
         }
+        if ("ACTIVE".equals(newStatus)
+                && monitoredGroupProvider.isMonitored(match.get().telegramChatId())) {
+            refuseWatchedGroupAsSource();
+            return;
+        }
         ExternalSourceView updated =
                 externalSourcesUseCase.updateStatus(
                         match.get().id(), newStatus, Optional.of(match.get().version()));

@@ -49,6 +49,7 @@ public class MonitoringGroupService implements MonitoredGroupProvider, LinkMonit
     public long formerChatId() {
         return runtimeStateRepository
                 .findLinkedGroup()
+                .filter(LinkedGroupState::active)
                 .map(LinkedGroupState::formerChatId)
                 .orElse(0L);
     }

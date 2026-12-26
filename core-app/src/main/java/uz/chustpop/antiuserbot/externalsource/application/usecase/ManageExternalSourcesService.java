@@ -11,16 +11,23 @@ import uz.chustpop.antiuserbot.externalsource.application.port.out.ExternalSourc
 import uz.chustpop.antiuserbot.externalsource.domain.ExternalSource;
 import uz.chustpop.antiuserbot.externalsource.domain.ExternalSourceStatus;
 import uz.chustpop.antiuserbot.externalsource.domain.ExternalSourceType;
+import uz.chustpop.antiuserbot.externalsource.domain.WatchedGroupIsNotASourceException;
+import uz.chustpop.antiuserbot.shared.domain.MonitoredGroupProvider;
 import uz.chustpop.antiuserbot.shared.domain.UuidV7;
 
 @Service
 public class ManageExternalSourcesService implements ManageExternalSourcesUseCase {
 
     private final ExternalSourceRepository repository;
+    private final MonitoredGroupProvider monitoredGroupProvider;
     private final Clock clock;
 
-    public ManageExternalSourcesService(ExternalSourceRepository repository, Clock clock) {
+    public ManageExternalSourcesService(
+            ExternalSourceRepository repository,
+            MonitoredGroupProvider monitoredGroupProvider,
+            Clock clock) {
         this.repository = repository;
+        this.monitoredGroupProvider = monitoredGroupProvider;
         this.clock = clock;
     }
 
@@ -44,6 +51,7 @@ public class ManageExternalSourcesService implements ManageExternalSourcesUseCas
     @Override
     @Transactional
     public ExternalSourceView registerOrReactivate(RegisterExternalSourceCommand command) {
+        refuseWatchedGroup(command.telegramChatId());
         ExternalSource saved =
                 repository.upsert(
                         UuidV7.generate(clock),
@@ -60,6 +68,11 @@ public class ManageExternalSourcesService implements ManageExternalSourcesUseCas
     @Transactional
     public ExternalSourceView updateStatus(
             UUID id, String newStatus, Optional<Long> expectedVersion) {
+        if (ExternalSourceStatus.valueOf(newStatus.toUpperCase()) == ExternalSourceStatus.ACTIVE) {
+            repository
+                    .findById(id)
+                    .ifPresent(source -> refuseWatchedGroup(source.telegramChatId()));
+        }
         ExternalSource updated =
                 repository.updateStatus(
                         id,
@@ -73,6 +86,13 @@ public class ManageExternalSourcesService implements ManageExternalSourcesUseCas
     @Transactional
     public void remove(UUID id, Optional<Long> expectedVersion) {
         repository.updateStatus(id, ExternalSourceStatus.REMOVED, expectedVersion, clock.instant());
+    }
+
+    /** Whoever repeats an ad inside the watched group would otherwise count as a copier. */
+    private void refuseWatchedGroup(long chatId) {
+        if (monitoredGroupProvider.isMonitored(chatId)) {
+            throw new WatchedGroupIsNotASourceException();
+        }
     }
 
     private static ExternalSourceView toView(ExternalSource source) {

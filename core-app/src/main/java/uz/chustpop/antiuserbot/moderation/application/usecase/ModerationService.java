@@ -231,11 +231,12 @@ public class ModerationService
         }
         Instant actionableSince =
                 alert.actionableSince() != null ? alert.actionableSince() : alert.createdAt();
-        if (actionableSince != null
+        // By creation, not delivery: an alert of the previous group may be sent after the switch.
+        if (alert.createdAt() != null
                 && monitoredGroupProvider
                         .linkedGroup()
                         .map(LinkedGroup::since)
-                        .filter(actionableSince::isBefore)
+                        .filter(alert.createdAt()::isBefore)
                         .isPresent()) {
             telegramModerationClient.answerCallbackQuery(
                     command.callbackQueryId(),
