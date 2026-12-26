@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.DecisionAction;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.ModerationCommand;
+import uz.chustpop.antiuserbot.monitoring.application.port.in.LinkMonitoredGroupUseCase;
 import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService.CallbackAction;
 
 /** Admins alone decide which group is watched, and nothing of another group mixes into it. */
@@ -33,6 +34,7 @@ class MonitoredGroupControlIT extends TelegramFlowTestSupport {
     private static final Pattern BUTTON = Pattern.compile("\"callback_data\":\"([^\"]+)\"");
 
     @Autowired private ExecuteModerationDecisionUseCase moderation;
+    @Autowired private LinkMonitoredGroupUseCase linkMonitoredGroupUseCase;
 
     private long nextUpdate = 7_400_000L;
 
@@ -56,20 +58,16 @@ class MonitoredGroupControlIT extends TelegramFlowTestSupport {
     @Test
     void adminChoosesTheGroupAndIsToldWhichOneItReplaces() {
         command("/set_group " + NEW_GROUP);
-        String question = lastMessage();
-        assertThat(question)
+        String reply = lastMessage();
+        assertThat(reply)
                 .contains("Yangi guruh")
-                .contains(String.valueOf(MONITORED_GROUP_ID))
-                .contains("to'xtaydi");
-        groupMessage(NEW_GROUP, 1, 74010L, AD_ONE);
-        assertThat(storedMessages(NEW_GROUP)).isZero();
-
-        press(firstButton(question));
+                .contains(String.valueOf(NEW_GROUP))
+                .contains("faol ishga tushdi");
 
         groupMessage(NEW_GROUP, 2, 74010L, AD_ONE);
         groupMessage(MONITORED_GROUP_ID, 3, 74011L, AD_TWO);
         assertThat(storedMessages(NEW_GROUP)).isEqualTo(1);
-        assertThat(storedMessages(MONITORED_GROUP_ID)).isZero();
+        assertThat(storedMessages(MONITORED_GROUP_ID)).isEqualTo(1);
         assertThat(
                         jdbcTemplate.queryForObject(
                                 "SELECT count(*) FROM admin_audit_log WHERE action ="
@@ -86,11 +84,20 @@ class MonitoredGroupControlIT extends TelegramFlowTestSupport {
     void groupWhereTheBotCannotBanIsRefused() {
         stubBot("{\"status\":\"administrator\",\"can_restrict_members\":false}");
         command("/set_group " + NEW_GROUP);
-        assertThat(lastMessage()).contains("Ban users").doesNotContain("callback_data");
+        assertThat(lastMessage())
+                .contains("Admin huquqi kutilmoqda")
+                .contains("Ban users")
+                .contains("Huquqni qayta tekshirish");
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT status FROM monitored_chats WHERE telegram_chat_id = ?",
+                                String.class,
+                                NEW_GROUP))
+                .isEqualTo("WAITING_ADMIN");
 
         stubBot("{\"status\":\"member\"}");
         command("/set_group " + NEW_GROUP);
-        assertThat(lastMessage()).contains("Admin qiling").doesNotContain("callback_data");
+        assertThat(lastMessage()).contains("oddiy a'zo").contains("AVTOMATIK");
     }
 
     @Test
@@ -184,7 +191,7 @@ class MonitoredGroupControlIT extends TelegramFlowTestSupport {
 
         assertThat(storedMessages(MONITORED_GROUP_ID)).isZero();
         command("/group");
-        assertThat(lastMessage()).contains("kuzatilmayapti");
+        assertThat(lastMessage()).contains("qo'shilmagan");
     }
 
     @Test
@@ -326,7 +333,7 @@ class MonitoredGroupControlIT extends TelegramFlowTestSupport {
 
         stubGroup(EXTERNAL_GROUP_ID, "Raqobat");
         command("/set_group " + EXTERNAL_GROUP_ID);
-        assertThat(lastMessage()).contains("tashqi manba").doesNotContain("callback_data");
+        assertThat(lastMessage()).contains("tashqi manba").contains("Bekor qilish");
     }
 
     @Test
@@ -345,8 +352,7 @@ class MonitoredGroupControlIT extends TelegramFlowTestSupport {
     }
 
     private void switchGroup() {
-        command("/set_group " + NEW_GROUP);
-        press(firstButton(lastMessage()));
+        linkMonitoredGroupUseCase.linkGroup(NEW_GROUP, "Yangi guruh");
     }
 
     private void migrate(long from, long to) {

@@ -574,6 +574,13 @@
 
         <div class="tenant-section">
           <h3 class="sub-heading">Ro'yxatdan o'tgan guruh va kanallar</h3>
+          <div class="filter-chips" id="tenantStatusFilters" role="group" aria-label="Guruh holati filtri">
+            <button type="button" class="chip active" data-tenant-status="ALL">Barchasi</button>
+            <button type="button" class="chip" data-tenant-status="ACTIVE">ACTIVE</button>
+            <button type="button" class="chip" data-tenant-status="WAITING_ADMIN">WAITING_ADMIN</button>
+            <button type="button" class="chip" data-tenant-status="PAUSED">PAUSED</button>
+            <button type="button" class="chip" data-tenant-status="UNLINKED">UNLINKED</button>
+          </div>
           <div id="managedChatsList" class="cards-list"></div>
         </div>
 

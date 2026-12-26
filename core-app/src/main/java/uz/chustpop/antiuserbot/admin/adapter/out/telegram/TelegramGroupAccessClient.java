@@ -20,6 +20,7 @@ public class TelegramGroupAccessClient implements GroupAccessPort {
     private static final Logger log = LoggerFactory.getLogger(TelegramGroupAccessClient.class);
 
     private final RestClient restClient;
+    private volatile Long cachedBotId;
     private volatile String cachedBotUsername;
 
     public TelegramGroupAccessClient(
@@ -40,13 +41,10 @@ public class TelegramGroupAccessClient implements GroupAccessPort {
                             .uri(b -> b.path("/getChat").queryParam("chat_id", chat).build())
                             .retrieve()
                             .body(ChatResponse.class);
-            BotResponse bot = restClient.get().uri("/getMe").retrieve().body(BotResponse.class);
-            if (found == null || found.result() == null || bot == null || bot.result() == null) {
+            if (found == null || found.result() == null) {
                 throw new GroupAccessUnavailableException("Telegram sent an incomplete answer");
             }
-            if (bot.result().username() != null && !bot.result().username().isBlank()) {
-                cachedBotUsername = bot.result().username();
-            }
+            long botId = resolveBotId();
             Chat group = found.result();
             MemberResponse member =
                     restClient
@@ -55,27 +53,48 @@ public class TelegramGroupAccessClient implements GroupAccessPort {
                                     b ->
                                             b.path("/getChatMember")
                                                     .queryParam("chat_id", group.id())
-                                                    .queryParam("user_id", bot.result().id())
+                                                    .queryParam("user_id", botId)
                                                     .build())
                             .retrieve()
                             .body(MemberResponse.class);
             if (member == null || member.result() == null) {
                 throw new GroupAccessUnavailableException("Telegram sent an incomplete answer");
             }
-            boolean admin = "administrator".equals(member.result().status());
+            String status = member.result().status();
+            boolean admin = "administrator".equals(status) || "creator".equals(status);
+            boolean canRestrict =
+                    "creator".equals(status)
+                            || Boolean.TRUE.equals(member.result().canRestrictMembers());
             return Optional.of(
                     new GroupAccess(
                             group.id(),
                             group.title(),
                             group.type(),
+                            group.username(),
                             admin,
-                            admin && Boolean.TRUE.equals(member.result().canRestrictMembers())));
+                            admin && canRestrict));
         } catch (HttpClientErrorException.BadRequest | HttpClientErrorException.Forbidden ex) {
             return Optional.empty();
         } catch (RestClientException ex) {
             log.warn("Could not check the bot's rights: {}", LogSanitizer.describe(ex));
             throw new GroupAccessUnavailableException("Telegram did not answer");
         }
+    }
+
+    private long resolveBotId() {
+        Long id = cachedBotId;
+        if (id != null && id > 0L) {
+            return id;
+        }
+        BotResponse bot = restClient.get().uri("/getMe").retrieve().body(BotResponse.class);
+        if (bot == null || bot.result() == null) {
+            throw new GroupAccessUnavailableException("Telegram sent an incomplete answer");
+        }
+        cachedBotId = bot.result().id();
+        if (bot.result().username() != null && !bot.result().username().isBlank()) {
+            cachedBotUsername = bot.result().username();
+        }
+        return cachedBotId;
     }
 
     @Override
@@ -112,7 +131,7 @@ public class TelegramGroupAccessClient implements GroupAccessPort {
     record ChatResponse(Chat result) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record Chat(long id, String type, String title) {}
+    record Chat(long id, String type, String title, String username) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record BotResponse(Bot result) {}

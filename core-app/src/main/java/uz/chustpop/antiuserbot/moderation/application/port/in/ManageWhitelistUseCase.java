@@ -1,5 +1,7 @@
 package uz.chustpop.antiuserbot.moderation.application.port.in;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public interface ManageWhitelistUseCase {
@@ -30,4 +32,19 @@ public interface ManageWhitelistUseCase {
         return removeFromWhitelist(
                 telegramUserId, actorTelegramId != null ? actorTelegramId : 0L, actorDisplayName);
     }
+
+    default long countWhitelisted() {
+        return 0L;
+    }
+
+    default List<WhitelistEntryView> listWhitelisted(int limit, int offset) {
+        return List.of();
+    }
+
+    record WhitelistEntryView(
+            long telegramUserId,
+            String username,
+            String displayName,
+            String reason,
+            Instant updatedAt) {}
 }

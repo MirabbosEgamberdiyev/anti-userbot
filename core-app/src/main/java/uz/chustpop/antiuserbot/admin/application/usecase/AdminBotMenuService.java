@@ -180,6 +180,36 @@ public class AdminBotMenuService {
         notificationPort.sendToAdminChat(view.text(), view.buttons());
     }
 
+    /** Sends the system status hub card with inline buttons (used by {@code /status}). */
+    public void sendStatusCard(long actorId) {
+        View view = buildAdminHubView(actorId);
+        notificationPort.sendToAdminChat(view.text(), view.buttons());
+    }
+
+    /** Renders the admin hub card inside an existing callback message. */
+    public void renderHomeIntoMessage(TelegramCallbackReceivedEvent event) {
+        clearPrompt(event.chatId(), event.fromTelegramUserId());
+        renderEdited(event, buildAdminHubView(event.fromTelegramUserId()));
+    }
+
+    /** Sends the whitelist card with count and inline actions (used by {@code /whitelist}). */
+    public void sendWhitelistCard() {
+        View view = buildWhitelistView(0);
+        notificationPort.sendToAdminChat(view.text(), view.buttons());
+    }
+
+    /** Sends the TDLib status card with inline actions (used by {@code /tdlib}). */
+    public void sendTdlibCard() {
+        View view = buildTdlibView();
+        notificationPort.sendToAdminChat(view.text(), view.buttons());
+    }
+
+    /** Sends the help card with a Back-to-Menu button (used by {@code /help}). */
+    public void sendHelpCard() {
+        View view = buildHelpView();
+        notificationPort.sendToAdminChat(view.text(), view.buttons());
+    }
+
     /** Sends the external sources card with inline buttons (used by {@code /sources}). */
     public void sendSourcesCard() {
         View view = buildSourcesListView(0);
@@ -277,7 +307,16 @@ public class AdminBotMenuService {
             case PROMPT_CANCEL -> {
                 clearPrompt(event.chatId(), event.fromTelegramUserId());
                 notificationPort.answerCallback(event.callbackQueryId(), "Bekor qilindi", false);
-                renderEdited(event, buildAdminHubView(event.fromTelegramUserId()));
+                View parent =
+                        switch (cb.payload() != null ? cb.payload() : "") {
+                            case "group" -> buildGroupView();
+                            case "sources" -> buildSourcesListView(0);
+                            case "whitelist" -> buildWhitelistView(0);
+                            case "tdlib" -> buildTdlibView();
+                            case "tenants" -> buildTenantsListView(0);
+                            default -> buildAdminHubView(event.fromTelegramUserId());
+                        };
+                renderEdited(event, parent);
                 yield true;
             }
             default -> false;
@@ -291,7 +330,7 @@ public class AdminBotMenuService {
 
     /**
      * Consumes a plain-text reply or forwarded group/channel message if this admin has an active
-     * prompt. Returns true if consumed.
+     * prompt. Keeps the prompt open when validation fails so the admin can immediately retry.
      */
     public boolean handlePendingInput(AdminChatCommandEvent event) {
         PromptKey key = new PromptKey(event.chatId(), event.actorTelegramUserId());
@@ -303,16 +342,21 @@ public class AdminBotMenuService {
             pendingPrompts.remove(key);
             return false;
         }
-        pendingPrompts.remove(key);
         String text = event.text() != null ? event.text().trim() : "";
 
-        switch (prompt.kind()) {
-            case SET_GROUP -> handleSetGroupInput(event, text);
-            case ADD_SOURCE -> handleAddSourceInput(event, text);
-            case WHITELIST_ADD -> handleWhitelistAddInput(event, text);
-            case WHITELIST_REMOVE -> handleWhitelistRemoveInput(event, text);
-            case TDLIB_CODE -> handleTdlibSecretInput(event, text, true);
-            case TDLIB_PASSWORD -> handleTdlibSecretInput(event, text, false);
+        boolean completed =
+                switch (prompt.kind()) {
+                    case SET_GROUP -> handleSetGroupInput(event, text);
+                    case ADD_SOURCE -> handleAddSourceInput(event, text);
+                    case WHITELIST_ADD -> handleWhitelistAddInput(event, text);
+                    case WHITELIST_REMOVE -> handleWhitelistRemoveInput(event, text);
+                    case TDLIB_CODE -> handleTdlibSecretInput(event, text, true);
+                    case TDLIB_PASSWORD -> handleTdlibSecretInput(event, text, false);
+                    case TENANT_ADD_CLIENT ->
+                            handleTenantAddClientInput(event, prompt.context(), text);
+                };
+        if (completed) {
+            pendingPrompts.remove(key);
         }
         return true;
     }
@@ -322,20 +366,38 @@ public class AdminBotMenuService {
     // =========================================================================
 
     private View buildAdminHubView(long actorId) {
-        Optional<LinkedGroup> groupOpt = monitoredGroupProvider.linkedGroup();
-        String groupLine =
-                groupOpt.map(
-                                g ->
-                                        "🛡 Guruh: "
-                                                + (g.title() != null
-                                                        ? g.title()
-                                                        : String.valueOf(g.chatId()))
-                                                + " ("
-                                                + g.chatId()
-                                                + ")\n"
-                                                + "🔑 Bot huquqi: "
-                                                + groupControl.shortRightsSummary())
-                        .orElse("🛡 Kuzatilayotgan guruh: ULANMAGAN");
+        String groupLine;
+        if (monitoredChatPort != null) {
+            int activeCount = monitoredChatPort.listByStatus(MonitoredChatStatus.ACTIVE).size();
+            int waitingCount =
+                    monitoredChatPort.listByStatus(MonitoredChatStatus.WAITING_ADMIN).size();
+            if (activeCount > 0 || waitingCount > 0) {
+                groupLine =
+                        "🛡 Guruh/kanallar: "
+                                + activeCount
+                                + " ta faol"
+                                + (waitingCount > 0
+                                        ? " · " + waitingCount + " ta (admin kutilmoqda)"
+                                        : "");
+            } else {
+                groupLine = "🛡 Kuzatilayotgan guruh: ULANMAGAN";
+            }
+        } else {
+            Optional<LinkedGroup> groupOpt = monitoredGroupProvider.linkedGroup();
+            groupLine =
+                    groupOpt.map(
+                                    g ->
+                                            "🛡 Guruh: "
+                                                    + (g.title() != null
+                                                            ? g.title()
+                                                            : String.valueOf(g.chatId()))
+                                                    + " ("
+                                                    + g.chatId()
+                                                    + ")\n"
+                                                    + "🔑 Bot huquqi: "
+                                                    + groupControl.shortRightsSummary())
+                            .orElse("🛡 Kuzatilayotgan guruh: ULANMAGAN");
+        }
 
         String workerLine = formatWorkerLine();
         int activeSources = externalSourcesUseCase.listActive().size();
@@ -359,9 +421,9 @@ public class AdminBotMenuService {
                         + workerLine
                         + "\n📬 Outbox navbat: "
                         + outbox.pending()
-                        + " kutilmoqda / "
+                        + " kutilmoqda · "
                         + outbox.failedLast24h()
-                        + " xato (24s)\n\n"
+                        + " xato (24 soat)\n\n"
                         + "📊 24 soat: "
                         + stats24h.alertsTotal()
                         + " alert ("
@@ -404,8 +466,8 @@ public class AdminBotMenuService {
                         cb("📊 Statistika", MENU_STATS, "stats:7")));
         buttons.add(
                 List.of(
-                        cb("📋 24s Digest", MENU_STATS, "digest"),
-                        cb("✅ Oq ro'yxat", MENU_WHITELIST, "view")));
+                        cb("📋 24 soat Digest", MENU_STATS, "digest"),
+                        cb("✅ Oq ro'yxat", MENU_WHITELIST, "view:0")));
         buttons.add(
                 List.of(
                         cb("🔌 TDLib holati", MENU_TDLIB, "status"),
@@ -483,43 +545,73 @@ public class AdminBotMenuService {
     // =========================================================================
 
     private void handleGroupMenu(TelegramCallbackReceivedEvent event, String payload) {
-        switch (payload) {
-            case "add" -> {
-                setPrompt(event.chatId(), event.fromTelegramUserId(), PromptKind.SET_GROUP);
-                notificationPort.answerCallback(event.callbackQueryId(), "Guruhni yuboring", false);
-                renderEdited(
-                        event,
-                        new View(
-                                "🛡 Kuzatiladigan guruhni ulash / almashtirish\n\n"
-                                        + "Quyidagilardan birini shu chatga yuboring:\n"
-                                        + "• Guruhning @username manzili (masalan: @chust_toshkent_pop)\n"
-                                        + "• Raqamli Chat ID (masalan: -1001234567890)\n"
-                                        + "• Yoki o'sha guruhdan istalgan xabarni shu chatga forward qiling\n\n"
-                                        + "Eslatma: bot avval o'sha guruhda \"Ban users\" huquqli Admin bo'lishi shart.",
-                                List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "cancel")))));
-            }
-            case "unlink" -> {
-                notificationPort.answerCallback(event.callbackQueryId(), "", false);
-                groupControl.requestUnlink();
-            }
-            default -> {
-                notificationPort.answerCallback(event.callbackQueryId(), "", false);
-                renderEdited(event, buildGroupView());
-            }
+        if ("add".equals(payload)) {
+            setPrompt(event.chatId(), event.fromTelegramUserId(), PromptKind.SET_GROUP);
+            notificationPort.answerCallback(
+                    event.callbackQueryId(), "Guruh yoki kanalni yuboring", false);
+            renderEdited(
+                    event,
+                    new View(
+                            "🛡 Guruh yoki kanal qo'shish\n\n"
+                                    + "Quyidagilardan birini shu chatga yuboring:\n"
+                                    + "• @username manzili (masalan: @chust_toshkent_pop)\n"
+                                    + "• Raqamli Chat ID (masalan: -1001234567890)\n"
+                                    + "• Yoki o'sha guruh/kanaldan xabar forward qiling\n\n"
+                                    + "ℹ️ Bot hali admin bo'lmasa ham bemalol qo'shishingiz"
+                                    + " mumkin — egasi botni \"Ban users\" huquqi bilan Admin"
+                                    + " qilishi bilanoq kuzatuv AVTOMATIK boshlanadi.",
+                            List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "group")))));
+            return;
         }
+        if (payload != null && payload.startsWith("chk:")) {
+            String sid = payload.substring(4);
+            Optional<MonitoredChat> found = findChatByPrefix(sid);
+            if (found.isEmpty()) {
+                notificationPort.answerCallback(event.callbackQueryId(), "Chat topilmadi", true);
+                return;
+            }
+            groupControl.recheckChat(event, found.get().id());
+            return;
+        }
+        if (payload != null && payload.startsWith("del:")) {
+            String sid = payload.substring(4);
+            Optional<MonitoredChat> found = findChatByPrefix(sid);
+            if (found.isEmpty() || monitoredChatPort == null) {
+                notificationPort.answerCallback(event.callbackQueryId(), "Chat topilmadi", true);
+                return;
+            }
+            monitoredChatPort.changeStatus(
+                    found.get().id(), MonitoredChatStatus.UNLINKED, Optional.empty());
+            notificationPort.answerCallback(
+                    event.callbackQueryId(), "Ro'yxatdan olib tashlandi", false);
+            renderEdited(event, buildGroupView());
+            return;
+        }
+        if ("unlink".equals(payload)) {
+            notificationPort.answerCallback(event.callbackQueryId(), "", false);
+            groupControl.requestUnlink();
+            return;
+        }
+        notificationPort.answerCallback(event.callbackQueryId(), "", false);
+        renderEdited(event, buildGroupView());
     }
 
     private View buildGroupView() {
-        boolean linked = monitoredGroupProvider.linkedGroup().isPresent();
         List<List<NoticeButton>> rows = new ArrayList<>();
-        rows.add(
-                List.of(
-                        cb(
-                                linked ? "🔄 Guruhni almashtirish" : "➕ Guruhni ulash",
-                                MENU_GROUP,
-                                "add")));
-        if (linked) {
-            rows.add(List.of(cb("🔌 Kuzatuvni to'xtatish", MENU_GROUP, "unlink")));
+        rows.add(List.of(cb("➕ Guruh / Kanal qo'shish", MENU_GROUP, "add")));
+        if (monitoredChatPort != null) {
+            List<MonitoredChat> waiting =
+                    monitoredChatPort.listByStatus(MonitoredChatStatus.WAITING_ADMIN);
+            for (MonitoredChat c : waiting.stream().limit(4).toList()) {
+                String sid = c.id().toString().substring(0, 8);
+                rows.add(
+                        List.of(
+                                cb("🔄 " + truncateLabel(c.title(), 16), MENU_GROUP, "chk:" + sid),
+                                cb("🗑 O'chirish", MENU_GROUP, "del:" + sid)));
+            }
+        }
+        if (monitoredGroupProvider.linkedGroup().isPresent()) {
+            rows.add(List.of(cb("⏸ Kuzatuvni to'xtatish", MENU_GROUP, "unlink")));
         }
         rows.add(navFooter(MENU_GROUP, "view"));
         return new View(groupControl.formatGroupDetails(false), rows);
@@ -537,7 +629,7 @@ public class AdminBotMenuService {
                                     + "• Ommaviy @username (masalan: @chust_taxi Chust Taksi)\n"
                                     + "• Raqamli Chat ID (masalan: -1001234567890 Nomi)\n"
                                     + "• Yoki o'sha kanal/guruhdan xabar forward qiling",
-                            List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "cancel")))));
+                            List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "sources")))));
             return;
         }
         if (payload.startsWith("tog:")) {
@@ -1019,7 +1111,7 @@ public class AdminBotMenuService {
                                 + "• 🔴 CRITICAL: %d | 🟠 HIGH: %d\n"
                                 + "• 🚫 BAN: %d | ✅ Xato (FP): %d (%.1f%%)\n"
                                 + "• 📡 Faol tashqi manbalar: %d ta\n"
-                                + "• 📬 Outbox: %d pending · %d processing · %d xato (24s)",
+                                + "• 📬 Outbox: %d kutilmoqda · %d jarayonda · %d xato (24 soat)",
                         rangeLabel,
                         stats.alertsTotal(),
                         stats.criticalAlerts(),
@@ -1039,100 +1131,210 @@ public class AdminBotMenuService {
                                 cb(markActive("24 soat", days == 1), MENU_STATS, "stats:1"),
                                 cb(markActive("7 kun", days == 7), MENU_STATS, "stats:7"),
                                 cb(markActive("30 kun", days == 30), MENU_STATS, "stats:30")),
-                        List.of(cb("📋 24s Digest", MENU_STATS, "digest")),
+                        List.of(cb("📋 24 soat Digest", MENU_STATS, "digest")),
                         navFooter(MENU_STATS, "stats:" + days)));
     }
 
     private void handleWhitelistMenu(TelegramCallbackReceivedEvent event, String payload) {
-        switch (payload) {
-            case "add" -> {
-                setPrompt(event.chatId(), event.fromTelegramUserId(), PromptKind.WHITELIST_ADD);
+        if ("add".equals(payload)) {
+            setPrompt(event.chatId(), event.fromTelegramUserId(), PromptKind.WHITELIST_ADD);
+            notificationPort.answerCallback(
+                    event.callbackQueryId(), "Foydalanuvchini yuboring", false);
+            renderEdited(
+                    event,
+                    new View(
+                            "✅ Oq ro'yxatga qo'shish\n\n"
+                                    + "Foydalanuvchining Telegram ID raqami yoki @username'ini (va"
+                                    + " ixtiyoriy sababini) yuboring.\n"
+                                    + "Masalan: 123456789 Doimiy haydovchi\n"
+                                    + "Yoki: @ali_driver",
+                            List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "whitelist")))));
+            return;
+        }
+        if ("rem".equals(payload)) {
+            setPrompt(event.chatId(), event.fromTelegramUserId(), PromptKind.WHITELIST_REMOVE);
+            notificationPort.answerCallback(
+                    event.callbackQueryId(), "Foydalanuvchini yuboring", false);
+            renderEdited(
+                    event,
+                    new View(
+                            "➖ Oq ro'yxatdan chiqarish\n\n"
+                                    + "Foydalanuvchining Telegram ID raqami yoki @username'ini"
+                                    + " yuboring.",
+                            List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "whitelist")))));
+            return;
+        }
+        if (payload != null && payload.startsWith("rm:")) {
+            Long uid = tryParseLong(payload.substring(3));
+            if (uid != null) {
+                String actor =
+                        event.fromUsername() != null
+                                ? "@" + event.fromUsername()
+                                : String.valueOf(event.fromTelegramUserId());
+                whitelistUseCase.removeFromWhitelist(uid, event.fromTelegramUserId(), actor);
                 notificationPort.answerCallback(
-                        event.callbackQueryId(), "Foydalanuvchini yuboring", false);
-                renderEdited(
-                        event,
-                        new View(
-                                "✅ Oq ro'yxatga qo'shish\n\n"
-                                        + "Foydalanuvchining Telegram ID si yoki @username'ini (va"
-                                        + " ixtiyoriy sababini) yuboring.\n"
-                                        + "Masalan: 123456789 Doimiy haydovchi\n"
-                                        + "Yoki: @ali_driver",
-                                List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "cancel")))));
+                        event.callbackQueryId(), "Oq ro'yxatdan chiqarildi", false);
+            } else {
+                notificationPort.answerCallback(event.callbackQueryId(), "Topilmadi", true);
             }
-            case "rem" -> {
-                setPrompt(event.chatId(), event.fromTelegramUserId(), PromptKind.WHITELIST_REMOVE);
-                notificationPort.answerCallback(
-                        event.callbackQueryId(), "Foydalanuvchini yuboring", false);
-                renderEdited(
-                        event,
-                        new View(
-                                "➖ Oq ro'yxatdan chiqarish\n\n"
-                                        + "Foydalanuvchining Telegram ID si yoki @username'ini yuboring.",
-                                List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "cancel")))));
-            }
-            default -> {
-                notificationPort.answerCallback(event.callbackQueryId(), "", false);
-                renderEdited(
-                        event,
-                        new View(
-                                "✅ Oq ro'yxat (Whitelist)\n\n"
-                                        + "Oq ro'yxatdagi foydalanuvchilar uchun B/C signallari"
-                                        + " bostiriladi; faqat yangi A1/A3 dalillari ogohlantirish"
-                                        + " chiqaradi.",
-                                List.of(
-                                        List.of(
-                                                cb("➕ Qo'shish", MENU_WHITELIST, "add"),
-                                                cb("➖ Chiqarish", MENU_WHITELIST, "rem")),
-                                        navFooter(MENU_WHITELIST, "view"))));
+            renderEdited(event, buildWhitelistView(0));
+            return;
+        }
+        int page =
+                payload != null && payload.startsWith("view:")
+                        ? parseIntOrDefault(payload.substring(5), 0)
+                        : 0;
+        notificationPort.answerCallback(event.callbackQueryId(), "", false);
+        renderEdited(event, buildWhitelistView(page));
+    }
+
+    private View buildWhitelistView(int requestedPage) {
+        long total = whitelistUseCase.countWhitelisted();
+        int totalPages = (int) Math.max(1, (total + PAGE_SIZE - 1) / PAGE_SIZE);
+        int page = Math.max(0, Math.min(requestedPage, totalPages - 1));
+        List<ManageWhitelistUseCase.WhitelistEntryView> entries =
+                whitelistUseCase.listWhitelisted(PAGE_SIZE, page * PAGE_SIZE);
+
+        StringBuilder sb = new StringBuilder("✅ Oq ro'yxat (" + total + " ta)\n\n");
+        sb.append(
+                "Ishonchli deb belgilangan a'zolar uchun kuchsiz shubha signallari"
+                        + " bostiriladi — faqat aniq nusxa ko'chirish dalili chiqsa xabar"
+                        + " beriladi.\n\n");
+        List<List<NoticeButton>> rows = new ArrayList<>();
+        if (entries.isEmpty()) {
+            sb.append("Hozircha oq ro'yxat bo'sh.");
+        } else {
+            for (ManageWhitelistUseCase.WhitelistEntryView e : entries) {
+                String who =
+                        e.username() != null
+                                ? "@" + e.username()
+                                : (e.displayName() != null
+                                        ? e.displayName()
+                                        : "ID " + e.telegramUserId());
+                sb.append("• ").append(who).append(" (").append(e.telegramUserId()).append(")");
+                if (e.reason() != null && !e.reason().isBlank()) {
+                    sb.append(" — ").append(e.reason());
+                }
+                sb.append('\n');
+                rows.add(
+                        List.of(
+                                cb(
+                                        "➖ " + truncateLabel(who, 18),
+                                        MENU_WHITELIST,
+                                        "rm:" + e.telegramUserId())));
             }
         }
+        rows.add(
+                List.of(
+                        cb("➕ Qo'shish", MENU_WHITELIST, "add"),
+                        cb("➖ Chiqarish", MENU_WHITELIST, "rem")));
+        if (totalPages > 1) {
+            List<NoticeButton> pager = new ArrayList<>();
+            if (page > 0) {
+                pager.add(cb("⬅️ Oldingi", MENU_WHITELIST, "view:" + (page - 1)));
+            }
+            if (page + 1 < totalPages) {
+                pager.add(cb("Keyingi ➡️", MENU_WHITELIST, "view:" + (page + 1)));
+            }
+            if (!pager.isEmpty()) {
+                rows.add(pager);
+            }
+        }
+        rows.add(navFooter(MENU_WHITELIST, "view:" + page));
+        return new View(sb.toString().trim(), rows);
     }
 
     private void handleTdlibMenu(TelegramCallbackReceivedEvent event, String payload) {
-        switch (payload) {
-            case "code" -> {
-                setPrompt(event.chatId(), event.fromTelegramUserId(), PromptKind.TDLIB_CODE);
+        if ("code".equals(payload)) {
+            if (!workerControlPort.isConfigured()) {
                 notificationPort.answerCallback(
-                        event.callbackQueryId(), "OTP kodni yuboring", false);
-                renderEdited(
-                        event,
-                        new View(
-                                "🔑 TDLib Telegram OTP kodini yuboring (masalan: 12345).\n\n"
-                                        + "Xavfsizlik: yuborgan xabaringiz darhol o'chiriladi va"
-                                        + " audit/loglarga yozilmaydi.",
-                                List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "cancel")))));
+                        event.callbackQueryId(), "TDLib worker o'chirilgan", true);
+                renderEdited(event, buildTdlibView());
+                return;
             }
-            case "pass" -> {
-                setPrompt(event.chatId(), event.fromTelegramUserId(), PromptKind.TDLIB_PASSWORD);
+            setPrompt(event.chatId(), event.fromTelegramUserId(), PromptKind.TDLIB_CODE);
+            notificationPort.answerCallback(event.callbackQueryId(), "OTP kodni yuboring", false);
+            renderEdited(
+                    event,
+                    new View(
+                            "🔑 TDLib Telegram OTP kodini yuboring (masalan: 12345).\n\n"
+                                    + "Xavfsizlik: yuborgan xabaringiz darhol o'chiriladi va"
+                                    + " audit/loglarga yozilmaydi.",
+                            List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "tdlib")))));
+            return;
+        }
+        if ("pass".equals(payload)) {
+            if (!workerControlPort.isConfigured()) {
                 notificationPort.answerCallback(
-                        event.callbackQueryId(), "2FA parolni yuboring", false);
-                renderEdited(
-                        event,
-                        new View(
-                                "🔐 TDLib 2FA parolini yuboring.\n\n"
-                                        + "Xavfsizlik: yuborgan xabaringiz darhol o'chiriladi va"
-                                        + " audit/loglarga yozilmaydi.",
-                                List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "cancel")))));
+                        event.callbackQueryId(), "TDLib worker o'chirilgan", true);
+                renderEdited(event, buildTdlibView());
+                return;
             }
-            default -> {
-                notificationPort.answerCallback(event.callbackQueryId(), "", false);
-                renderEdited(
-                        event,
-                        new View(
-                                "🔌 TDLib Passiv Kuzatuv Worker\n\n"
-                                        + formatWorkerLine()
-                                        + "\nFaol manbalar: "
-                                        + externalSourcesUseCase.listActive().size()
-                                        + " ta\n\n"
-                                        + "Agar worker `AUTH_REQUIRED` holatida bo'lsa, pastdagi"
-                                        + " tugmalar orqali OTP yoki 2FA parolni kiriting.",
-                                List.of(
-                                        List.of(
-                                                cb("🔑 OTP kod kiritish", MENU_TDLIB, "code"),
-                                                cb("🔐 2FA parol kiritish", MENU_TDLIB, "pass")),
-                                        navFooter(MENU_TDLIB, "status"))));
+            setPrompt(event.chatId(), event.fromTelegramUserId(), PromptKind.TDLIB_PASSWORD);
+            notificationPort.answerCallback(event.callbackQueryId(), "2FA parolni yuboring", false);
+            renderEdited(
+                    event,
+                    new View(
+                            "🔐 TDLib 2FA parolini yuboring.\n\n"
+                                    + "Xavfsizlik: yuborgan xabaringiz darhol o'chiriladi va"
+                                    + " audit/loglarga yozilmaydi.",
+                            List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "tdlib")))));
+            return;
+        }
+        notificationPort.answerCallback(event.callbackQueryId(), "", false);
+        renderEdited(event, buildTdlibView());
+    }
+
+    private View buildTdlibView() {
+        boolean configured = workerControlPort.isConfigured();
+        Optional<WorkerControlStatus> liveOpt =
+                configured ? workerControlPort.fetchStatus() : Optional.empty();
+        Optional<WorkerStatusView> dbOpt = workerHeartbeatUseCase.latestStatus();
+        boolean awaitingCode = liveOpt.map(WorkerControlStatus::awaitingCode).orElse(false);
+        boolean awaitingPass = liveOpt.map(WorkerControlStatus::awaitingPassword).orElse(false);
+        String authState =
+                liveOpt.map(WorkerControlStatus::authState)
+                        .or(() -> dbOpt.map(WorkerStatusView::authState))
+                        .orElse("");
+        boolean authRequired =
+                awaitingCode || awaitingPass || "AUTH_REQUIRED".equalsIgnoreCase(authState);
+
+        List<List<NoticeButton>> rows = new ArrayList<>();
+        String body;
+        if (!configured && dbOpt.isEmpty()) {
+            body =
+                    "🔌 TDLib Passiv Kuzatuv Worker\n\n"
+                            + "TDLib worker o'chirilgan (TDLIB_ENABLED=false).\n"
+                            + "Tashqi guruh sizishlarini kuzatish uchun yoqilishi kerak.\n"
+                            + "Faol manbalar: "
+                            + externalSourcesUseCase.listActive().size()
+                            + " ta";
+        } else {
+            body =
+                    "🔌 TDLib Passiv Kuzatuv Worker\n\n"
+                            + formatWorkerLine()
+                            + "\nFaol manbalar: "
+                            + externalSourcesUseCase.listActive().size()
+                            + " ta"
+                            + (authRequired
+                                    ? "\n\nWorker avtorizatsiya kutyapti (AUTH_REQUIRED). Pastdagi"
+                                            + " tugmalar orqali OTP yoki 2FA parolni kiriting."
+                                    : "");
+            if (configured && authRequired) {
+                List<NoticeButton> authRow = new ArrayList<>();
+                if (awaitingCode || !awaitingPass) {
+                    authRow.add(cb("🔑 OTP kod kiritish", MENU_TDLIB, "code"));
+                }
+                if (awaitingPass || !awaitingCode) {
+                    authRow.add(cb("🔐 2FA parol kiritish", MENU_TDLIB, "pass"));
+                }
+                if (!authRow.isEmpty()) {
+                    rows.add(authRow);
+                }
             }
         }
+        rows.add(navFooter(MENU_TDLIB, "status"));
+        return new View(body, rows);
     }
 
     private void handlePanelMenu(TelegramCallbackReceivedEvent event, String payload) {
@@ -1240,7 +1442,7 @@ public class AdminBotMenuService {
                         "⚙️ Aniqlash sozlamalari (versiya v%d)\n\n"
                                 + "• SimHash minimal o'xshashlik: %.2f\n"
                                 + "• Solishtirish oynasi: %d soat\n"
-                                + "• A2 tezkor nusxa chegarasi: %d soniya (%d marta / 24s)\n"
+                                + "• A2 tezkor nusxa chegarasi: %d soniya (%d marta / 24 soat)\n"
                                 + "• B1 kirish to'lqini: %d daqiqada kamida %d a'zo\n"
                                 + "• C2 yangi profil muddati: %d soat\n\n"
                                 + "Parametrlarni tahrirlash uchun Web Admin Paneldan foydalaning.",
@@ -1273,9 +1475,12 @@ public class AdminBotMenuService {
                         + "• Avtomatik BAN qilinmaydi — faqat admin tasdig'i bilan.\n"
                         + "• Har bir alertda dalillar, vaqt farqi va tashqi havola beriladi.\n\n"
                         + "Tezkor buyruqlar (zaxira):\n"
-                        + "/start · /group · /set_group · /sources · /add_source\n"
-                        + "/suspects · /stats · /digest · /whitelist_add · /web_login · /cancel";
-        return new View(text, List.of(List.of(cb("⬅️ Bosh menyu", MENU_HOME, "home"))));
+                        + "/start · /status · /group · /set_group · /sources\n"
+                        + "/suspects · /stats · /digest · /whitelist\n"
+                        + "/tdlib_status · /web_login · /cancel\n\n"
+                        + "Web Admin Panel orqali barcha sozlamalar va batafsil tahlilni"
+                        + " boshqarishingiz mumkin.";
+        return new View(text, List.of(List.of(cb("🏠 Bosh menyu", MENU_HOME, "home"))));
     }
 
     private void handleTenantsMenu(TelegramCallbackReceivedEvent event, String payload) {
@@ -1348,7 +1553,7 @@ public class AdminBotMenuService {
                 notificationPort.answerCallback(
                         event.callbackQueryId(), c.title() + " -> " + next.name(), false);
             }
-            renderEdited(event, buildTenantsListView());
+            renderEdited(event, buildTenantsListView(0));
             return;
         }
         if ("rev".equals(cmd) && seg.length >= 3 && clientRolesService != null) {
@@ -1376,11 +1581,68 @@ public class AdminBotMenuService {
                 return;
             }
         }
+        if ("chats".equals(cmd) || payload.startsWith("chats:")) {
+            int page =
+                    payload.startsWith("chats:") ? parseIntOrDefault(payload.substring(6), 0) : 0;
+            notificationPort.answerCallback(event.callbackQueryId(), "", false);
+            renderEdited(event, buildTenantsListView(page));
+            return;
+        }
+        if ("addc".equals(cmd) && seg.length >= 2) {
+            setPrompt(
+                    event.chatId(),
+                    event.fromTelegramUserId(),
+                    PromptKind.TENANT_ADD_CLIENT,
+                    seg[1]);
+            notificationPort.answerCallback(event.callbackQueryId(), "Mijoz ID yuboring", false);
+            renderEdited(
+                    event,
+                    new View(
+                            "➕ Mijoz biriktirish\n\n"
+                                    + "Mijozning Telegram ID raqamini va ixtiyoriy rolini yuboring:\n"
+                                    + "• Masalan: 123456789 ADMIN (yoki VIEWER)\n"
+                                    + "• Rol yozilmasa CLIENT_ADMIN beriladi.",
+                            List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "tenants")))));
+            return;
+        }
+        if ("code".equals(cmd) && seg.length >= 3 && clientRolesService != null) {
+            Optional<MonitoredChat> chatOpt = findChatByPrefix(seg[1]);
+            if (chatOpt.isPresent()) {
+                MonitoredChat chat = chatOpt.get();
+                clientRolesService.listByChat(chat.id()).stream()
+                        .filter(r -> r.id().toString().startsWith(seg[2]))
+                        .findFirst()
+                        .ifPresent(
+                                r -> {
+                                    IssuedCode issued =
+                                            authService.issueOneTimeCode(
+                                                    r.telegramUserId(), r.role().name());
+                                    notificationPort.answerCallback(
+                                            event.callbackQueryId(),
+                                            "Kirish kodi yaratildi",
+                                            false);
+                                    notificationPort.sendToAdminChat(
+                                            "🔑 Mijoz Web Panel kirish kodi ("
+                                                    + chat.title()
+                                                    + ")\n"
+                                                    + "Foydalanuvchi: "
+                                                    + (r.telegramUsername() != null
+                                                            ? "@" + r.telegramUsername()
+                                                            : "ID " + r.telegramUserId())
+                                                    + "\nRol: "
+                                                    + issued.role()
+                                                    + "\nKod: "
+                                                    + issued.code()
+                                                    + "\nMuddati: "
+                                                    + properties.ops().loginCodeTtlMinutes()
+                                                    + " daqiqa"
+                                                    + formatPanelAddressBlock());
+                                });
+                return;
+            }
+        }
         if ("cl".equals(cmd) && seg.length >= 2) {
-            Optional<MonitoredChat> chatOpt =
-                    monitoredChatPort.listAll().stream()
-                            .filter(c -> c.id().toString().startsWith(seg[1]))
-                            .findFirst();
+            Optional<MonitoredChat> chatOpt = findChatByPrefix(seg[1]);
             notificationPort.answerCallback(event.callbackQueryId(), "", false);
             if (chatOpt.isPresent()) {
                 renderEdited(event, buildChatClientsView(chatOpt.get()));
@@ -1388,36 +1650,66 @@ public class AdminBotMenuService {
             }
         }
         notificationPort.answerCallback(event.callbackQueryId(), "", false);
-        renderEdited(event, buildTenantsListView());
+        renderEdited(event, buildTenantsListView(0));
     }
 
-    private View buildTenantsListView() {
+    private View buildTenantsListView(int requestedPage) {
         List<MonitoredChat> chats = monitoredChatPort.listAll();
+        int totalPages = Math.max(1, (chats.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        int page = Math.max(0, Math.min(requestedPage, totalPages - 1));
+        List<MonitoredChat> slice =
+                chats.stream().skip((long) page * PAGE_SIZE).limit(PAGE_SIZE).toList();
         StringBuilder sb = new StringBuilder("👥 Guruhlar va Mijozlar (" + chats.size() + ")\n\n");
         List<List<NoticeButton>> rows = new ArrayList<>();
-        if (chats.isEmpty()) {
+        rows.add(List.of(cb("➕ Guruh / Kanal qo'shish", MENU_GROUP, "add")));
+        if (slice.isEmpty()) {
             sb.append("Hozircha ro'yxatdan o'tgan guruh/kanallar yo'q.");
         } else {
-            for (MonitoredChat c : chats.stream().limit(6).toList()) {
+            for (MonitoredChat c : slice) {
                 String sid = c.id().toString().substring(0, 8);
+                String badge =
+                        switch (c.status()) {
+                            case ACTIVE -> "✅ ACTIVE";
+                            case WAITING_ADMIN -> "⏳ WAITING_ADMIN";
+                            case PENDING_APPROVAL -> "📥 PENDING_APPROVAL";
+                            case PAUSED -> "⏸ PAUSED";
+                            case REJECTED -> "❌ REJECTED";
+                            case UNLINKED -> "🔌 UNLINKED";
+                        };
                 sb.append("• [")
-                        .append(c.status())
+                        .append(badge)
                         .append("] ")
                         .append(c.title())
                         .append(" (")
                         .append(c.telegramChatId())
                         .append(")\n");
-                rows.add(
-                        List.of(
-                                cb(
-                                        (c.isActive() ? "⏸ " : "▶️ ")
-                                                + truncateLabel(c.title(), 16),
-                                        MENU_TENANTS,
-                                        "tog:" + sid),
-                                cb("👤 Mijozlar", MENU_TENANTS, "cl:" + sid)));
+                List<NoticeButton> row = new ArrayList<>();
+                if (c.status() == MonitoredChatStatus.WAITING_ADMIN) {
+                    row.add(cb("🔄 " + truncateLabel(c.title(), 14), MENU_GROUP, "chk:" + sid));
+                } else {
+                    row.add(
+                            cb(
+                                    (c.isActive() ? "⏸ " : "▶️ ") + truncateLabel(c.title(), 14),
+                                    MENU_TENANTS,
+                                    "tog:" + sid));
+                }
+                row.add(cb("👤 Mijozlar", MENU_TENANTS, "cl:" + sid));
+                rows.add(row);
             }
         }
-        rows.add(navFooter(MENU_TENANTS, "chats"));
+        if (totalPages > 1) {
+            List<NoticeButton> pager = new ArrayList<>();
+            if (page > 0) {
+                pager.add(cb("⬅️ Oldingi", MENU_TENANTS, "chats:" + (page - 1)));
+            }
+            if (page + 1 < totalPages) {
+                pager.add(cb("Keyingi ➡️", MENU_TENANTS, "chats:" + (page + 1)));
+            }
+            if (!pager.isEmpty()) {
+                rows.add(pager);
+            }
+        }
+        rows.add(navFooter(MENU_TENANTS, "chats:" + page));
         return new View(sb.toString().trim(), rows);
     }
 
@@ -1428,8 +1720,9 @@ public class AdminBotMenuService {
         StringBuilder sb =
                 new StringBuilder("👤 Mijozlar — " + chat.title() + " (" + roles.size() + ")\n\n");
         List<List<NoticeButton>> rows = new ArrayList<>();
+        rows.add(List.of(cb("➕ Mijoz biriktirish", MENU_TENANTS, "addc:" + cid)));
         if (roles.isEmpty()) {
-            sb.append("Mijoz biriktirilmagan. Web Admin Paneldan mijoz qo'shing.");
+            sb.append("Hozircha mijoz biriktirilmagan. Pastdagi tugma orqali qo'shing.");
         } else {
             for (ClientChatRole r : roles.stream().limit(6).toList()) {
                 String rid = r.id().toString().substring(0, 8);
@@ -1448,15 +1741,16 @@ public class AdminBotMenuService {
                     rows.add(
                             List.of(
                                     cb(
-                                            "🚫 REVOKE " + truncateLabel(who, 16),
+                                            "🔑 Kod " + truncateLabel(who, 12),
                                             MENU_TENANTS,
-                                            "rev:" + cid + ":" + rid)));
+                                            "code:" + cid + ":" + rid),
+                                    cb("🚫 REVOKE", MENU_TENANTS, "rev:" + cid + ":" + rid)));
                 }
             }
         }
         rows.add(
                 List.of(
-                        cb("⬅️ Guruhlar", MENU_TENANTS, "chats"),
+                        cb("⬅️ Guruhlar", MENU_TENANTS, "chats:0"),
                         cb("🏠 Bosh menyu", MENU_HOME, "home")));
         return new View(sb.toString().trim(), rows);
     }
@@ -1465,23 +1759,29 @@ public class AdminBotMenuService {
     // Multi-Step Prompt Input Handlers
     // =========================================================================
 
-    private void handleSetGroupInput(AdminChatCommandEvent event, String text) {
+    private boolean handleSetGroupInput(AdminChatCommandEvent event, String text) {
         if (event.forwardedChatId() != null) {
-            groupControl.requestGroupTarget(String.valueOf(event.forwardedChatId()));
-            return;
+            return groupControl.requestGroupTarget(
+                    String.valueOf(event.forwardedChatId()),
+                    event.actorTelegramUserId(),
+                    event.actorUsername(),
+                    event.forwardedChatTitle(),
+                    event.forwardedChatType());
         }
         String token = text.split("\\s+")[0];
-        groupControl.requestGroupTarget(token);
+        return groupControl.requestGroupTarget(
+                token, event.actorTelegramUserId(), event.actorUsername(), null, null);
     }
 
-    private void handleAddSourceInput(AdminChatCommandEvent event, String text) {
+    private boolean handleAddSourceInput(AdminChatCommandEvent event, String text) {
         if (event.forwardedChatId() != null) {
             long chatId = event.forwardedChatId();
             if (monitoredGroupProvider.isMonitored(chatId)) {
                 notificationPort.sendToAdminChat(
                         "Bu asosiy guruh, u allaqachon kuzatilmoqda. Tashqi manba sifatida boshqa"
-                                + " guruh yoki kanal qo'shiladi.");
-                return;
+                                + " guruh yoki kanal qo'shiladi.",
+                        List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "sources"))));
+                return false;
             }
             String title =
                     event.forwardedChatTitle() != null && !event.forwardedChatTitle().isBlank()
@@ -1508,7 +1808,7 @@ public class AdminBotMenuService {
                             + saved.telegramChatId()
                             + ")",
                     List.of(List.of(cb("📡 Tashqi manbalar", MENU_SOURCES, "list:0"))));
-            return;
+            return true;
         }
 
         String[] parts = text.split("\\s+", 2);
@@ -1518,13 +1818,15 @@ public class AdminBotMenuService {
         if (chatId != null) {
             if (chatId >= 0) {
                 notificationPort.sendToAdminChat(
-                        "Guruh/kanal chatId manfiy son bo'lishi kerak (masalan: -1001234567890).");
-                return;
+                        "Guruh/kanal chatId manfiy son bo'lishi kerak (masalan: -1001234567890).",
+                        List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "sources"))));
+                return false;
             }
             if (monitoredGroupProvider.isMonitored(chatId)) {
                 notificationPort.sendToAdminChat(
-                        "Bu asosiy guruh, u allaqachon kuzatilmoqda. Boshqa manba kiriting.");
-                return;
+                        "Bu asosiy guruh, u allaqachon kuzatilmoqda. Boshqa manba kiriting.",
+                        List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "sources"))));
+                return false;
             }
             String title =
                     explicitTitle != null && !explicitTitle.isBlank()
@@ -1541,7 +1843,7 @@ public class AdminBotMenuService {
                             + saved.telegramChatId()
                             + ")",
                     List.of(List.of(cb("📡 Tashqi manbalar", MENU_SOURCES, "list:0"))));
-            return;
+            return true;
         }
 
         Optional<PublicChatInfo> lookedUp = publicChatLookupPort.lookupPublicChat(target);
@@ -1549,14 +1851,16 @@ public class AdminBotMenuService {
             notificationPort.sendToAdminChat(
                     "Ommaviy manba topilmadi ("
                             + target
-                            + "). Raqamli chatId yuboring yoki o'sha kanaldan xabar forward qiling.");
-            return;
+                            + "). Raqamli chatId yuboring yoki o'sha kanaldan xabar forward qiling.",
+                    List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "sources"))));
+            return false;
         }
         PublicChatInfo info = lookedUp.get();
         if (monitoredGroupProvider.isMonitored(info.chatId())) {
             notificationPort.sendToAdminChat(
-                    "Bu asosiy guruh, u allaqachon kuzatilmoqda. Boshqa manba kiriting.");
-            return;
+                    "Bu asosiy guruh, u allaqachon kuzatilmoqda. Boshqa manba kiriting.",
+                    List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "sources"))));
+            return false;
         }
         String title =
                 explicitTitle != null && !explicitTitle.isBlank() ? explicitTitle : info.title();
@@ -1573,14 +1877,17 @@ public class AdminBotMenuService {
         notificationPort.sendToAdminChat(
                 "✅ Tashqi manba qo'shildi: " + saved.title() + " (" + saved.telegramChatId() + ")",
                 List.of(List.of(cb("📡 Tashqi manbalar", MENU_SOURCES, "list:0"))));
+        return true;
     }
 
-    private void handleWhitelistAddInput(AdminChatCommandEvent event, String text) {
+    private boolean handleWhitelistAddInput(AdminChatCommandEvent event, String text) {
         String[] parts = text.split("\\s+", 2);
         Optional<Long> targetId = resolveUserId(parts[0]);
         if (targetId.isEmpty()) {
-            notificationPort.sendToAdminChat("Foydalanuvchi bazada topilmadi: " + parts[0]);
-            return;
+            notificationPort.sendToAdminChat(
+                    "Foydalanuvchi bazada topilmadi: " + parts[0],
+                    List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "whitelist"))));
+            return false;
         }
         String reason = parts.length > 1 ? parts[1].trim() : "Admin menyusi orqali";
         String actor =
@@ -1594,15 +1901,18 @@ public class AdminBotMenuService {
                 added
                         ? "✅ Oq ro'yxatga qo'shildi: ID " + targetId.get()
                         : "A'zo bazada topilmadi: ID " + targetId.get(),
-                List.of(List.of(cb("⬅️ Bosh menyu", MENU_HOME, "home"))));
+                List.of(List.of(cb("✅ Oq ro'yxat", MENU_WHITELIST, "view:0"))));
+        return added;
     }
 
-    private void handleWhitelistRemoveInput(AdminChatCommandEvent event, String text) {
+    private boolean handleWhitelistRemoveInput(AdminChatCommandEvent event, String text) {
         String target = text.split("\\s+")[0];
         Optional<Long> targetId = resolveUserId(target);
         if (targetId.isEmpty()) {
-            notificationPort.sendToAdminChat("Foydalanuvchi topilmadi: " + target);
-            return;
+            notificationPort.sendToAdminChat(
+                    "Foydalanuvchi topilmadi: " + target,
+                    List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "whitelist"))));
+            return false;
         }
         String actor =
                 event.actorUsername() != null
@@ -1615,16 +1925,60 @@ public class AdminBotMenuService {
                 removed
                         ? "✅ Oq ro'yxatdan chiqarildi: ID " + targetId.get()
                         : "Faol oq ro'yxat yozuvi topilmadi: ID " + targetId.get(),
-                List.of(List.of(cb("⬅️ Bosh menyu", MENU_HOME, "home"))));
+                List.of(List.of(cb("✅ Oq ro'yxat", MENU_WHITELIST, "view:0"))));
+        return true;
     }
 
-    private void handleTdlibSecretInput(AdminChatCommandEvent event, String secret, boolean isOtp) {
+    private boolean handleTenantAddClientInput(
+            AdminChatCommandEvent event, String chatPrefix, String text) {
+        if (clientRolesService == null || chatPrefix == null) {
+            return true;
+        }
+        Optional<MonitoredChat> chatOpt = findChatByPrefix(chatPrefix);
+        if (chatOpt.isEmpty()) {
+            notificationPort.sendToAdminChat("Chat topilmadi.");
+            return true;
+        }
+        String[] parts = text.split("\\s+");
+        Long userId = tryParseLong(parts[0]);
+        if (userId == null || userId <= 0) {
+            notificationPort.sendToAdminChat(
+                    "Musbat Telegram ID kiriting (masalan: 123456789 ADMIN).",
+                    List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "tenants"))));
+            return false;
+        }
+        uz.chustpop.antiuserbot.admin.domain.ClientRoleType role =
+                parts.length >= 2 && "VIEWER".equalsIgnoreCase(parts[1])
+                        ? uz.chustpop.antiuserbot.admin.domain.ClientRoleType.CLIENT_VIEWER
+                        : uz.chustpop.antiuserbot.admin.domain.ClientRoleType.CLIENT_ADMIN;
+        MonitoredChat chat = chatOpt.get();
+        clientRolesService.assignRole(
+                chat.id(),
+                userId,
+                null,
+                null,
+                role,
+                event.actorTelegramUserId(),
+                event.actorUsername() != null ? "@" + event.actorUsername() : "owner",
+                "OWNER",
+                null);
+        String cid = chat.id().toString().substring(0, 8);
+        notificationPort.sendToAdminChat(
+                "✅ Mijoz biriktirildi: ID " + userId + " (" + role.name() + ") — " + chat.title(),
+                List.of(List.of(cb("👤 Mijozlar", MENU_TENANTS, "cl:" + cid))));
+        return true;
+    }
+
+    private boolean handleTdlibSecretInput(
+            AdminChatCommandEvent event, String secret, boolean isOtp) {
         if (event.messageId() != null) {
             notificationPort.deleteMessage(event.chatId(), event.messageId());
         }
         if (secret.isBlank()) {
-            notificationPort.sendToAdminChat("Bo'sh qiymat qabul qilinmadi.");
-            return;
+            notificationPort.sendToAdminChat(
+                    "Bo'sh qiymat qabul qilinmadi.",
+                    List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "tdlib"))));
+            return false;
         }
         AuthRelayResult res =
                 isOtp
@@ -1635,6 +1989,7 @@ public class AdminBotMenuService {
                 (res.accepted() ? "✅ " + prefix + ": " : "⚠️ " + prefix + " rad etildi: ")
                         + res.message(),
                 List.of(List.of(cb("🔌 TDLib holati", MENU_TDLIB, "status"))));
+        return true;
     }
 
     // =========================================================================
@@ -1657,10 +2012,25 @@ public class AdminBotMenuService {
     }
 
     private void setPrompt(long chatId, long actorId, PromptKind kind) {
+        setPrompt(chatId, actorId, kind, null);
+    }
+
+    private void setPrompt(long chatId, long actorId, PromptKind kind, String context) {
         Instant now = clock.instant();
         pendingPrompts.entrySet().removeIf(e -> now.isAfter(e.getValue().expiresAt()));
         pendingPrompts.put(
-                new PromptKey(chatId, actorId), new PendingPrompt(kind, now.plus(PROMPT_TTL)));
+                new PromptKey(chatId, actorId),
+                new PendingPrompt(kind, context, now.plus(PROMPT_TTL)));
+    }
+
+    private Optional<MonitoredChat> findChatByPrefix(String prefix) {
+        if (monitoredChatPort == null || prefix == null || prefix.isBlank()) {
+            return Optional.empty();
+        }
+        String lower = prefix.toLowerCase(Locale.ROOT);
+        return monitoredChatPort.listAll().stream()
+                .filter(c -> c.id().toString().startsWith(lower))
+                .findFirst();
     }
 
     private void clearPrompt(long chatId, long actorId) {
@@ -1704,6 +2074,9 @@ public class AdminBotMenuService {
                     + SHORT_DT.format(w.lastHeartbeatAt())
                     + "]";
         }
+        if (!workerControlPort.isConfigured() && dbOpt.isEmpty()) {
+            return "TDLib worker o'chirilgan (TDLIB_ENABLED=false)";
+        }
         return "TDLib worker: signal hali kelmagan";
     }
 
@@ -1726,8 +2099,8 @@ public class AdminBotMenuService {
         if (configured.isPresent()) {
             return "\nManzil: "
                     + configured.get()
-                    + "\nℹ️ Eslatma: Telegram inline URL tugmalari uchun HTTPS domen ulang"
-                    + " (ADMIN_PANEL_BASE_URL=https://...).";
+                    + "\nℹ️ HTTPS domen ulangandan so'ng bu yerda to'g'ridan-to'g'ri ochish tugmasi"
+                    + " chiqadi.";
         }
         return "\nManzil: /admin/";
     }
@@ -1840,7 +2213,7 @@ public class AdminBotMenuService {
 
     private record PromptKey(long chatId, long actorId) {}
 
-    private record PendingPrompt(PromptKind kind, Instant expiresAt) {}
+    private record PendingPrompt(PromptKind kind, String context, Instant expiresAt) {}
 
     private enum PromptKind {
         SET_GROUP,
@@ -1848,6 +2221,7 @@ public class AdminBotMenuService {
         WHITELIST_ADD,
         WHITELIST_REMOVE,
         TDLIB_CODE,
-        TDLIB_PASSWORD
+        TDLIB_PASSWORD,
+        TENANT_ADD_CLIENT
     }
 }

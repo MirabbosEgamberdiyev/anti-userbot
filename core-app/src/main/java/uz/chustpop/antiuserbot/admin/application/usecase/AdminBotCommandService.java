@@ -185,25 +185,25 @@ public class AdminBotCommandService {
     private boolean dispatchCommand(String command, String[] parts, AdminChatCommandEvent event) {
         switch (command) {
             case "/start", "/menu" -> menuService.sendAdminHub(event.actorTelegramUserId());
-            case "/status" -> sendStatusReport(event.actorTelegramUserId());
-            case "/cancel" -> {
-                menuService.cancelPrompt(event.chatId(), event.actorTelegramUserId());
-                menuService.sendAdminHub(event.actorTelegramUserId());
-            }
-            case "/help" -> sendHelp();
+            case "/status" -> menuService.sendStatusCard(event.actorTelegramUserId());
+            case "/cancel" -> menuService.sendAdminHub(event.actorTelegramUserId());
+            case "/help" -> menuService.sendHelpCard();
             case "/group" -> menuService.sendGroupCard();
-            case "/set_group" -> groupControl.requestGroup(parts);
+            case "/set_group" ->
+                    groupControl.requestGroup(
+                            parts, event.actorTelegramUserId(), event.actorUsername());
             case "/unlink_group" -> groupControl.requestUnlink();
             case "/sources" -> menuService.sendSourcesCard();
             case "/add_source" -> operationsService.addSource(parts);
             case "/pause_source" -> operationsService.updateSourceStatus(parts, "PAUSED");
             case "/resume_source" -> operationsService.updateSourceStatus(parts, "ACTIVE");
+            case "/whitelist" -> menuService.sendWhitelistCard();
             case "/whitelist_add" -> operationsService.addWhitelist(parts, event);
             case "/whitelist_remove" -> operationsService.removeWhitelist(parts, event);
             case "/suspects" -> menuService.sendSuspectsCard();
             case "/stats" -> menuService.sendStatsCard();
             case "/digest" -> menuService.sendDigestCard();
-            case "/tdlib_status" -> operationsService.sendTdlibStatus();
+            case "/tdlib", "/tdlib_status" -> menuService.sendTdlibCard();
             case "/tdlib_code" -> operationsService.submitTdlibCode(parts, event);
             case "/tdlib_password" -> operationsService.submitTdlibPassword(parts, event);
             case "/web_login" -> {
@@ -220,10 +220,11 @@ public class AdminBotCommandService {
         if (event == null || event.chatId() == 0L) {
             return;
         }
-        boolean isGroup =
+        boolean isSupportedChat =
                 "group".equalsIgnoreCase(event.chatType())
-                        || "supergroup".equalsIgnoreCase(event.chatType());
-        if (!isGroup) {
+                        || "supergroup".equalsIgnoreCase(event.chatType())
+                        || "channel".equalsIgnoreCase(event.chatType());
+        if (!isSupportedChat) {
             return;
         }
         String status = event.newStatus();
@@ -242,10 +243,19 @@ public class AdminBotCommandService {
         boolean wasAdmin =
                 "administrator".equalsIgnoreCase(event.oldStatus())
                         || "creator".equalsIgnoreCase(event.oldStatus());
+
+        // Auto-activate pre-registered WAITING_ADMIN chats even when promoted by a configured
+        // admin.
+        if (addedByAdmin && onboardingService != null && !monitored) {
+            if (onboardingService.tryHandleWaitingAdminForAdmin(event)) {
+                return;
+            }
+        }
+
         if (nowPlainMember) {
             if (monitored) {
                 notificationPort.sendWarningToAdminChat(
-                        "OGOHLANTIRISH: Bot kuzatilayotgan guruhda ("
+                        "OGOHLANTIRISH: Bot kuzatilayotgan chatda ("
                                 + title
                                 + ") admin emas"
                                 + (wasAdmin ? " (admin huquqi olib tashlandi)" : "")
@@ -253,12 +263,12 @@ public class AdminBotCommandService {
                                 + " ishlamaydi. Botni \"Ban users\" huquqi bilan Admin qiling.");
             } else if (addedByAdmin) {
                 notificationPort.sendToAdminChat(
-                        "Bot guruhga oddiy a'zo sifatida qo'shildi: "
+                        "Bot chatga oddiy a'zo sifatida qo'shildi: "
                                 + title
                                 + " (chat ID "
                                 + event.chatId()
                                 + "). Kuzatuvni boshlash uchun botni \"Ban users\" huquqi bilan"
-                                + " Admin qiling — shundan so'ng ulash tugmasi chiqadi.");
+                                + " Admin qiling.");
             }
             return;
         }
@@ -277,7 +287,7 @@ public class AdminBotCommandService {
         } else if (("left".equalsIgnoreCase(status) || "kicked".equalsIgnoreCase(status))
                 && monitoredGroupProvider.isMonitored(event.chatId())) {
             notificationPort.sendWarningToAdminChat(
-                    "OGOHLANTIRISH: Bot kuzatilayotgan guruhdan chiqarildi ("
+                    "OGOHLANTIRISH: Bot kuzatilayotgan chatdan chiqarildi ("
                             + title
                             + ", chatId="
                             + event.chatId()
@@ -333,7 +343,7 @@ public class AdminBotCommandService {
             }
             case MonitoredGroupControlService.CANCEL -> {
                 notificationPort.answerCallback(event.callbackQueryId(), "Bekor qilindi", false);
-                notificationPort.sendToAdminChat("Bekor qilindi, hech narsa o'zgarmadi.");
+                menuService.renderHomeIntoMessage(event);
             }
             default -> {
                 if (!menuService.handleMenuCallback(event, cb)) {

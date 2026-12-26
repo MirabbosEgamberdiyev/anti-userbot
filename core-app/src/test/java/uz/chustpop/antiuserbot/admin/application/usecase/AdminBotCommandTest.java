@@ -2,6 +2,7 @@ package uz.chustpop.antiuserbot.admin.application.usecase;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -177,8 +178,10 @@ class AdminBotCommandTest {
                         notificationPort,
                         linkMonitoredGroupUseCase,
                         monitoredGroupProvider,
+                        null,
                         externalSourcesUseCase,
                         groupAccess,
+                        publicChatLookupPort,
                         callbackTokens,
                         auditUseCase,
                         props,
@@ -458,7 +461,7 @@ class AdminBotCommandTest {
 
         verify(linkMonitoredGroupUseCase).linkGroup(eq(-100777888L), any());
         verify(notificationPort).answerCallback(eq("cb-1"), contains("-100777888"), eq(false));
-        verify(notificationPort).sendToAdminChat(contains("-100777888"));
+        verify(notificationPort).sendToAdminChat(contains("-100777888"), anyList());
         verify(linkMonitoredGroupUseCase, never()).unlinkGroup();
         verify(notificationPort, never()).deleteMessage(anyLong(), anyLong());
 
@@ -536,7 +539,7 @@ class AdminBotCommandTest {
                 new BotMembershipUpdatedEvent(
                         -100777999L, "Test Guruh", "supergroup", "administrator", 910000001L, now));
 
-        verify(notificationPort).sendToAdminChat(contains("Ban users"));
+        verify(notificationPort).sendToAdminChat(contains("Ban users"), anyList());
         verify(notificationPort, never()).sendToChat(eq(910000001L), any(), any());
     }
 
@@ -647,7 +650,7 @@ class AdminBotCommandTest {
                         "Chust Pop Taksi",
                         "chustpop",
                         "supergroup"));
-        verify(notificationPort).sendToChat(eq(910000001L), contains("-100777888"), any());
+        verify(notificationPort).sendToAdminChat(contains("-100777888"), anyList());
     }
 
     @Test
@@ -727,7 +730,7 @@ class AdminBotCommandTest {
         ArgumentCaptor<List<List<NoticeButton>>> keyboards = ArgumentCaptor.forClass(List.class);
         verify(notificationPort, times(5)).sendToAdminChat(texts.capture(), keyboards.capture());
 
-        assertThat(texts.getAllValues().get(0)).contains("kuzatilmayapti");
+        assertThat(texts.getAllValues().get(0)).contains("qo'shilmagan");
         assertThat(texts.getAllValues().get(1)).contains("Tashqi kuzatiladigan manbalar");
         assertThat(texts.getAllValues().get(2)).contains("Shubhali a'zolar");
         assertThat(texts.getAllValues().get(3)).contains("statistika");
@@ -747,5 +750,71 @@ class AdminBotCommandTest {
                                                             .length)
                                             .isLessThanOrEqualTo(64));
         }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void extraSlashCommandsAndTdlibDisabledAndHelpFormattingAreClean() {
+        when(workerControlPort.isConfigured()).thenReturn(false);
+        when(workerHeartbeatUseCase.latestStatus()).thenReturn(Optional.empty());
+        when(whitelistUseCase.countWhitelisted()).thenReturn(0L);
+        when(whitelistUseCase.listWhitelisted(eq(5), eq(0))).thenReturn(List.of());
+        when(externalSourcesUseCase.listActive()).thenReturn(List.of());
+
+        for (String cmd : List.of("/whitelist", "/tdlib", "/tdlib_status", "/status", "/help")) {
+            service.handleCommand(new AdminChatCommandEvent(910000001L, 910000001L, cmd, now));
+        }
+
+        ArgumentCaptor<String> texts = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<List<List<NoticeButton>>> keyboards = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort, times(5)).sendToAdminChat(texts.capture(), keyboards.capture());
+
+        assertThat(texts.getAllValues().get(0))
+                .contains("Oq ro'yxat (0 ta)")
+                .doesNotContain("B/C signallari")
+                .doesNotContain("A1/A3");
+        assertThat(texts.getAllValues().get(1))
+                .contains("TDLIB_ENABLED=false")
+                .doesNotContain("`AUTH_REQUIRED`")
+                .doesNotContain("signal hali kelmagan");
+        assertThat(keyboards.getAllValues().get(1).stream().flatMap(List::stream))
+                .extracting(NoticeButton::text)
+                .noneMatch(t -> t.contains("OTP") || t.contains("2FA"));
+        assertThat(texts.getAllValues().get(2)).contains("TDLIB_ENABLED=false");
+        assertThat(texts.getAllValues().get(3)).contains("Boshqaruv Markazi").contains("24 soat");
+        assertThat(texts.getAllValues().get(4))
+                .contains("Web Admin Panel")
+                .doesNotContain("/admin");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void statsAndPanelAndWhitelistDoNotLeakInternalJargonOrEnglishMixedLabels() {
+        when(externalSourcesUseCase.listActive()).thenReturn(List.of());
+        service.handleCommand(new AdminChatCommandEvent(910000001L, 910000001L, "/stats", now));
+        ArgumentCaptor<String> statsText = ArgumentCaptor.forClass(String.class);
+        verify(notificationPort).sendToAdminChat(statsText.capture(), anyList());
+        assertThat(statsText.getValue())
+                .contains("kutilmoqda")
+                .contains("jarayonda")
+                .contains("24 soat")
+                .doesNotContain("pending")
+                .doesNotContain("processing");
+
+        String panelToken = callbackTokens.signAdminCallback('P', "menu");
+        service.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        991L,
+                        "cb-panel-clean",
+                        910000001L,
+                        "owner_admin",
+                        910000001L,
+                        70L,
+                        panelToken,
+                        now));
+        ArgumentCaptor<String> panelText = ArgumentCaptor.forClass(String.class);
+        verify(notificationPort)
+                .editChatMessage(eq(910000001L), eq(70L), panelText.capture(), anyList());
+        assertThat(panelText.getValue()).doesNotContain("ADMIN_PANEL_BASE_URL");
     }
 }

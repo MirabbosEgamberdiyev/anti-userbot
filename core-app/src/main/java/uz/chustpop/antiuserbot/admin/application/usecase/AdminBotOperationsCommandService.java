@@ -271,6 +271,9 @@ public class AdminBotOperationsCommandService {
                     + SHORT_DT.format(w.lastHeartbeatAt())
                     + "]";
         }
+        if (!workerControlPort.isConfigured() && dbOpt.isEmpty()) {
+            return "TDLib worker o'chirilgan (TDLIB_ENABLED=false)";
+        }
         return "TDLib worker: signal hali kelmagan";
     }
 

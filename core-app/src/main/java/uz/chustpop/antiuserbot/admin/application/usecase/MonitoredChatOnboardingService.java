@@ -137,6 +137,14 @@ public class MonitoredChatOnboardingService {
             if (existing.status() == MonitoredChatStatus.ACTIVE) {
                 return;
             }
+            if (existing.status() == MonitoredChatStatus.WAITING_ADMIN) {
+                handleWaitingAdminPromotion(existing, event);
+                return;
+            }
+            if (existing.status() == MonitoredChatStatus.PENDING_APPROVAL) {
+                refreshPendingApprovalMetadata(existing, event);
+                return;
+            }
         }
 
         String actorKey = actorId != null ? String.valueOf(actorId) : "anon:" + event.chatId();
@@ -340,10 +348,216 @@ public class MonitoredChatOnboardingService {
         return rejected;
     }
 
+    /**
+     * Checks whether a {@code WAITING_ADMIN} chat exists when a configured admin promotes or adds
+     * the bot directly and handles auto-activation cleanly.
+     */
+    public boolean tryHandleWaitingAdminForAdmin(BotMembershipUpdatedEvent event) {
+        return monitoredChatPort
+                .findByTelegramChatId(event.chatId())
+                .filter(c -> c.status() == MonitoredChatStatus.WAITING_ADMIN)
+                .map(existing -> handleWaitingAdminPromotion(existing, event))
+                .orElse(false);
+    }
+
+    /**
+     * Handles {@code my_chat_member} for a chat pre-registered as {@code WAITING_ADMIN}: as soon as
+     * anyone promotes the bot to admin with required rights, it automatically transitions to {@code
+     * ACTIVE} without asking for approval again.
+     */
+    public boolean handleWaitingAdminPromotion(
+            MonitoredChat existing, BotMembershipUpdatedEvent event) {
+        if (existing == null || existing.status() != MonitoredChatStatus.WAITING_ADMIN) {
+            return false;
+        }
+        String chatType =
+                event.chatType() != null && !event.chatType().isBlank()
+                        ? event.chatType().trim().toUpperCase(java.util.Locale.ROOT)
+                        : existing.chatType();
+        String newStatus = event.newStatus() != null ? event.newStatus() : "";
+        boolean isLeft = "left".equalsIgnoreCase(newStatus) || "kicked".equalsIgnoreCase(newStatus);
+        boolean botIsAdmin =
+                "administrator".equalsIgnoreCase(newStatus)
+                        || "creator".equalsIgnoreCase(newStatus);
+        boolean botCanBan = false;
+        String resolvedTitle =
+                event.chatTitle() != null && !event.chatTitle().isBlank()
+                        ? event.chatTitle()
+                        : existing.title();
+        String resolvedUsername =
+                event.chatUsername() != null && !event.chatUsername().isBlank()
+                        ? event.chatUsername()
+                        : existing.username();
+        if (!isLeft) {
+            try {
+                Optional<GroupAccess> access = groupAccessPort.find(String.valueOf(event.chatId()));
+                if (access.isPresent()) {
+                    botIsAdmin = access.get().admin();
+                    botCanBan = access.get().canBanMembers();
+                    if (access.get().title() != null && !access.get().title().isBlank()) {
+                        resolvedTitle = access.get().title();
+                    }
+                    if (access.get().username() != null && !access.get().username().isBlank()) {
+                        resolvedUsername = access.get().username();
+                    }
+                }
+            } catch (GroupAccessUnavailableException ignored) {
+                // Keep state reported in my_chat_member.
+            }
+        }
+
+        if (!isLeft
+                && MonitoredGroupControlService.isReadyForMonitoring(
+                        chatType, botIsAdmin, botCanBan)) {
+            Long approverId =
+                    existing.approvedByTelegramId() != null
+                            ? existing.approvedByTelegramId()
+                            : properties.telegram().adminChatId();
+            Long alertChatId =
+                    existing.alertChatId() != null
+                            ? existing.alertChatId()
+                            : properties.telegram().adminChatId();
+            monitoredChatPort.approve(existing.id(), approverId, alertChatId, Optional.empty());
+            monitoredChatPort.updateMetadata(
+                    existing.id(),
+                    resolvedTitle,
+                    resolvedUsername,
+                    null,
+                    true,
+                    botCanBan,
+                    Optional.empty());
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("monitoredChatId", existing.id().toString());
+            details.put("telegramChatId", existing.telegramChatId());
+            details.put("chatType", chatType);
+            details.put(
+                    "promotedByTelegramId",
+                    event.actorTelegramUserId() != null ? event.actorTelegramUserId() : 0L);
+            auditUseCase.record(
+                    new AdminAction(
+                            event.actorTelegramUserId(),
+                            event.actorUsername() != null ? "@" + event.actorUsername() : "system",
+                            "SYSTEM",
+                            "MONITORED_CHAT_AUTO_ACTIVATED",
+                            null,
+                            details));
+            String rightsLine = botCanBan ? "✅ Admin (Ban users yoqilgan)" : "✅ Admin (kanal)";
+            notificationPort.sendToChat(
+                    properties.telegram().adminChatId(),
+                    "✅ Kuzatuv avtomatik boshlandi!\n\n"
+                            + "Chat: "
+                            + resolvedTitle
+                            + (resolvedUsername != null ? " (@" + resolvedUsername + ")" : "")
+                            + "\nTuri: "
+                            + chatType
+                            + " | ID: "
+                            + existing.telegramChatId()
+                            + "\nBot huquqi: "
+                            + rightsLine,
+                    List.of(
+                            List.of(
+                                    NoticeButton.callback(
+                                            "🛡 Guruhlar ro'yxati",
+                                            callbackTokens.signAdminCallback(
+                                                    AdminBotMenuService.MENU_GROUP, "view")),
+                                    NoticeButton.callback(
+                                            "🏠 Bosh menyu",
+                                            callbackTokens.signAdminCallback(
+                                                    AdminBotMenuService.MENU_HOME, "home")))));
+            return true;
+        }
+
+        // Still not ready: keep WAITING_ADMIN and update metadata.
+        monitoredChatPort.updateMetadata(
+                existing.id(),
+                resolvedTitle,
+                resolvedUsername,
+                null,
+                !isLeft && botIsAdmin,
+                !isLeft && botCanBan,
+                Optional.empty());
+        String statusText =
+                isLeft
+                        ? "bot chatdan chiqarildi"
+                        : (botIsAdmin
+                                ? "Admin, lekin \"Ban users\" huquqi yo'q"
+                                : "oddiy a'zo (Admin emas)");
+        notificationPort.sendToChat(
+                properties.telegram().adminChatId(),
+                "ℹ️ Kutilayotgan chat holati yangilandi (WAITING_ADMIN):\n"
+                        + resolvedTitle
+                        + " ("
+                        + existing.telegramChatId()
+                        + ")\nHolat: "
+                        + statusText);
+        return true;
+    }
+
+    private void refreshPendingApprovalMetadata(
+            MonitoredChat existing, BotMembershipUpdatedEvent event) {
+        String newStatus = event.newStatus() != null ? event.newStatus() : "";
+        boolean botIsAdmin =
+                "administrator".equalsIgnoreCase(newStatus)
+                        || "creator".equalsIgnoreCase(newStatus);
+        boolean botCanBan = false;
+        String resolvedTitle =
+                event.chatTitle() != null && !event.chatTitle().isBlank()
+                        ? event.chatTitle()
+                        : existing.title();
+        String resolvedUsername =
+                event.chatUsername() != null && !event.chatUsername().isBlank()
+                        ? event.chatUsername()
+                        : existing.username();
+        try {
+            Optional<GroupAccess> access = groupAccessPort.find(String.valueOf(event.chatId()));
+            if (access.isPresent()) {
+                botIsAdmin = access.get().admin();
+                botCanBan = access.get().canBanMembers();
+                if (access.get().title() != null && !access.get().title().isBlank()) {
+                    resolvedTitle = access.get().title();
+                }
+                if (access.get().username() != null && !access.get().username().isBlank()) {
+                    resolvedUsername = access.get().username();
+                }
+            }
+        } catch (GroupAccessUnavailableException ignored) {
+            // Keep state observed in my_chat_member.
+        }
+        boolean rightsChanged =
+                existing.botIsAdmin() != botIsAdmin || existing.botCanBan() != botCanBan;
+        monitoredChatPort.updateMetadata(
+                existing.id(),
+                resolvedTitle,
+                resolvedUsername,
+                null,
+                botIsAdmin,
+                botCanBan,
+                Optional.empty());
+        if (rightsChanged) {
+            String rightsLine =
+                    botIsAdmin
+                            ? (botCanBan
+                                    ? "✅ Admin (Ban users bor)"
+                                    : "⚠️ Admin, lekin Ban users YO'Q")
+                            : "⚠️ Oddiy a'zo (Admin emas)";
+            notificationPort.sendToChat(
+                    properties.telegram().adminChatId(),
+                    "ℹ️ Kutilayotgan so'rov yangilandi: "
+                            + resolvedTitle
+                            + " ("
+                            + existing.telegramChatId()
+                            + ")\nBot huquqi: "
+                            + rightsLine);
+        }
+    }
+
     /** Leaves and unlinks pending chats that remained unapproved for more than 7 days. */
     public int cleanupStalePendingApprovals(Duration maxAge) {
         Instant cutoff = clock.instant().minus(maxAge);
-        List<MonitoredChat> stale = monitoredChatPort.findStalePendingBefore(cutoff);
+        List<MonitoredChat> stale =
+                monitoredChatPort.findStalePendingBefore(cutoff).stream()
+                        .filter(c -> c.status() == MonitoredChatStatus.PENDING_APPROVAL)
+                        .toList();
         for (MonitoredChat chat : stale) {
             groupControl.leaveForeignGroup(chat.telegramChatId());
             monitoredChatPort.changeStatus(

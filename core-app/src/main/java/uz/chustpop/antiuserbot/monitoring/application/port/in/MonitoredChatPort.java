@@ -22,6 +22,17 @@ public interface MonitoredChatPort {
 
     MonitoredChat ensureActiveChat(long telegramChatId, String chatType, String title);
 
+    MonitoredChat ensureActiveChat(
+            long telegramChatId,
+            String chatType,
+            String title,
+            String username,
+            Long approvedByTelegramId,
+            boolean botIsAdmin,
+            boolean botCanBan);
+
+    MonitoredChat registerWaitingAdmin(RegisterWaitingAdminCommand command);
+
     MonitoredChat registerPendingApproval(RegisterPendingChatCommand command);
 
     MonitoredChat approve(
@@ -47,7 +58,27 @@ public interface MonitoredChatPort {
             Boolean botCanBan,
             Optional<Long> expectedVersion);
 
+    MonitoredChat updateMetadata(
+            UUID chatId,
+            String title,
+            String username,
+            Long alertChatId,
+            Boolean botIsAdmin,
+            Boolean botCanBan,
+            Optional<Long> expectedVersion);
+
     List<MonitoredChat> findStalePendingBefore(Instant cutoff);
+
+    record RegisterWaitingAdminCommand(
+            long telegramChatId,
+            String chatType,
+            String title,
+            String username,
+            Long requestedByTelegramId,
+            String requestedByUsername,
+            String requestedByName,
+            boolean botIsAdmin,
+            boolean botCanBan) {}
 
     record RegisterPendingChatCommand(
             long telegramChatId,

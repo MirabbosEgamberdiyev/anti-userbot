@@ -95,7 +95,11 @@
     CREATOR: "Guruh egasi",
     UNKNOWN: "Noma'lum",
     ACTIVE: "Faol",
+    WAITING_ADMIN: "Admin kutilmoqda",
+    PENDING_APPROVAL: "Tasdiq kutilmoqda",
     PAUSED: "To'xtatilgan",
+    REJECTED: "Rad etilgan",
+    UNLINKED: "Uzilgan",
     REMOVED: "O'chirilgan",
   };
 
@@ -112,6 +116,7 @@
     chats: [],
     activeChatId: null,
     activeChatRole: null,
+    tenantStatusFilter: "ALL",
     memberFilter: "ALL",
     membersItems: [],
     membersNextCursor: null,
@@ -2510,7 +2515,10 @@
     chatSel.replaceChildren();
 
     const pending = state.chats.filter((c) => c.status === "PENDING_APPROVAL");
-    const managed = state.chats.filter((c) => c.status !== "PENDING_APPROVAL");
+    const allManaged = state.chats.filter((c) => c.status !== "PENDING_APPROVAL");
+    const filter = state.tenantStatusFilter || "ALL";
+    const managed =
+      filter === "ALL" ? allManaged : allManaged.filter((c) => c.status === filter);
 
     if (pending.length === 0) {
       const p = document.createElement("p");
@@ -2563,12 +2571,21 @@
       }
     }
 
-    for (const c of managed) {
+    for (const c of allManaged) {
       const opt = document.createElement("option");
       opt.value = c.id;
       opt.textContent = c.title + " (" + c.status + ")";
       chatSel.appendChild(opt);
+    }
 
+    if (managed.length === 0) {
+      const p = document.createElement("p");
+      p.className = "muted";
+      p.textContent = "Bu filtrda guruh/kanal topilmadi.";
+      managedBox.appendChild(p);
+    }
+
+    for (const c of managed) {
       const card = document.createElement("article");
       card.className = "mobile-card";
       const head = document.createElement("div");
@@ -2576,7 +2593,9 @@
       const t = document.createElement("strong");
       t.textContent = c.title + " [" + c.chatType + "]";
       head.appendChild(t);
-      head.appendChild(makePill(c.status, c.status));
+      head.appendChild(
+        makePill(STATUS_LABELS[c.status] || c.status, c.status)
+      );
       card.appendChild(head);
 
       const meta = document.createElement("p");
@@ -2585,6 +2604,8 @@
       meta.textContent =
         "Chat ID: " +
         c.telegramChatId +
+        " · Holat: " +
+        c.status +
         " · A'zolar: " +
         (st.totalMembers || 0) +
         " · Banned: " +
@@ -2610,9 +2631,9 @@
       managedBox.appendChild(card);
     }
 
-    if (managed.length > 0) {
-      if (!state.clientsChatId || !managed.some((c) => c.id === state.clientsChatId)) {
-        state.clientsChatId = managed[0].id;
+    if (allManaged.length > 0) {
+      if (!state.clientsChatId || !allManaged.some((c) => c.id === state.clientsChatId)) {
+        state.clientsChatId = allManaged[0].id;
       }
       chatSel.value = state.clientsChatId;
       loadChatClients(state.clientsChatId);
@@ -3660,6 +3681,16 @@
 
     // OWNER approvals & client roles
     el("reloadTenantsBtn").addEventListener("click", loadChats);
+    for (const chip of document.querySelectorAll("#tenantStatusFilters .chip")) {
+      chip.addEventListener("click", () => {
+        for (const c of document.querySelectorAll("#tenantStatusFilters .chip")) {
+          c.classList.remove("active");
+        }
+        chip.classList.add("active");
+        state.tenantStatusFilter = chip.dataset.tenantStatus || "ALL";
+        renderTenantsSection();
+      });
+    }
     el("clientChatSelect").addEventListener("change", () => {
       state.clientsChatId = el("clientChatSelect").value;
       loadChatClients(state.clientsChatId);

@@ -91,10 +91,12 @@ public class TelegramBotLifecycleRunner {
         List<Map<String, String>> commands =
                 List.of(
                         cmd("start", "Boshqaruv markazi (tugmali menyu)"),
-                        cmd("group", "Kuzatilayotgan guruh va bot huquqi"),
+                        cmd("group", "Kuzatilayotgan guruh va kanallar"),
                         cmd("sources", "Tashqi kuzatiladigan manbalar"),
                         cmd("suspects", "Shubhali profillar ro'yxati"),
-                        cmd("stats", "Statistika va 24s digest"),
+                        cmd("stats", "Statistika va tahlil"),
+                        cmd("digest", "24 soatlik o'rta xavf hisoboti"),
+                        cmd("whitelist", "Oq ro'yxat boshqaruvi"),
                         cmd("web_login", "Web Admin Panel kirish kodi"),
                         cmd("tdlib_status", "TDLib worker holati"),
                         cmd("cancel", "Joriy kiritishni bekor qilish"),

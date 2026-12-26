@@ -10,6 +10,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -26,6 +27,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import uz.chustpop.antiuserbot.admin.application.usecase.AdminAuthService;
 import uz.chustpop.antiuserbot.admin.application.usecase.AdminAuthService.IssuedCode;
+import uz.chustpop.antiuserbot.admin.application.usecase.MonitoredChatOnboardingService;
 
 /**
  * End-to-end PostgreSQL + WireMock verification of Multi-Tenant onboarding, OWNER approval gate,
@@ -43,6 +45,7 @@ class MultiTenantPlatformIT extends TelegramFlowTestSupport {
     private static final long REJECTED_TG = -1008810003L;
 
     @Autowired private AdminAuthService authService;
+    @Autowired private MonitoredChatOnboardingService onboardingService;
     @Autowired private ObjectMapper objectMapper;
 
     private long nextUpdate = 9_100_000L;
@@ -618,6 +621,244 @@ class MultiTenantPlatformIT extends TelegramFlowTestSupport {
                                 userId,
                                 userId,
                                 username));
+    }
+
+    @Test
+    void adminCanPreRegisterGroupChannelAndPrivateIdAndAutoActivateOnPromotion() {
+        long preGroupTg = -1007771001L;
+        long privateGroupTg = -1007771002L;
+        long preChannelTg = -1007771003L;
+
+        // Bot is NOT admin in preGroupTg yet (member only).
+        TELEGRAM_MOCK.stubFor(
+                get(urlPathEqualTo(API + "/getChat"))
+                        .withQueryParam("chat_id", equalTo("@olmos_pre"))
+                        .willReturn(
+                                aResponse()
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                "{\"ok\":true,\"result\":{\"type\":\"supergroup\",\"id\":"
+                                                        + preGroupTg
+                                                        + ",\"title\":\"Olmos Pre\",\"username\":\"olmos_pre\"}}")));
+        stubChatInfo(preGroupTg, "Olmos Pre", "supergroup");
+        TELEGRAM_MOCK.stubFor(
+                get(urlPathEqualTo(API + "/getChatMember"))
+                        .atPriority(1)
+                        .withQueryParam("chat_id", equalTo(String.valueOf(preGroupTg)))
+                        .withQueryParam("user_id", equalTo("4242"))
+                        .willReturn(
+                                aResponse()
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                "{\"ok\":true,\"result\":{\"status\":\"member\"}}")));
+
+        // Private group returns 400 on getChat (bot not added yet).
+        TELEGRAM_MOCK.stubFor(
+                get(urlPathEqualTo(API + "/getChat"))
+                        .withQueryParam("chat_id", equalTo(String.valueOf(privateGroupTg)))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(400)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                "{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: chat not found\"}")));
+
+        // Channel not yet admin (member).
+        stubChatInfo(preChannelTg, "Pop Kanal", "channel");
+        TELEGRAM_MOCK.stubFor(
+                get(urlPathEqualTo(API + "/getChatMember"))
+                        .atPriority(1)
+                        .withQueryParam("chat_id", equalTo(String.valueOf(preChannelTg)))
+                        .withQueryParam("user_id", equalTo("4242"))
+                        .willReturn(
+                                aResponse()
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                "{\"ok\":true,\"result\":{\"status\":\"member\"}}")));
+
+        // 1. Admin pre-registers @olmos_pre, private chatId, and channel BEFORE bot is admin.
+        postWebhook(
+                """
+                {"update_id": %d, "message": {"message_id": %d, "date": %d,
+                  "text": "/set_group @olmos_pre",
+                  "chat": {"id": %d, "type": "supergroup"},
+                  "from": {"id": %d, "is_bot": false, "first_name": "Owner", "username": "owner"}}}
+                """
+                        .formatted(
+                                ++nextUpdate,
+                                nextUpdate,
+                                Instant.now().getEpochSecond(),
+                                ADMIN_CHAT_ID,
+                                OWNER_ID));
+        postWebhook(
+                """
+                {"update_id": %d, "message": {"message_id": %d, "date": %d,
+                  "text": "/set_group %d",
+                  "chat": {"id": %d, "type": "supergroup"},
+                  "from": {"id": %d, "is_bot": false, "first_name": "Owner", "username": "owner"}}}
+                """
+                        .formatted(
+                                ++nextUpdate,
+                                nextUpdate,
+                                Instant.now().getEpochSecond(),
+                                privateGroupTg,
+                                ADMIN_CHAT_ID,
+                                OWNER_ID));
+        postWebhook(
+                """
+                {"update_id": %d, "message": {"message_id": %d, "date": %d,
+                  "text": "/set_group %d",
+                  "chat": {"id": %d, "type": "supergroup"},
+                  "from": {"id": %d, "is_bot": false, "first_name": "Owner", "username": "owner"}}}
+                """
+                        .formatted(
+                                ++nextUpdate,
+                                nextUpdate,
+                                Instant.now().getEpochSecond(),
+                                preChannelTg,
+                                ADMIN_CHAT_ID,
+                                OWNER_ID));
+
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT status FROM monitored_chats WHERE telegram_chat_id = ?",
+                                String.class,
+                                preGroupTg))
+                .isEqualTo("WAITING_ADMIN");
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT status FROM monitored_chats WHERE telegram_chat_id = ?",
+                                String.class,
+                                privateGroupTg))
+                .isEqualTo("WAITING_ADMIN");
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT status FROM monitored_chats WHERE telegram_chat_id = ?",
+                                String.class,
+                                preChannelTg))
+                .isEqualTo("WAITING_ADMIN");
+
+        // Messages before promotion are NOT tracked.
+        sendChatMessage(preGroupTg, 701, 888001L, "early", "Hali kuzatilmasin");
+        assertThat(countMessages(preGroupTg)).isZero();
+
+        // 2. Non-owner group owner promotes bot to admin WITH Ban right in preGroupTg and channel.
+        TELEGRAM_MOCK.stubFor(
+                get(urlPathEqualTo(API + "/getChatMember"))
+                        .atPriority(1)
+                        .withQueryParam("chat_id", equalTo(String.valueOf(preGroupTg)))
+                        .withQueryParam("user_id", equalTo("4242"))
+                        .willReturn(
+                                aResponse()
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                "{\"ok\":true,\"result\":{\"status\":\"administrator\",\"can_restrict_members\":true}}")));
+        TELEGRAM_MOCK.stubFor(
+                get(urlPathEqualTo(API + "/getChatMember"))
+                        .atPriority(1)
+                        .withQueryParam("chat_id", equalTo(String.valueOf(preChannelTg)))
+                        .withQueryParam("user_id", equalTo("4242"))
+                        .willReturn(
+                                aResponse()
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                "{\"ok\":true,\"result\":{\"status\":\"administrator\",\"can_restrict_members\":true}}")));
+
+        sendBotAdded(preGroupTg, "Olmos Pre", "supergroup", CLIENT_A_ID, "grp_owner", "Owner");
+        sendBotAdded(preChannelTg, "Pop Kanal", "channel", CLIENT_B_ID, "ch_owner", "ChOwner");
+
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT status FROM monitored_chats WHERE telegram_chat_id = ?",
+                                String.class,
+                                preGroupTg))
+                .isEqualTo("ACTIVE");
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT status FROM monitored_chats WHERE telegram_chat_id = ?",
+                                String.class,
+                                preChannelTg))
+                .isEqualTo("ACTIVE");
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT count(*) FROM admin_audit_log WHERE action = 'MONITORED_CHAT_AUTO_ACTIVATED'",
+                                Integer.class))
+                .isEqualTo(2);
+
+        // Messages immediately tracked after auto-activation!
+        sendChatMessage(preGroupTg, 702, 888002L, "after", "Endi kuzatiladi");
+        assertThat(countMessages(preGroupTg)).isEqualTo(1);
+
+        // 3. 7-day stale pending cleanup must NOT touch WAITING_ADMIN privateGroupTg.
+        jdbcTemplate.update(
+                "UPDATE monitored_chats SET created_at = now() - interval '10 days' WHERE telegram_chat_id = ?",
+                privateGroupTg);
+        int cleaned = onboardingService.cleanupStalePendingApprovals(Duration.ofDays(7));
+        assertThat(cleaned).isZero();
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT status FROM monitored_chats WHERE telegram_chat_id = ?",
+                                String.class,
+                                privateGroupTg))
+                .isEqualTo("WAITING_ADMIN");
+    }
+
+    @Test
+    void pendingApprovalDoesNotSendDuplicateCardWhenBotLaterPromotedToAdmin() {
+        long strangerTg = -1007772001L;
+        stubChatInfo(strangerTg, "Begona Guruh", "supergroup");
+        TELEGRAM_MOCK.stubFor(
+                get(urlPathEqualTo(API + "/getChatMember"))
+                        .atPriority(1)
+                        .withQueryParam("chat_id", equalTo(String.valueOf(strangerTg)))
+                        .withQueryParam("user_id", equalTo("4242"))
+                        .willReturn(
+                                aResponse()
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                "{\"ok\":true,\"result\":{\"status\":\"member\"}}")));
+
+        // First: stranger adds bot as regular member -> 1 approval card.
+        postWebhook(
+                """
+                {"update_id": %d, "my_chat_member": {"date": %d,
+                  "chat": {"id": %d, "type": "supergroup", "title": "Begona Guruh"},
+                  "from": {"id": %d, "is_bot": false, "first_name": "Stranger", "username": "stranger"},
+                  "old_chat_member": {"status": "left", "user": {"id": 4242, "is_bot": true}},
+                  "new_chat_member": {"status": "member", "user": {"id": 4242, "is_bot": true}}}}
+                """
+                        .formatted(
+                                ++nextUpdate,
+                                Instant.now().getEpochSecond(),
+                                strangerTg,
+                                CLIENT_A_ID));
+        drainOutbox();
+        long cardsAfterMember =
+                sentMessages().stream().filter(m -> m.contains("PENDING_APPROVAL")).count();
+        assertThat(cardsAfterMember).isEqualTo(1);
+
+        // Second: stranger promotes bot to admin -> NO duplicate approval card!
+        TELEGRAM_MOCK.stubFor(
+                get(urlPathEqualTo(API + "/getChatMember"))
+                        .atPriority(1)
+                        .withQueryParam("chat_id", equalTo(String.valueOf(strangerTg)))
+                        .withQueryParam("user_id", equalTo("4242"))
+                        .willReturn(
+                                aResponse()
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                "{\"ok\":true,\"result\":{\"status\":\"administrator\",\"can_restrict_members\":true}}")));
+        sendBotAdded(strangerTg, "Begona Guruh", "supergroup", CLIENT_A_ID, "stranger", "Stranger");
+        drainOutbox();
+        long cardsAfterAdmin =
+                sentMessages().stream().filter(m -> m.contains("PENDING_APPROVAL")).count();
+        assertThat(cardsAfterAdmin).isEqualTo(1);
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT bot_can_ban FROM monitored_chats WHERE telegram_chat_id = ?",
+                                Boolean.class,
+                                strangerTg))
+                .isTrue();
     }
 
     private void stubChatInfo(long chatId, String title, String type) {

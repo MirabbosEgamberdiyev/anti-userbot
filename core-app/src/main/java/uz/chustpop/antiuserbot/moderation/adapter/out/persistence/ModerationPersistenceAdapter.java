@@ -340,6 +340,51 @@ public class ModerationPersistenceAdapter
     }
 
     @Override
+    public long countActive() {
+        Long count =
+                jdbcTemplate.queryForObject(
+                        """
+                        SELECT count(DISTINCT m.telegram_user_id)
+                        FROM whitelist w
+                        JOIN members m ON m.id = w.member_id
+                        WHERE w.active = true
+                        """,
+                        Long.class);
+        return count != null ? count : 0L;
+    }
+
+    @Override
+    public List<WhitelistEntryRecord> findActiveEntries(int limit, int offset) {
+        int safeLimit = Math.max(1, Math.min(limit, 50));
+        int safeOffset = Math.max(0, offset);
+        return jdbcTemplate.query(
+                """
+                SELECT DISTINCT ON (m.telegram_user_id)
+                       m.telegram_user_id,
+                       m.current_username,
+                       TRIM(COALESCE(m.first_name, '') || ' ' || COALESCE(m.last_name, '')) AS display_name,
+                       w.reason,
+                       w.updated_at
+                FROM whitelist w
+                JOIN members m ON m.id = w.member_id
+                WHERE w.active = true
+                ORDER BY m.telegram_user_id, w.updated_at DESC
+                LIMIT ? OFFSET ?
+                """,
+                (rs, rowNum) -> {
+                    String name = rs.getString("display_name");
+                    return new WhitelistEntryRecord(
+                            rs.getLong("telegram_user_id"),
+                            rs.getString("current_username"),
+                            name != null && !name.isBlank() ? name : null,
+                            rs.getString("reason"),
+                            rs.getTimestamp("updated_at").toInstant());
+                },
+                safeLimit,
+                safeOffset);
+    }
+
+    @Override
     public void append(NewAuditLog entry) {
         Timestamp ts = Timestamp.from(entry.occurredAt());
         jdbcTemplate.update(

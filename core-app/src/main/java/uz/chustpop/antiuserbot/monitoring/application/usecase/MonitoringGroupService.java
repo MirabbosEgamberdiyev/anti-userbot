@@ -287,6 +287,19 @@ public class MonitoringGroupService
     @Override
     @Transactional
     public MonitoredChat ensureActiveChat(long telegramChatId, String chatType, String title) {
+        return ensureActiveChat(telegramChatId, chatType, title, null, null, true, true);
+    }
+
+    @Override
+    @Transactional
+    public MonitoredChat ensureActiveChat(
+            long telegramChatId,
+            String chatType,
+            String title,
+            String username,
+            Long approvedByTelegramId,
+            boolean botIsAdmin,
+            boolean botCanBan) {
         if (telegramChatId >= 0) {
             throw new IllegalArgumentException(
                     "Telegram chatId must be negative: " + telegramChatId);
@@ -303,17 +316,50 @@ public class MonitoringGroupService
                         telegramChatId,
                         normalizedType,
                         normalizedTitle,
-                        null,
+                        username,
                         MonitoredChatStatus.ACTIVE,
                         null,
                         null,
                         null,
-                        null,
+                        approvedByTelegramId,
                         now,
                         null,
                         properties.telegram().adminChatId(),
-                        true,
-                        true,
+                        botIsAdmin,
+                        botCanBan,
+                        now));
+    }
+
+    @Override
+    @Transactional
+    public MonitoredChat registerWaitingAdmin(RegisterWaitingAdminCommand cmd) {
+        if (cmd.telegramChatId() >= 0) {
+            throw new IllegalArgumentException(
+                    "Telegram chatId must be negative: " + cmd.telegramChatId());
+        }
+        Instant now = clock.instant();
+        String normalizedType = normalizeChatType(cmd.chatType(), cmd.telegramChatId());
+        String normalizedTitle =
+                cmd.title() == null || cmd.title().isBlank()
+                        ? "Chat " + cmd.telegramChatId()
+                        : cmd.title().trim();
+        return monitoredChatRepository.upsert(
+                new UpsertMonitoredChatCommand(
+                        UuidV7.generate(clock),
+                        cmd.telegramChatId(),
+                        normalizedType,
+                        normalizedTitle,
+                        cmd.username(),
+                        MonitoredChatStatus.WAITING_ADMIN,
+                        cmd.requestedByTelegramId(),
+                        cmd.requestedByUsername(),
+                        cmd.requestedByName(),
+                        cmd.requestedByTelegramId(),
+                        null,
+                        null,
+                        properties.telegram().adminChatId(),
+                        cmd.botIsAdmin(),
+                        cmd.botCanBan(),
                         now));
     }
 
@@ -406,10 +452,24 @@ public class MonitoringGroupService
             Boolean botIsAdmin,
             Boolean botCanBan,
             Optional<Long> expectedVersion) {
+        return updateMetadata(
+                chatId, title, null, alertChatId, botIsAdmin, botCanBan, expectedVersion);
+    }
+
+    @Override
+    @Transactional
+    public MonitoredChat updateMetadata(
+            UUID chatId,
+            String title,
+            String username,
+            Long alertChatId,
+            Boolean botIsAdmin,
+            Boolean botCanBan,
+            Optional<Long> expectedVersion) {
         return monitoredChatRepository.updateMetadata(
                 chatId,
                 title,
-                null,
+                username,
                 alertChatId,
                 botIsAdmin,
                 botCanBan,

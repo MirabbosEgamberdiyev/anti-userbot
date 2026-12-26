@@ -167,6 +167,27 @@ public class WhitelistManagementService implements ManageWhitelistUseCase, White
         return whitelistRepository.findClearedAt(memberId);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public long countWhitelisted() {
+        return whitelistRepository.countActive();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.List<WhitelistEntryView> listWhitelisted(int limit, int offset) {
+        return whitelistRepository.findActiveEntries(limit, offset).stream()
+                .map(
+                        e ->
+                                new WhitelistEntryView(
+                                        e.telegramUserId(),
+                                        e.username(),
+                                        e.displayName(),
+                                        e.reason(),
+                                        e.updatedAt()))
+                .toList();
+    }
+
     /** The decision is about the member: nothing older may silence the member's next leak. */
     void clearAlertsOf(UUID memberId, String actorDisplayName) {
         alertUpdatePort

@@ -20,10 +20,28 @@ public interface GroupAccessPort {
     }
 
     record GroupAccess(
-            long chatId, String title, String type, boolean admin, boolean canBanMembers) {
+            long chatId,
+            String title,
+            String type,
+            String username,
+            boolean admin,
+            boolean canBanMembers) {
+
+        public GroupAccess(
+                long chatId, String title, String type, boolean admin, boolean canBanMembers) {
+            this(chatId, title, type, null, admin, canBanMembers);
+        }
 
         public boolean isGroup() {
             return "group".equals(type) || "supergroup".equals(type);
+        }
+
+        public boolean isChannel() {
+            return "channel".equals(type);
+        }
+
+        public boolean isGroupOrChannel() {
+            return isGroup() || isChannel();
         }
     }
 
