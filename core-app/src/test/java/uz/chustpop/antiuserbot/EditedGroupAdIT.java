@@ -73,6 +73,21 @@ class EditedGroupAdIT extends TelegramFlowTestSupport {
     }
 
     @Test
+    void ownerOfThePhoneAnEditPutIntoTheAdIsNotAccused() {
+        long nowSec = Instant.now().getEpochSecond();
+        String ad = "Odam bor 1 kishi Chustdan Toshkentga ";
+        sendGroupMessage(2360L, 2360L, 73061L, "Ali", ad + "90 123 45 67", nowSec - 900);
+        ingest(2360L, LEAKER, ad + "99 000 11 22", Instant.ofEpochSecond(nowSec - 700));
+
+        editGroupMessage(2361L, 2360L, 73061L, ad + "99 000 11 22", nowSec - 900, nowSec - 300);
+        jdbcTemplate.update(
+                "UPDATE ad_fingerprints SET created_at = created_at - interval '1 minute'");
+        lateGroupAds.matchPendingAds();
+
+        assertThat(delays()).isNull();
+    }
+
+    @Test
     void whoPostedOutsideBeforeTheEditIsNotAccused() {
         long nowSec = Instant.now().getEpochSecond();
         sendGroupMessage(2320L, 2320L, 73021L, "Vali", "Assalomu alaykum", nowSec - 705);

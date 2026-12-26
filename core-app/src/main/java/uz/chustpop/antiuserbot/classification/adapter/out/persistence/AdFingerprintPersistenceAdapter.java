@@ -92,8 +92,8 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
      * An edit that changed the text or the phone starts a new version. The old one stays, because
      * its copies can arrive later.
      *
-     * @return since when the ad has been there: a few corrected characters or another phone do not
-     *     make it a new ad; null means since the message was sent
+     * @return since when the ad has been there: a few corrected characters do not make it a new ad,
+     *     another phone does; null means since the message was sent
      */
     private java.sql.Timestamp replaceCurrentVersion(NewAdFingerprint fp) {
         record Replaced(boolean sameAd, java.sql.Timestamp contentSince) {}
@@ -105,9 +105,10 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
                           AND (normalized_text_hash <> ?
                                OR phone_hmac IS DISTINCT FROM CAST(? AS bytea))
                         RETURNING content_since,
-                                  normalized_text_hash = ?
-                                  OR (route = ?
-                                      AND bit_count(CAST((simhash # ?) AS bit(64))) <= 6)
+                                  phone_hmac IS NOT DISTINCT FROM CAST(? AS bytea)
+                                  AND (normalized_text_hash = ?
+                                       OR (route = ?
+                                           AND bit_count(CAST((simhash # ?) AS bit(64))) <= 6))
                                   AS same_ad
                         """,
                         (rs, rowNum) ->
@@ -116,6 +117,7 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
                         java.sql.Timestamp.from(fp.createdAt()),
                         fp.groupMessageId(),
                         fp.normalizedTextHash(),
+                        fp.phoneHmac(),
                         fp.phoneHmac(),
                         fp.normalizedTextHash(),
                         fp.route(),
