@@ -212,7 +212,10 @@ public class ExternalSourcePersistenceAdapter
                 .query(
                         """
                         SELECT COALESCE(content_since, published_at) AS content_since,
-                               route, phone_hmac, simhash, normalized_text_hash
+                               route, phone_hmac, simhash, normalized_text_hash,
+                               EXISTS (SELECT 1 FROM leak_matches lm
+                                       WHERE lm.external_message_id = external_messages.id)
+                                   AS copied
                         FROM external_messages
                         WHERE source_chat_id = ? AND message_id = ?
                         """,
@@ -222,7 +225,8 @@ public class ExternalSourcePersistenceAdapter
                                         rs.getString("route"),
                                         rs.getBytes("phone_hmac"),
                                         rs.getLong("simhash"),
-                                        rs.getBytes("normalized_text_hash")),
+                                        rs.getBytes("normalized_text_hash"),
+                                        rs.getBoolean("copied")),
                         sourceChatId,
                         messageId)
                 .stream()

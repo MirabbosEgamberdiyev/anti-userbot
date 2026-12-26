@@ -55,12 +55,16 @@ public interface ExternalMessageRepository {
             Long forwardOriginChatId,
             Instant contentSince) {}
 
+    /**
+     * @param copied the message is already known to be a copy of a group ad
+     */
     record StoredContent(
             Instant contentSince,
             String route,
             byte[] phoneHmac,
             long simhash,
-            byte[] normalizedTextHash) {}
+            byte[] normalizedTextHash,
+            boolean copied) {}
 
     /**
      * Updates the analysed content of an already stored message after an edit in the source chat;

@@ -218,7 +218,9 @@ public class IngestExternalMessageService
     }
 
     private boolean isSameAd(StoredContent before, TextAnalysis after) {
-        if (!Arrays.equals(before.phoneHmac(), after.phoneHmac().orElse(null))) {
+        // Swapping the phone in a known copy does not make it a second one.
+        if (!before.copied()
+                && !Arrays.equals(before.phoneHmac(), after.phoneHmac().orElse(null))) {
             return false;
         }
         if (before.normalizedTextHash() != null
