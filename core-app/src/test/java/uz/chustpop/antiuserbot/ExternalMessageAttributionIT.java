@@ -203,6 +203,93 @@ class ExternalMessageAttributionIT extends TelegramFlowTestSupport {
         assertThat(leakMatches()).isZero();
     }
 
+    @Test
+    void whoEditsTheirOwnEarlierPostIsNotAccused() {
+        long nowSec = Instant.now().getEpochSecond();
+        String ad = " kishi Chustdan Toshkentga 90 123 45 67";
+        ingest(2130L, LEAKER, "Odam bor 2" + ad, Instant.ofEpochSecond(nowSec - 600));
+        sendGroupMessage(2130L, 2130L, 70130L, "Vali", "Odam bor 2" + ad, nowSec - 300);
+
+        ingestEdited(2130L, LEAKER, "Odam bor 1" + ad, Instant.ofEpochSecond(nowSec - 100));
+
+        assertThat(leakMatches()).isZero();
+    }
+
+    @Test
+    void whoForwardsTheirOwnPostIsNotAccused() {
+        long nowSec = Instant.now().getEpochSecond();
+        ingest(2140L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 600));
+        sendGroupMessage(2140L, 2140L, 70140L, "Vali", AD_ONE, nowSec - 300);
+
+        ingestForward(2141L, LEAKER, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 100));
+
+        assertThat(leakMatches()).isZero();
+    }
+
+    @Test
+    void forwardOfAnOwnPostProvesWhoWasFirst() {
+        long nowSec = Instant.now().getEpochSecond();
+        ingestForward(2150L, LEAKER, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 600));
+        sendGroupMessage(2150L, 2150L, 70150L, "Vali", AD_ONE, nowSec - 300);
+
+        ingest(2151L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 100));
+
+        assertThat(leakMatches()).isZero();
+    }
+
+    @Test
+    void aCopyMadeTooLateToCountDoesNotHideTheNextOne() {
+        long nowSec = Instant.now().getEpochSecond();
+        sendGroupMessage(2160L, 2160L, 70160L, "Vali", AD_ONE, nowSec - 92_000);
+        ingest(2160L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 2_000));
+        sendGroupMessage(2161L, 2161L, 70160L, "Vali", AD_ONE, nowSec - 100);
+
+        ingest(2161L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 95));
+
+        assertThat(alerts()).isEqualTo(1);
+    }
+
+    @Test
+    void whoRepostsDailyIsNotAccusedWhenAnotherMemberAlsoRepeatsItDaily() {
+        long nowSec = Instant.now().getEpochSecond();
+        for (int day = 2; day >= 1; day--) {
+            long shift = day * 86_400L;
+            ingest(2170L + day, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - shift - 300));
+            sendGroupMessage(
+                    2170L + day, 2170L + day, 70170L, "Vali", AD_ONE, nowSec - shift + 3_600);
+        }
+
+        ingest(2170L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 10));
+
+        assertThat(leakMatches()).isZero();
+    }
+
+    @Test
+    void whoPostedAShortAdWithoutAPhoneFirstIsNotAccused() {
+        long nowSec = Instant.now().getEpochSecond();
+        String ad = "Odam bor 1 kishi Chustdan Toshkentga";
+        // Posted by others as well, long before: such a text belongs to nobody.
+        sendGroupMessage(2180L, 2180L, 70181L, "Ali", ad, nowSec - 40_000);
+        sendGroupMessage(2181L, 2181L, LEAKER, "Karim", ad, nowSec - 120);
+        sendGroupMessage(2182L, 2182L, 70182L, "Vali", ad, nowSec - 20);
+
+        ingest(2180L, LEAKER, ad, Instant.ofEpochSecond(nowSec - 10));
+
+        assertThat(leakMatches()).isZero();
+    }
+
+    @Test
+    void whoPostedAShortAdOutsideFirstIsNotAccused() {
+        long nowSec = Instant.now().getEpochSecond();
+        String ad = "Odam bor 1 kishi Chustdan Toshkentga";
+        ingest(2190L, LEAKER, ad, Instant.ofEpochSecond(nowSec - 120));
+        sendGroupMessage(2190L, 2190L, 70190L, "Vali", ad, nowSec - 20);
+
+        ingest(2191L, LEAKER, ad, Instant.ofEpochSecond(nowSec - 10));
+
+        assertThat(leakMatches()).isZero();
+    }
+
     private Integer leakMatches() {
         return jdbcTemplate.queryForObject("SELECT count(*) FROM leak_matches", Integer.class);
     }

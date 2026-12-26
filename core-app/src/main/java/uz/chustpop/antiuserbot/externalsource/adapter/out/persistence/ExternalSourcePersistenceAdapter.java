@@ -230,6 +230,21 @@ public class ExternalSourcePersistenceAdapter
 
     @Override
     public Optional<UUID> updateEditedContent(NewExternalMessage msg, Instant contentSince) {
+        jdbcTemplate.update(
+                """
+                INSERT INTO external_message_versions (
+                    external_message_id, route, phone_hmac, simhash, normalized_text_hash,
+                    content_since)
+                SELECT id, route, phone_hmac, simhash, normalized_text_hash,
+                       COALESCE(content_since, published_at)
+                FROM external_messages
+                WHERE source_chat_id = ? AND message_id = ?
+                  AND message_type = 'PASSENGER_AVAILABLE'
+                  AND COALESCE(content_since, published_at) <> ?
+                """,
+                msg.sourceChatId(),
+                msg.messageId(),
+                Timestamp.from(contentSince));
         List<UUID> ids =
                 jdbcTemplate.query(
                         """
@@ -282,24 +297,39 @@ public class ExternalSourcePersistenceAdapter
     }
 
     @Override
-    public List<StoredExternalMessage> findOwnUnmatchedPassengerAds(
+    public List<OwnPost> findOwnPassengerAds(
             long externalAuthorId, UUID exceptId, Instant from, Instant to, int limit) {
         return jdbcTemplate.query(
                 """
-                SELECT e.*, COALESCE(e.content_since, e.published_at) AS text_since
+                SELECT p.route, p.phone_hmac, p.simhash, p.normalized_text_hash, p.text_since
                 FROM external_messages e
+                CROSS JOIN LATERAL (
+                    SELECT e.route, e.phone_hmac, e.simhash, e.normalized_text_hash,
+                           COALESCE(e.content_since, e.published_at) AS text_since
+                    WHERE e.id <> ? AND e.message_type = 'PASSENGER_AVAILABLE'
+                    UNION ALL
+                    SELECT v.route, v.phone_hmac, v.simhash, v.normalized_text_hash,
+                           v.content_since
+                    FROM external_message_versions v
+                    WHERE v.external_message_id = e.id) p
                 WHERE e.external_author_id = ?
-                  AND e.id <> ?
-                  AND COALESCE(e.content_since, e.published_at) BETWEEN ? AND ?
-                  AND e.message_type = 'PASSENGER_AVAILABLE'
+                  AND p.text_since BETWEEN ? AND ?
+                  AND (e.forward_origin_user_id = e.external_author_id
+                       OR (e.forward_origin_user_id IS NULL AND e.forward_origin_chat_id IS NULL))
                   AND NOT EXISTS (
                       SELECT 1 FROM leak_matches lm WHERE lm.external_message_id = e.id)
-                ORDER BY text_since
+                ORDER BY p.text_since
                 LIMIT ?
                 """,
-                ExternalSourcePersistenceAdapter::mapStoredMessage,
-                externalAuthorId,
+                (rs, rowNum) ->
+                        new OwnPost(
+                                rs.getString("route"),
+                                rs.getBytes("phone_hmac"),
+                                rs.getLong("simhash"),
+                                rs.getBytes("normalized_text_hash"),
+                                rs.getTimestamp("text_since").toInstant()),
                 exceptId,
+                externalAuthorId,
                 Timestamp.from(from),
                 Timestamp.from(to),
                 limit);

@@ -18,11 +18,20 @@ public interface ExternalMessageRepository {
     List<StoredExternalMessage> findUnmatchedPassengerAds(Instant from, Instant to, int limit);
 
     /**
-     * Passenger ads this author posted outside in the given time that were not copied from the
-     * group, oldest first.
+     * Passenger ads this author posted outside in the given time, also as they were before an edit,
+     * oldest first. Without copies from the group and forwards of somebody else's message.
+     *
+     * @param exceptId message whose current text is not wanted
      */
-    List<StoredExternalMessage> findOwnUnmatchedPassengerAds(
+    List<OwnPost> findOwnPassengerAds(
             long externalAuthorId, UUID exceptId, Instant from, Instant to, int limit);
+
+    record OwnPost(
+            String route,
+            byte[] phoneHmac,
+            long simhash,
+            byte[] normalizedTextHash,
+            Instant contentSince) {}
 
     /**
      * @param contentSince when the current text appeared: the publication or the edit replacing it

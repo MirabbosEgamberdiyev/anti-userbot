@@ -224,19 +224,28 @@ class QueryPlanVerificationIT {
         assertIndexed(
                 "own earlier external posts",
                 """
-                SELECT e.*, COALESCE(e.content_since, e.published_at) AS text_since
+                SELECT p.route, p.phone_hmac, p.simhash, p.normalized_text_hash, p.text_since
                 FROM external_messages e
+                CROSS JOIN LATERAL (
+                    SELECT e.route, e.phone_hmac, e.simhash, e.normalized_text_hash,
+                           COALESCE(e.content_since, e.published_at) AS text_since
+                    WHERE e.id <> ? AND e.message_type = 'PASSENGER_AVAILABLE'
+                    UNION ALL
+                    SELECT v.route, v.phone_hmac, v.simhash, v.normalized_text_hash,
+                           v.content_since
+                    FROM external_message_versions v
+                    WHERE v.external_message_id = e.id) p
                 WHERE e.external_author_id = ?
-                  AND e.id <> ?
-                  AND COALESCE(e.content_since, e.published_at) BETWEEN ? AND ?
-                  AND e.message_type = 'PASSENGER_AVAILABLE'
+                  AND p.text_since BETWEEN ? AND ?
+                  AND (e.forward_origin_user_id = e.external_author_id
+                       OR (e.forward_origin_user_id IS NULL AND e.forward_origin_chat_id IS NULL))
                   AND NOT EXISTS (
                       SELECT 1 FROM leak_matches lm WHERE lm.external_message_id = e.id)
-                ORDER BY text_since
+                ORDER BY p.text_since
                 LIMIT ?
                 """,
-                1L,
                 memberId,
+                1L,
                 dayAgo,
                 now,
                 5000);
