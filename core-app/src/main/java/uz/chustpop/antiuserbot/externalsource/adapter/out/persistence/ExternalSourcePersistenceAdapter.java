@@ -241,11 +241,13 @@ public class ExternalSourcePersistenceAdapter
                 FROM external_messages
                 WHERE source_chat_id = ? AND message_id = ?
                   AND message_type = 'PASSENGER_AVAILABLE'
-                  AND COALESCE(content_since, published_at) <> ?
+                  AND (COALESCE(content_since, published_at) <> ?
+                       OR ? <> 'PASSENGER_AVAILABLE')
                 """,
                 msg.sourceChatId(),
                 msg.messageId(),
-                Timestamp.from(contentSince));
+                Timestamp.from(contentSince),
+                msg.messageType());
         List<UUID> ids =
                 jdbcTemplate.query(
                         """

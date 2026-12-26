@@ -369,6 +369,21 @@ class ExternalMessageAttributionIT extends TelegramFlowTestSupport {
         assertThat(leakMatches()).isEqualTo(2);
     }
 
+    @Test
+    void whoClosedTheirOwnAdAndPostsItAgainIsNotAccused() {
+        long nowSec = Instant.now().getEpochSecond();
+        String ad =
+                "Assalomu alaykum Chustdan Toshkentga odam %s ertalab soat oltida yuradi manzil"
+                        + " Chilonzor yuki kam 90 123 45 67";
+        ingest(2260L, LEAKER, ad.formatted("bor"), Instant.ofEpochSecond(nowSec - 600));
+        sendGroupMessage(2260L, 2260L, 70260L, "Vali", ad.formatted("bor"), nowSec - 300);
+        ingestEdited(2260L, LEAKER, ad.formatted("ketdi"), Instant.ofEpochSecond(nowSec - 200));
+
+        ingest(2261L, LEAKER, ad.formatted("bor"), Instant.ofEpochSecond(nowSec - 100));
+
+        assertThat(leakMatches()).isZero();
+    }
+
     private Integer leakMatches() {
         return jdbcTemplate.queryForObject("SELECT count(*) FROM leak_matches", Integer.class);
     }

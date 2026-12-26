@@ -44,6 +44,21 @@ class LateGroupAdIT extends TelegramFlowTestSupport {
     }
 
     @Test
+    void copyClosedWithOneWordBeforeItsOriginalIsProcessedIsStillReported() {
+        long nowSec = Instant.now().getEpochSecond();
+        String ad =
+                "Assalomu alaykum Chustdan Toshkentga odam %s ertalab soat oltida yuradi manzil"
+                        + " Chilonzor yuki kam 90 123 45 67";
+        ingest(2196L, LEAKER, ad.formatted("bor"), Instant.ofEpochSecond(nowSec - 597));
+        ingestEdited(2196L, LEAKER, ad.formatted("ketdi"), Instant.ofEpochSecond(nowSec - 300));
+        sendGroupMessage(2196L, 2196L, 71096L, "Ali", ad.formatted("bor"), nowSec - 600);
+
+        matchLateAds();
+
+        assertThat(leakMatches()).isEqualTo(1);
+    }
+
+    @Test
     void copyProcessedBeforeItsOriginalIsStillReported() {
         long nowSec = Instant.now().getEpochSecond();
         ingest(2100L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 597));
