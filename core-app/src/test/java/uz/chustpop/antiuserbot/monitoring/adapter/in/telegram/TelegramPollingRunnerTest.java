@@ -33,6 +33,8 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.ProcessTelegramUpdateUseCase;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.ProcessTelegramUpdateUseCase.TelegramUpdateCommand;
@@ -100,7 +102,12 @@ class TelegramPollingRunnerTest {
                 };
         TelegramUpdateDispatcher dispatcher =
                 new TelegramUpdateDispatcher(
-                        processUseCase, eventPublisher, props, groupProvider, Clock.systemUTC());
+                        processUseCase,
+                        eventPublisher,
+                        props,
+                        groupProvider,
+                        new TransactionTemplate(mock(PlatformTransactionManager.class)),
+                        Clock.systemUTC());
         meterRegistry = new SimpleMeterRegistry();
         poller =
                 new TelegramPollingRunner(

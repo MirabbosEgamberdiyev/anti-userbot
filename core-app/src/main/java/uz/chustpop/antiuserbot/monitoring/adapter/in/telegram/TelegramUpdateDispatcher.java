@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 import uz.chustpop.antiuserbot.monitoring.adapter.in.telegram.TelegramUpdatePayload.CallbackQuery;
 import uz.chustpop.antiuserbot.monitoring.adapter.in.telegram.TelegramUpdatePayload.ChatJoinRequest;
 import uz.chustpop.antiuserbot.monitoring.adapter.in.telegram.TelegramUpdatePayload.ChatMemberUpdated;
@@ -36,6 +37,7 @@ public class TelegramUpdateDispatcher {
     private final ApplicationEventPublisher eventPublisher;
     private final AntiUserbotProperties properties;
     private final MonitoredGroupProvider monitoredGroupProvider;
+    private final TransactionTemplate transaction;
     private final Clock clock;
 
     public TelegramUpdateDispatcher(
@@ -43,11 +45,13 @@ public class TelegramUpdateDispatcher {
             ApplicationEventPublisher eventPublisher,
             AntiUserbotProperties properties,
             MonitoredGroupProvider monitoredGroupProvider,
+            TransactionTemplate transaction,
             Clock clock) {
         this.processUpdateUseCase = processUpdateUseCase;
         this.eventPublisher = eventPublisher;
         this.properties = properties;
         this.monitoredGroupProvider = monitoredGroupProvider;
+        this.transaction = transaction;
         this.clock = clock;
     }
 
@@ -76,12 +80,20 @@ public class TelegramUpdateDispatcher {
                     command.chatId(),
                     command.kind());
         }
+        if (payload.myChatMember() != null) {
+            // Marked as processed only together with the warning it causes: losing the group must
+            // not go unnoticed because the database failed between the two.
+            transaction.executeWithoutResult(
+                    tx -> {
+                        if (processUpdateUseCase.process(command)) {
+                            publishBotMembership(payload.myChatMember());
+                        }
+                    });
+            return;
+        }
         if (!processUpdateUseCase.process(command)) {
             log.debug("Skipped duplicate Telegram updateId={}", payload.updateId());
             return;
-        }
-        if (payload.myChatMember() != null) {
-            publishBotMembership(payload.myChatMember());
         }
         if (isCommandMessage(payload.message())) {
             TelegramMessage msg = payload.message();

@@ -5,6 +5,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 import java.time.Instant;
@@ -208,6 +209,31 @@ class AlertDeliveryIT extends TelegramFlowTestSupport {
         heartbeats.recordUnopenedSources(List.of(chatId));
         drainOutbox();
         assertThat(sentMessages()).hasSize(2);
+    }
+
+    @Test
+    void botRemovalIsReportedAfterADatabaseFailureInTheMiddle() {
+        String update =
+                """
+                {"update_id": 2990, "my_chat_member": {
+                  "chat": {"id": %d, "type": "supergroup", "title": "Guruh"},
+                  "from": {"id": 5, "is_bot": false, "first_name": "X"}, "date": 1,
+                  "old_chat_member": {"status": "administrator", "user": {"id": 1}},
+                  "new_chat_member": {"status": "kicked", "user": {"id": 1}}}}
+                """
+                        .formatted(MONITORED_GROUP_ID);
+        // The update can be marked as processed, but the warning cannot be stored.
+        jdbcTemplate.execute("ALTER TABLE outbox_tasks RENAME TO outbox_tasks_away");
+        try {
+            assertThatThrownBy(() -> postWebhook(update)).isInstanceOf(AssertionError.class);
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE outbox_tasks_away RENAME TO outbox_tasks");
+        }
+
+        postWebhook(update);
+        drainOutbox();
+
+        assertThat(sentMessages()).anySatisfy(b -> assertThat(b).contains("chiqarildi"));
     }
 
     @Test
