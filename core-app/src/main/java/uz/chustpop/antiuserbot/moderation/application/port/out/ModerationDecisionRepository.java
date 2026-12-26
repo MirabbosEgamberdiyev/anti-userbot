@@ -29,6 +29,9 @@ public interface ModerationDecisionRepository {
     /** Removes a claim whose ban Telegram refused or that nobody finished. */
     void releaseBanClaim(UUID id);
 
+    /** Bans stay on record but no longer count as in force. */
+    void endAllActiveBans(Instant now);
+
     /** Marks the ban as being lifted by the bot; false when that is already under way. */
     boolean tryClaimUnban(UUID banId, Instant now, Instant pendingUntil);
 

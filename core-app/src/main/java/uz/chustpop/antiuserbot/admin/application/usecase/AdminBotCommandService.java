@@ -58,6 +58,9 @@ public class AdminBotCommandService {
     private static final Logger log = LoggerFactory.getLogger(AdminBotCommandService.class);
     private static final ZoneId TASHKENT_ZONE = ZoneId.of("Asia/Tashkent");
 
+    /** Ids of supergroups and channels are below this, those of basic groups above. */
+    private static final long SUPERGROUP_ID_LIMIT = -1_000_000_000_000L;
+
     /** Telegram's stand-in for an admin who acts anonymously: it may be one of ours. */
     private static final long ANONYMOUS_ADMIN_ID = 1_087_968_824L;
 
@@ -377,10 +380,17 @@ public class AdminBotCommandService {
                 || actor == ANONYMOUS_ADMIN_ID
                 || settingsProvider.configuredAdminTelegramIds().contains(actor)
                 || event.chatId() == properties.telegram().adminChatId()
-                || monitoredGroupProvider.isMonitored(event.chatId())) {
+                || monitoredGroupProvider.isMonitored(event.chatId())
+                || watchesABasicGroup()) {
             return;
         }
         groupControl.leaveForeignGroup(event.chatId());
+    }
+
+    /** It can become a supergroup, whose new chat is announced before we know it is the same. */
+    private boolean watchesABasicGroup() {
+        long watched = monitoredGroupProvider.monitoredGroupId();
+        return watched < 0L && watched > SUPERGROUP_ID_LIMIT;
     }
 
     private void sendStatusReport(long actorId) {

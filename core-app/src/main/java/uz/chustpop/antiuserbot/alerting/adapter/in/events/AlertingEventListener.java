@@ -8,6 +8,7 @@ import uz.chustpop.antiuserbot.detection.domain.event.RiskEvaluatedEvent;
 import uz.chustpop.antiuserbot.externalsource.domain.event.LeakDetectedEvent;
 import uz.chustpop.antiuserbot.externalsource.domain.event.SourcesUnavailableEvent;
 import uz.chustpop.antiuserbot.externalsource.domain.event.WorkerHealthChangedEvent;
+import uz.chustpop.antiuserbot.monitoring.domain.event.WatchedGroupChangedEvent;
 
 @Component
 public class AlertingEventListener {
@@ -34,6 +35,11 @@ public class AlertingEventListener {
         if (event.externalAuthorMemberId() == null || !event.externalAuthorInGroup()) {
             sourceLeakNoticeService.notifyAdmins(event);
         }
+    }
+
+    @EventListener
+    public void onWatchedGroupChanged(WatchedGroupChangedEvent event) {
+        alertingService.handleWatchedGroupChanged(event.occurredAt());
     }
 
     @EventListener

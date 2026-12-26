@@ -97,6 +97,14 @@ public class ModerationPersistenceAdapter
     }
 
     @Override
+    public void endAllActiveBans(Instant now) {
+        jdbcTemplate.update(
+                "UPDATE moderation_decisions SET is_active_ban = false, updated_at = ?,"
+                        + " version = version + 1 WHERE is_active_ban = true",
+                Timestamp.from(now));
+    }
+
+    @Override
     public void abandonBanClaim(UUID id, Instant now) {
         jdbcTemplate.update(
                 "UPDATE moderation_decisions SET pending_until = ?"

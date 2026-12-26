@@ -36,6 +36,9 @@ public interface AdminAlertRepository {
 
     void endWatches(UUID memberId, Instant now);
 
+    /** The next leak of any member starts a new alert, whatever was decided before. */
+    void closeAllWindows(Instant now);
+
     boolean tryAcquireDigestLock();
 
     List<DigestRow> findDigestCandidatesSince(Instant since);

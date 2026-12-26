@@ -16,6 +16,11 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.DecisionAction;
+import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase.ModerationCommand;
+import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService.CallbackAction;
 
 /** Admins alone decide which group is watched, and nothing of another group mixes into it. */
 class MonitoredGroupControlIT extends TelegramFlowTestSupport {
@@ -26,6 +31,8 @@ class MonitoredGroupControlIT extends TelegramFlowTestSupport {
     private static final long LEAKER = 74002L;
     private static final long BOT_ID = 4242L;
     private static final Pattern BUTTON = Pattern.compile("\"callback_data\":\"([^\"]+)\"");
+
+    @Autowired private ExecuteModerationDecisionUseCase moderation;
 
     private long nextUpdate = 7_400_000L;
 
@@ -124,6 +131,50 @@ class MonitoredGroupControlIT extends TelegramFlowTestSupport {
     }
 
     @Test
+    void leakInTheNewGroupIsReportedThoughTheMemberWasBannedInThePreviousOne() {
+        UUID alertId = createDeliveredAlert(74071L, LEAKER, 7440L);
+        postCallback(++nextUpdate, "cb-ban", ADMIN, ALERT_MESSAGE_ID, ban(alertId));
+        assertThat(resolution(alertId)).isEqualTo("BANNED");
+        switchGroup();
+
+        leakFromTheNewGroup(7441L);
+
+        assertThat(lastMessage()).contains("Risk:").contains(String.valueOf(LEAKER));
+    }
+
+    @Test
+    void leakInTheNewGroupIsReportedThoughTheMemberWasWatchedInThePreviousOne() {
+        UUID alertId = createDeliveredAlert(74081L, LEAKER, 7450L);
+        jdbcTemplate.update("UPDATE admin_alerts SET risk_level = 'CRITICAL'");
+        postCallback(
+                ++nextUpdate,
+                "cb-watch",
+                ADMIN,
+                ALERT_MESSAGE_ID,
+                callbackTokens.sign(alertId, CallbackAction.WATCH));
+        assertThat(resolution(alertId)).isEqualTo("WATCHING");
+        switchGroup();
+
+        leakFromTheNewGroup(7451L);
+
+        assertThat(lastMessage()).contains("Risk:").contains(String.valueOf(LEAKER));
+    }
+
+    @Test
+    void banOfThePreviousGroupIsNotLiftedInTheNewOne() {
+        UUID alertId = createDeliveredAlert(74091L, LEAKER, 7460L);
+        postCallback(++nextUpdate, "cb-ban2", ADMIN, ALERT_MESSAGE_ID, ban(alertId));
+        switchGroup();
+        stubOk("/unbanChatMember", "{\"ok\":true,\"result\":true}");
+
+        moderation.execute(
+                new ModerationCommand(
+                        LEAKER, null, DecisionAction.UNBAN, ADMIN, "a", "ADMIN", null, false));
+
+        assertThat(callsTo("/unbanChatMember")).isZero();
+    }
+
+    @Test
     void unlinkedGroupIsNotWatchedEvenIfItIsConfigured() {
         command("/unlink_group");
         String question = lastMessage();
@@ -163,22 +214,40 @@ class MonitoredGroupControlIT extends TelegramFlowTestSupport {
 
     @Test
     void groupThatBecameASupergroupIsStillWatched() {
-        postWebhook(
-                """
-                {"update_id": %d, "message": {"message_id": 9, "date": %d,
-                  "chat": {"id": %d, "type": "group", "title": "Guruh"},
-                  "migrate_to_chat_id": %d}}
-                """
-                        .formatted(
-                                ++nextUpdate,
-                                Instant.now().getEpochSecond(),
-                                MONITORED_GROUP_ID,
-                                NEW_GROUP));
+        migrate(MONITORED_GROUP_ID, NEW_GROUP);
 
         groupMessage(NEW_GROUP, 10, 74061L, AD_ONE);
 
         assertThat(storedMessages(NEW_GROUP)).isEqualTo(1);
         assertThat(lastMessage()).contains(String.valueOf(NEW_GROUP));
+    }
+
+    @Test
+    void adsPostedBeforeTheMigrationStillCount() {
+        long nowSec = Instant.now().getEpochSecond();
+        sendGroupMessage(7470L, 7470L, 74101L, "Ali", AD_ONE, nowSec - 60);
+        migrate(MONITORED_GROUP_ID, NEW_GROUP);
+
+        ingest(7470L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 50));
+
+        assertThat(count("leak_matches")).isEqualTo(1);
+    }
+
+    @Test
+    void botStaysWhenItsBasicGroupIsBecomingASupergroup() {
+        long basicGroup = -74_001L;
+        jdbcTemplate.update(
+                "INSERT INTO bot_runtime_state (state_key, state_value, updated_at, version)"
+                        + " VALUES ('telegram.monitored_group', ?::jsonb, now(), 0)",
+                "{\"chatId\":" + basicGroup + ",\"title\":\"G\"}");
+
+        // Telegram may announce the new chat before the message that links the two.
+        botAdded(NEW_GROUP, STRANGER);
+        migrate(basicGroup, NEW_GROUP);
+
+        assertThat(callsTo("/leaveChat")).isZero();
+        groupMessage(NEW_GROUP, 11, 74111L, AD_ONE);
+        assertThat(storedMessages(NEW_GROUP)).isEqualTo(1);
     }
 
     @Test
@@ -200,6 +269,24 @@ class MonitoredGroupControlIT extends TelegramFlowTestSupport {
     private void switchGroup() {
         command("/set_group " + NEW_GROUP);
         press(firstButton(lastMessage()));
+    }
+
+    private void migrate(long from, long to) {
+        postWebhook(
+                """
+                {"update_id": %d, "message": {"message_id": 9, "date": %d,
+                  "chat": {"id": %d, "type": "group", "title": "Guruh"},
+                  "migrate_to_chat_id": %d}}
+                """
+                        .formatted(++nextUpdate, Instant.now().getEpochSecond(), from, to));
+    }
+
+    private void leakFromTheNewGroup(long messageId) {
+        // Alerts are keyed by the second they start in; here both groups share it.
+        jdbcTemplate.update("UPDATE admin_alerts SET alert_window = alert_window - 100");
+        stubOk("/sendMessage", "{\"ok\":true,\"result\":{\"message_id\":7002}}");
+        groupMessage(NEW_GROUP, messageId, 74099L, AD_THREE);
+        ingest(messageId, LEAKER, AD_THREE, Instant.now().plusSeconds(1));
     }
 
     private void command(String text) {

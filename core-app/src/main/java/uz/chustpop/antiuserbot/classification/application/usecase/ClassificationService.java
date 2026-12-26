@@ -107,6 +107,7 @@ public class ClassificationService
             Instant windowEnd) {
         return fingerprintRepository.findCandidates(
                 monitoredGroupProvider.monitoredGroupId(),
+                monitoredGroupProvider.formerChatId(),
                 phoneHmac,
                 route,
                 simhash,

@@ -77,6 +77,7 @@ public class BotRuntimeStatePersistenceAdapter implements BotRuntimeStateReposit
         value.put("title", group.title() != null ? group.title() : "");
         value.put("since", group.since() != null ? group.since().toString() : "");
         value.put("active", group.active());
+        value.put("formerChatId", group.formerChatId());
         upsertState(KEY_MONITORED_GROUP, value, now);
     }
 
@@ -123,14 +124,15 @@ public class BotRuntimeStatePersistenceAdapter implements BotRuntimeStateReposit
             if (!chatIdNode.isNumber() || chatIdNode.asLong() == 0L) {
                 return Optional.empty();
             }
-            // Groups linked by older versions have neither of the last two.
+            // Groups linked by older versions have only the id and the title.
             String since = root.path("since").asString("");
             return Optional.of(
                     new LinkedGroupState(
                             chatIdNode.asLong(),
                             root.path("title").asString(null),
                             since.isEmpty() ? null : Instant.parse(since),
-                            root.path("active").asBoolean(true)));
+                            root.path("active").asBoolean(true),
+                            root.path("formerChatId").asLong(0L)));
         } catch (JacksonException | DateTimeParseException ex) {
             return Optional.empty();
         }

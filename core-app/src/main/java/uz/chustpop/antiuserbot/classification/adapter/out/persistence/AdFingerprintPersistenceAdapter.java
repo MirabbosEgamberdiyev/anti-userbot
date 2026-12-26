@@ -169,6 +169,7 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
     @Override
     public List<AdFingerprintCandidate> findCandidates(
             long groupChatId,
+            long formerGroupChatId,
             Optional<byte[]> phoneHmac,
             String route,
             long simhash,
@@ -183,14 +184,14 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
                     SELECT f.*, gm.sent_at AS text_since
                     FROM ad_fingerprints f
                     JOIN group_messages gm ON gm.id = f.group_message_id
-                    WHERE f.content_since IS NULL AND gm.chat_id = ?
+                    WHERE f.content_since IS NULL AND gm.chat_id IN (?, ?)
                       AND gm.sent_at >= ? AND gm.sent_at <= ?
                       AND f.created_at >= ?
                     UNION ALL
                     SELECT f.*, f.content_since AS text_since
                     FROM ad_fingerprints f
                     JOIN group_messages gm ON gm.id = f.group_message_id
-                    WHERE gm.chat_id = ?
+                    WHERE gm.chat_id IN (?, ?)
                       AND f.content_since >= ? AND f.content_since <= ?
                 ) c
                 WHERE ((CAST(? AS bytea) IS NOT NULL AND c.phone_hmac = CAST(? AS bytea))
@@ -203,6 +204,7 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
                 """,
                 CANDIDATE_MAPPER,
                 groupChatId,
+                formerGroupChatId,
                 java.sql.Timestamp.from(windowStart),
                 java.sql.Timestamp.from(windowEnd),
                 // A fingerprint is stored when its message is processed, never before it was
@@ -210,6 +212,7 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
                 // (the SimHash OR cannot use an index). One hour of slack covers clock skew.
                 java.sql.Timestamp.from(windowStart.minus(FINGERPRINT_CLOCK_SKEW)),
                 groupChatId,
+                formerGroupChatId,
                 java.sql.Timestamp.from(windowStart),
                 java.sql.Timestamp.from(windowEnd),
                 phone,

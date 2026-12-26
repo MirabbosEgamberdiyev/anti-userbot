@@ -13,6 +13,7 @@ public interface AdFingerprintRepository {
 
     List<AdFingerprintCandidate> findCandidates(
             long groupChatId,
+            long formerGroupChatId,
             Optional<byte[]> phoneHmac,
             String route,
             long simhash,

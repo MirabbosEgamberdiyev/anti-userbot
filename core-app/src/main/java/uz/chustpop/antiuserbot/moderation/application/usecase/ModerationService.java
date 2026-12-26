@@ -801,6 +801,12 @@ public class ModerationService
         recordManualUnban(memberId, seenAt, clock.instant());
     }
 
+    @Override
+    @Transactional
+    public void handleWatchedGroupChanged(Instant changedAt) {
+        decisionRepository.endAllActiveBans(changedAt);
+    }
+
     private void recordManualUnban(UUID memberId, Instant seenAt, Instant now) {
         decisionRepository.deactivateActiveBanAndRecordUnban(
                 UuidV7.generate(clock),

@@ -20,6 +20,11 @@ public interface MonitoredGroupProvider {
 
     Optional<LinkedGroup> linkedGroup();
 
+    /** Chat id the watched group had before it became a supergroup, or 0. */
+    default long formerChatId() {
+        return 0L;
+    }
+
     /**
      * @param since when the bot switched to this group from another one; null if it never did
      */

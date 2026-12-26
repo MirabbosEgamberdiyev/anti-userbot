@@ -9,6 +9,8 @@ import uz.chustpop.antiuserbot.monitoring.application.port.in.LinkMonitoredGroup
 import uz.chustpop.antiuserbot.monitoring.application.port.out.BotRuntimeStateRepository;
 import uz.chustpop.antiuserbot.monitoring.application.port.out.BotRuntimeStateRepository.LinkedGroupState;
 import uz.chustpop.antiuserbot.monitoring.application.port.out.MemberRepository;
+import uz.chustpop.antiuserbot.monitoring.application.port.out.MonitoringEventPublisher;
+import uz.chustpop.antiuserbot.monitoring.domain.event.WatchedGroupChangedEvent;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
 import uz.chustpop.antiuserbot.shared.domain.MonitoredGroupProvider;
 
@@ -19,16 +21,19 @@ public class MonitoringGroupService implements MonitoredGroupProvider, LinkMonit
 
     private final BotRuntimeStateRepository runtimeStateRepository;
     private final MemberRepository memberRepository;
+    private final MonitoringEventPublisher eventPublisher;
     private final AntiUserbotProperties properties;
     private final Clock clock;
 
     public MonitoringGroupService(
             BotRuntimeStateRepository runtimeStateRepository,
             MemberRepository memberRepository,
+            MonitoringEventPublisher eventPublisher,
             AntiUserbotProperties properties,
             Clock clock) {
         this.runtimeStateRepository = runtimeStateRepository;
         this.memberRepository = memberRepository;
+        this.eventPublisher = eventPublisher;
         this.properties = properties;
         this.clock = clock;
     }
@@ -37,6 +42,15 @@ public class MonitoringGroupService implements MonitoredGroupProvider, LinkMonit
     @Transactional(readOnly = true)
     public long monitoredGroupId() {
         return linkedGroup().map(LinkedGroup::chatId).orElse(0L);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long formerChatId() {
+        return runtimeStateRepository
+                .findLinkedGroup()
+                .map(LinkedGroupState::formerChatId)
+                .orElse(0L);
     }
 
     @Override
@@ -61,16 +75,19 @@ public class MonitoringGroupService implements MonitoredGroupProvider, LinkMonit
         Optional<LinkedGroupState> last = lastGroup();
         boolean sameGroup = last.filter(g -> g.chatId() == chatId).isPresent();
         Instant since = null;
+        long formerChatId = 0L;
         if (sameGroup) {
             since = last.get().since();
+            formerChatId = last.get().formerChatId();
         } else if (last.isPresent()) {
             since = now;
             memberRepository.forgetMemberships(now);
+            eventPublisher.publish(new WatchedGroupChangedEvent(now));
         }
         String normalizedTitle =
                 (title == null || title.isBlank()) ? "Telegram Group" : title.trim();
         runtimeStateRepository.saveLinkedGroup(
-                new LinkedGroupState(chatId, normalizedTitle, since, true), now);
+                new LinkedGroupState(chatId, normalizedTitle, since, true, formerChatId), now);
         return new LinkedGroup(chatId, normalizedTitle, "RUNTIME_LINK", since);
     }
 
@@ -82,7 +99,11 @@ public class MonitoringGroupService implements MonitoredGroupProvider, LinkMonit
                         g ->
                                 runtimeStateRepository.saveLinkedGroup(
                                         new LinkedGroupState(
-                                                g.chatId(), g.title(), g.since(), false),
+                                                g.chatId(),
+                                                g.title(),
+                                                g.since(),
+                                                false,
+                                                g.formerChatId()),
                                         clock.instant()));
     }
 
@@ -98,7 +119,8 @@ public class MonitoringGroupService implements MonitoredGroupProvider, LinkMonit
                                                 newChatId,
                                                 title != null ? title : g.title(),
                                                 g.since(),
-                                                true),
+                                                true,
+                                                oldChatId),
                                         clock.instant()));
     }
 
@@ -108,7 +130,7 @@ public class MonitoringGroupService implements MonitoredGroupProvider, LinkMonit
                 .or(
                         () ->
                                 configuredGroupId()
-                                        .map(id -> new LinkedGroupState(id, null, null, true)));
+                                        .map(id -> new LinkedGroupState(id, null, null, true, 0L)));
     }
 
     private Optional<Long> configuredGroupId() {

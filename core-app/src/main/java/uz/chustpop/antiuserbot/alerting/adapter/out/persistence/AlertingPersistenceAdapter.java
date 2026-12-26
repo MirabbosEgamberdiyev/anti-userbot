@@ -228,6 +228,23 @@ public class AlertingPersistenceAdapter
     }
 
     @Override
+    public void closeAllWindows(Instant now) {
+        Timestamp ts = Timestamp.from(now);
+        // updated_at stays: it says since when the buttons may be used.
+        jdbcTemplate.update(
+                """
+                UPDATE admin_alerts
+                SET window_expires_at = LEAST(window_expires_at, ?),
+                    watch_until = LEAST(watch_until, ?), version = version + 1
+                WHERE window_expires_at > ? OR watch_until > ?
+                """,
+                ts,
+                ts,
+                ts,
+                ts);
+    }
+
+    @Override
     public void markResolution(
             UUID alertId,
             String resolutionStatus,

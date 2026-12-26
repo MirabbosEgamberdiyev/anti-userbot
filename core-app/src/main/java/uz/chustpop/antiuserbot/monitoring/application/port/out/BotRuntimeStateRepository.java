@@ -24,6 +24,8 @@ public interface BotRuntimeStateRepository {
     /**
      * @param since when the bot switched to this group from another one; null if it never did
      * @param active false after admins stopped watching it
+     * @param formerChatId its chat id before it became a supergroup; 0 if it did not
      */
-    record LinkedGroupState(long chatId, String title, Instant since, boolean active) {}
+    record LinkedGroupState(
+            long chatId, String title, Instant since, boolean active, long formerChatId) {}
 }

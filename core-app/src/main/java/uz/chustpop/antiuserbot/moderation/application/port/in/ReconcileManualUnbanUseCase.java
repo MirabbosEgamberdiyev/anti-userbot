@@ -11,4 +11,7 @@ public interface ReconcileManualUnbanUseCase {
      * reopens the member for alerts; does nothing when there is none.
      */
     void handleMemberSeenOutsideBan(UUID memberId, Instant seenAt);
+
+    /** Another group is watched: who was banned in the previous one is not banned in it. */
+    void handleWatchedGroupChanged(Instant changedAt);
 }

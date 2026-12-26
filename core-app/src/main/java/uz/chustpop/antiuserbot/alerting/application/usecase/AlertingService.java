@@ -369,6 +369,11 @@ public class AlertingService implements AlertUpdatePort {
                 now);
     }
 
+    @Transactional
+    public void handleWatchedGroupChanged(Instant now) {
+        alertRepository.closeAllWindows(now);
+    }
+
     @Override
     @Transactional
     public void endWatches(UUID memberId) {

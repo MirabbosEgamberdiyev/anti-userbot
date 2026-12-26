@@ -4,6 +4,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import uz.chustpop.antiuserbot.monitoring.application.port.out.MonitoringEventPublisher;
 import uz.chustpop.antiuserbot.monitoring.domain.event.MemberActivityRecordedEvent;
+import uz.chustpop.antiuserbot.monitoring.domain.event.WatchedGroupChangedEvent;
 
 @Component
 public class SpringMonitoringEventPublisher implements MonitoringEventPublisher {
@@ -16,6 +17,11 @@ public class SpringMonitoringEventPublisher implements MonitoringEventPublisher 
 
     @Override
     public void publish(MemberActivityRecordedEvent event) {
+        delegate.publishEvent(event);
+    }
+
+    @Override
+    public void publish(WatchedGroupChangedEvent event) {
         delegate.publishEvent(event);
     }
 }
