@@ -678,6 +678,12 @@ class AcceptanceScenariosE2ETest {
                 jdbcTemplate.queryForObject(
                         "SELECT a.id FROM admin_alerts a JOIN members m ON m.id = a.member_id WHERE m.telegram_user_id = 92602 LIMIT 1",
                         UUID.class);
+        // The buttons live from the delivery on, so it must not happen after the alert is aged.
+        for (int i = 0; i < 100 && !isDelivered(alertId); i++) {
+            outboxService.processPendingBatch();
+            Thread.sleep(50);
+        }
+        assertThat(isDelivered(alertId)).isTrue();
         jdbcTemplate.update(
                 "UPDATE admin_alerts SET created_at = now() - interval '80 hours', updated_at = now() - interval '80 hours' WHERE id = ?",
                 alertId);
@@ -690,6 +696,15 @@ class AcceptanceScenariosE2ETest {
                         "SELECT count(*) FROM moderation_decisions md JOIN members m ON m.id = md.member_id WHERE m.telegram_user_id = 92602 AND md.is_active_ban = true",
                         Integer.class);
         assertThat(activeBans).isZero();
+    }
+
+    private boolean isDelivered(UUID alertId) {
+        return "SENT"
+                .equals(
+                        jdbcTemplate.queryForObject(
+                                "SELECT delivery_status FROM admin_alerts WHERE id = ?",
+                                String.class,
+                                alertId));
     }
 
     @Test
