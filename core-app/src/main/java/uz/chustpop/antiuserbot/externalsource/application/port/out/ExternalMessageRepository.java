@@ -56,7 +56,11 @@ public interface ExternalMessageRepository {
             Instant contentSince) {}
 
     record StoredContent(
-            Instant contentSince, String route, long simhash, byte[] normalizedTextHash) {}
+            Instant contentSince,
+            String route,
+            byte[] phoneHmac,
+            long simhash,
+            byte[] normalizedTextHash) {}
 
     /**
      * Updates the analysed content of an already stored message after an edit in the source chat;

@@ -4,6 +4,7 @@ import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -217,6 +218,9 @@ public class IngestExternalMessageService
     }
 
     private boolean isSameAd(StoredContent before, TextAnalysis after) {
+        if (!Arrays.equals(before.phoneHmac(), after.phoneHmac().orElse(null))) {
+            return false;
+        }
         if (before.normalizedTextHash() != null
                 && after.normalizedTextHash() != null
                 && MessageDigest.isEqual(before.normalizedTextHash(), after.normalizedTextHash())) {
@@ -284,17 +288,17 @@ public class IngestExternalMessageService
             // copy is often made within the same second as the ad.
             Instant othersSince =
                     othersInGroup.stream()
-                            .filter(c -> isSameAd(c, candidate, settings))
+                            .filter(c -> isSameAd(c, candidate, analysis, settings))
                             .findFirst()
                             .orElse(candidate)
                             .groupMessageSentAt();
             boolean repeatsOwnAd =
                     ownInGroup.stream()
                                     .filter(own -> !own.groupMessageSentAt().isAfter(othersSince))
-                                    .anyMatch(own -> isSameAd(own, candidate, settings))
+                                    .anyMatch(own -> isSameAd(own, candidate, analysis, settings))
                             || ownOutside.stream()
                                     .filter(own -> own.groupMessageSentAt().isBefore(othersSince))
-                                    .anyMatch(own -> isSameAd(own, candidate, settings));
+                                    .anyMatch(own -> isSameAd(own, candidate, analysis, settings));
             if (repeatsOwnAd && !isForwardFromAuthorOf(command, candidate)) {
                 continue;
             }
@@ -336,25 +340,39 @@ public class IngestExternalMessageService
                 to);
     }
 
-    /** An own ad excuses only its own repetition, not every ad with the same phone and route. */
+    /**
+     * An earlier ad excuses only its own repetition. Phones are not part of the compared text, so a
+     * short text says whose ad it is only together with the phone.
+     */
     private boolean isSameAd(
-            AdFingerprintCandidate own,
+            AdFingerprintCandidate earlier,
             AdFingerprintCandidate candidate,
+            TextAnalysis message,
             DetectionThresholds settings) {
-        boolean samePhoneAndRoute =
-                own.phoneHmac() != null
-                        && candidate.phoneHmac() != null
-                        && MessageDigest.isEqual(own.phoneHmac(), candidate.phoneHmac())
-                        && Objects.equals(own.route(), candidate.route());
+        boolean samePhone = Arrays.equals(earlier.phoneHmac(), candidate.phoneHmac());
+        if (samePhone
+                && earlier.phoneHmac() != null
+                && Objects.equals(earlier.route(), candidate.route())) {
+            return true;
+        }
+        boolean distinctive = message.textTokens() >= MIN_DISTINCTIVE_TOKENS;
         boolean sameText =
-                own.normalizedTextHash() != null
-                        && candidate.normalizedTextHash() != null
-                        && MessageDigest.isEqual(
-                                own.normalizedTextHash(), candidate.normalizedTextHash());
-        return samePhoneAndRoute
-                || sameText
-                || classifyTextQueryPort.simhashSimilarity(own.simhash(), candidate.simhash())
-                        >= settings.simhashMinSimilarity();
+                earlier.normalizedTextHash() != null
+                        && Arrays.equals(
+                                earlier.normalizedTextHash(), candidate.normalizedTextHash());
+        if (sameText && distinctive) {
+            return true;
+        }
+        boolean phoneFits =
+                samePhone
+                        || Arrays.equals(earlier.phoneHmac(), message.phoneHmac().orElse(null))
+                        || (distinctive
+                                && (earlier.phoneHmac() == null || candidate.phoneHmac() == null));
+        return phoneFits
+                && (sameText
+                        || classifyTextQueryPort.simhashSimilarity(
+                                        earlier.simhash(), candidate.simhash())
+                                >= settings.simhashMinSimilarity());
     }
 
     /** The author's own ad may have been outside before anybody brought it into the group. */

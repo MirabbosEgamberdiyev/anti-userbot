@@ -290,6 +290,44 @@ class ExternalMessageAttributionIT extends TelegramFlowTestSupport {
         assertThat(leakMatches()).isZero();
     }
 
+    @Test
+    void anOwnShortAdWithAnotherPhoneDoesNotExcuseCopyingSomebodysAd() {
+        long nowSec = Instant.now().getEpochSecond();
+        String ad = "Odam bor 1 kishi Chustdan Toshkentga";
+        ingest(2200L, LEAKER, ad + " 99 000 11 22", Instant.ofEpochSecond(nowSec - 600));
+        ingest(2201L, LEAKER, ad, Instant.ofEpochSecond(nowSec - 500));
+        sendGroupMessage(2200L, 2200L, 70200L, "Vali", ad + " 90 123 45 67", nowSec - 300);
+
+        ingest(2202L, LEAKER, ad + " 90 123 45 67", Instant.ofEpochSecond(nowSec - 295));
+
+        assertThat(alerts()).isEqualTo(1);
+    }
+
+    @Test
+    void puttingSomebodysPhoneIntoAnOldPostIsACopy() {
+        long nowSec = Instant.now().getEpochSecond();
+        String ad = "Odam bor 1 kishi Chustdan Toshkentga";
+        ingest(2210L, LEAKER, ad + " 99 000 11 22", Instant.ofEpochSecond(nowSec - 600));
+        sendGroupMessage(2210L, 2210L, 70210L, "Vali", ad + " 90 123 45 67", nowSec - 300);
+
+        ingestEdited(2210L, LEAKER, ad + " 90 123 45 67", Instant.ofEpochSecond(nowSec - 295));
+
+        assertThat(alerts()).isEqualTo(1);
+    }
+
+    @Test
+    void whoCorrectsThePhoneInTheirOwnPostIsNotAccused() {
+        long nowSec = Instant.now().getEpochSecond();
+        String ad = "Odam bor 1 kishi Chustdan Toshkentga 90 123 45 6";
+        ingest(2220L, LEAKER, ad + "7", Instant.ofEpochSecond(nowSec - 600));
+        sendGroupMessage(2220L, 2220L, 70220L, "Vali", ad + "7", nowSec - 300);
+
+        ingestEdited(2220L, LEAKER, ad + "8", Instant.ofEpochSecond(nowSec - 200));
+        ingest(2221L, LEAKER, ad + "8", Instant.ofEpochSecond(nowSec - 100));
+
+        assertThat(leakMatches()).isZero();
+    }
+
     private Integer leakMatches() {
         return jdbcTemplate.queryForObject("SELECT count(*) FROM leak_matches", Integer.class);
     }

@@ -212,7 +212,7 @@ public class ExternalSourcePersistenceAdapter
                 .query(
                         """
                         SELECT COALESCE(content_since, published_at) AS content_since,
-                               route, simhash, normalized_text_hash
+                               route, phone_hmac, simhash, normalized_text_hash
                         FROM external_messages
                         WHERE source_chat_id = ? AND message_id = ?
                         """,
@@ -220,6 +220,7 @@ public class ExternalSourcePersistenceAdapter
                                 new StoredContent(
                                         rs.getTimestamp("content_since").toInstant(),
                                         rs.getString("route"),
+                                        rs.getBytes("phone_hmac"),
                                         rs.getLong("simhash"),
                                         rs.getBytes("normalized_text_hash")),
                         sourceChatId,
