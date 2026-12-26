@@ -2,13 +2,12 @@ package uz.chustpop.antiuserbot;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -18,9 +17,12 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import uz.chustpop.antiuserbot.admin.application.usecase.AdminAuthService;
 import uz.chustpop.antiuserbot.admin.application.usecase.AdminAuthService.IssuedCode;
 
+@AutoConfigureTestRestTemplate
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(PostgresTestcontainersConfig.class)
 @ActiveProfiles("test")
@@ -50,9 +52,9 @@ class AdminAuthAndDashboardIT {
                         String.class);
         assertThat(tokenRes.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode tokenJson = objectMapper.readTree(tokenRes.getBody());
-        String jwt = tokenJson.path("accessToken").asText();
+        String jwt = tokenJson.path("accessToken").asString();
         assertThat(jwt).isNotBlank();
-        assertThat(tokenJson.path("role").asText()).isEqualTo("OWNER");
+        assertThat(tokenJson.path("role").asString()).isEqualTo("OWNER");
 
         // Replaying the same single-use code must fail with 401
         ResponseEntity<String> replayRes =

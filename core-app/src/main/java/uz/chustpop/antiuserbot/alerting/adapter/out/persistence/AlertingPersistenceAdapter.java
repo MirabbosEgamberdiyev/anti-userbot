@@ -1,8 +1,5 @@
 package uz.chustpop.antiuserbot.alerting.adapter.out.persistence;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -12,6 +9,9 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import uz.chustpop.antiuserbot.alerting.application.port.out.AdminAlertRepository;
 import uz.chustpop.antiuserbot.alerting.application.port.out.OutboxTaskRepository;
 import uz.chustpop.antiuserbot.alerting.application.port.out.SourceLeakNoticeRepository;
@@ -490,7 +490,7 @@ public class AlertingPersistenceAdapter
     private String toJson(Map<String, Object> payload) {
         try {
             return objectMapper.writeValueAsString(payload);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to serialize outbox payload", e);
         }
     }
@@ -498,7 +498,7 @@ public class AlertingPersistenceAdapter
     private Map<String, Object> fromJson(String json) {
         try {
             return objectMapper.readValue(json, new TypeReference<>() {});
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to parse outbox payload", e);
         }
     }

@@ -15,7 +15,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import uz.chustpop.antiuserbot.shared.config.DatabasePrivilegeVerifier;
 
 /**
@@ -32,8 +32,8 @@ class RuntimeRolePrivilegesIT {
     private static final String RUNTIME_PASSWORD = "runtime_test_pw";
 
     @SuppressWarnings("resource")
-    private static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>("postgres:16-alpine")
+    private static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer("postgres:16-alpine")
                     .withDatabaseName("anti_userbot_roles")
                     .withUsername("anti_userbot_owner")
                     .withPassword("owner_test_pw");

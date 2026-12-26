@@ -1,4 +1,7 @@
 spring:
+  jackson:
+    # Keeps the JSON of the API, the stored payloads and the worker protocol as it was.
+    use-jackson2-defaults: true
   application:
     name: anti-userbot-monitor-worker
   threads:

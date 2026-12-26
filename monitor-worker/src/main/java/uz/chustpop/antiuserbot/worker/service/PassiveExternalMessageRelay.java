@@ -1,8 +1,5 @@
 package uz.chustpop.antiuserbot.worker.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
 import java.io.BufferedWriter;
@@ -29,6 +26,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import uz.chustpop.antiuserbot.worker.client.CoreAppHttpClient;
 import uz.chustpop.antiuserbot.worker.client.CoreAppHttpClient.ActiveSourceDto;
 import uz.chustpop.antiuserbot.worker.client.CoreAppHttpClient.ExternalMessagePayload;
@@ -56,9 +57,10 @@ public class PassiveExternalMessageRelay {
     private final MonitorWorkerProperties properties;
     private final MeterRegistry meterRegistry;
     private final ObjectMapper spoolMapper =
-            new ObjectMapper()
-                    .registerModule(new JavaTimeModule())
-                    .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+            JsonMapper.builder()
+                    // A file written by an older version may lack newer fields.
+                    .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+                    .build();
     private final AtomicReference<Map<Long, ActiveSourceDto>> activeSourcesRef =
             new AtomicReference<>(Map.of());
     private final LinkedBlockingDeque<ExternalMessagePayload> queue =
@@ -268,7 +270,7 @@ public class PassiveExternalMessageRelay {
             Path temporary = file.resolveSibling(SOURCES_FILE + ".tmp");
             spoolMapper.writeValue(temporary.toFile(), sources);
             Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException ex) {
+        } catch (IOException | JacksonException ex) {
             log.warn("Could not remember the active sources: {}", ex.getMessage());
         }
     }
@@ -286,7 +288,7 @@ public class PassiveExternalMessageRelay {
                 known.put(source.telegramChatId(), source);
             }
             activeSourcesRef.set(Map.copyOf(known));
-        } catch (IOException | RuntimeException ex) {
+        } catch (RuntimeException ex) {
             log.warn("Could not read the remembered sources: {}", ex.getMessage());
         }
     }
@@ -342,7 +344,7 @@ public class PassiveExternalMessageRelay {
             log.info(
                     "Spooled {} undelivered external message(s) for the next start",
                     pending.size());
-        } catch (IOException ex) {
+        } catch (IOException | JacksonException ex) {
             meterRegistry.counter("worker_messages_dropped_total").increment(pending.size());
             log.error(
                     "Could not spool {} undelivered message(s): {}",

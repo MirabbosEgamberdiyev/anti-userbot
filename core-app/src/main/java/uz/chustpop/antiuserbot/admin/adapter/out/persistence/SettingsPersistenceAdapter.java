@@ -1,8 +1,5 @@
 package uz.chustpop.antiuserbot.admin.adapter.out.persistence;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -10,6 +7,9 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import uz.chustpop.antiuserbot.admin.application.port.out.SettingsRepository;
 import uz.chustpop.antiuserbot.shared.domain.DetectionSettingsProvider.DetectionThresholds;
 import uz.chustpop.antiuserbot.shared.domain.OptimisticConcurrencyException;
@@ -97,7 +97,7 @@ public class SettingsPersistenceAdapter implements SettingsRepository {
     private DetectionThresholds parseDetection(String json) {
         try {
             return objectMapper.readValue(json, DetectionThresholds.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Invalid detection.thresholds JSON", e);
         }
     }
@@ -114,7 +114,7 @@ public class SettingsPersistenceAdapter implements SettingsRepository {
                 }
             }
             return List.copyOf(ids);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Invalid telegram.admin_ids JSON", e);
         }
     }
@@ -122,7 +122,7 @@ public class SettingsPersistenceAdapter implements SettingsRepository {
     private String toJson(Object value) {
         try {
             return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to serialize settings JSON", e);
         }
     }

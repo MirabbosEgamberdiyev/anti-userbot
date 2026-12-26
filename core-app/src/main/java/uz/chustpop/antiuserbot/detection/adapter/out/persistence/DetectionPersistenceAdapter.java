@@ -1,7 +1,5 @@
 package uz.chustpop.antiuserbot.detection.adapter.out.persistence;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -11,6 +9,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort.DetectionStats;
 import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort.RiskSnapshot;
 import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort.SuspiciousMemberPage;
@@ -290,7 +290,7 @@ public class DetectionPersistenceAdapter implements EvidenceRepository, RiskAsse
     private String toJson(Object value) {
         try {
             return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to serialize evidence details", e);
         }
     }

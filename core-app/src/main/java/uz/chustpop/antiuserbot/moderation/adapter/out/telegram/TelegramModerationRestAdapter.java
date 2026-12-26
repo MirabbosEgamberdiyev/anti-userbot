@@ -1,6 +1,5 @@
 package uz.chustpop.antiuserbot.moderation.adapter.out.telegram;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -10,6 +9,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.databind.ObjectMapper;
 import uz.chustpop.antiuserbot.moderation.application.port.out.TelegramModerationClient;
 import uz.chustpop.antiuserbot.moderation.application.port.out.TelegramModerationClient.ModerationGatewayException;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
@@ -98,7 +98,7 @@ public class TelegramModerationRestAdapter implements TelegramModerationClient {
 
     private String telegramDescription(String body) {
         try {
-            String description = objectMapper.readTree(body).path("description").asText("");
+            String description = objectMapper.readTree(body).path("description").asString("");
             return LogSanitizer.sanitize(
                     description.length() > 150 ? description.substring(0, 150) : description);
         } catch (Exception ex) {

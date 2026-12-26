@@ -18,8 +18,9 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -43,6 +44,7 @@ import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService.CallbackAction
  * Bot API and helpers that drive the application only through its HTTP endpoints. All subclasses
  * share one application context, so WireMock is never stopped.
  */
+@AutoConfigureTestRestTemplate
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(PostgresTestcontainersConfig.class)
 @ActiveProfiles("test")
@@ -81,6 +83,7 @@ abstract class TelegramFlowTestSupport {
 
     @BeforeEach
     void resetState() {
+        finishDeliveriesOfThePreviousTest();
         TELEGRAM_MOCK.resetAll();
         jdbcTemplate.execute(
                 """
@@ -101,6 +104,19 @@ abstract class TelegramFlowTestSupport {
         manageExternalSources.registerOrReactivate(
                 new RegisterExternalSourceCommand(
                         EXTERNAL_GROUP_ID, "raqobat_taxi", "Raqobat Taxi", "GROUP", null));
+    }
+
+    /** The scheduler may still be sending what another test left; it must not land in this one. */
+    private void finishDeliveriesOfThePreviousTest() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        Integer claimed;
+        do {
+            jdbcTemplate.update("DELETE FROM outbox_tasks WHERE status <> 'PROCESSING'");
+            claimed =
+                    jdbcTemplate.queryForObject(
+                            "SELECT count(*) FROM outbox_tasks WHERE status = 'PROCESSING'",
+                            Integer.class);
+        } while (claimed != null && claimed > 0 && System.nanoTime() < deadline);
     }
 
     protected UUID createDeliveredAlert(long originalPoster, long leaker, long updateIdBase) {

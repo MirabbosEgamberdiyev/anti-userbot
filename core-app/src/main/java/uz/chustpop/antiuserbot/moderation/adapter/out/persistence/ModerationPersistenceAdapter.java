@@ -1,7 +1,5 @@
 package uz.chustpop.antiuserbot.moderation.adapter.out.persistence;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
@@ -11,6 +9,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import uz.chustpop.antiuserbot.moderation.application.port.in.AuditLogQueryPort.AuditLogEntry;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ModerationHistoryQueryPort.ModerationDecisionView;
 import uz.chustpop.antiuserbot.moderation.application.port.out.AdminAuditLogRepository;
@@ -373,7 +373,7 @@ public class ModerationPersistenceAdapter
     private String toJson(Map<String, Object> details) {
         try {
             return objectMapper.writeValueAsString(details != null ? details : Map.of());
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to serialize audit log details", e);
         }
     }

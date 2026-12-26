@@ -1,8 +1,5 @@
 package uz.chustpop.antiuserbot.monitoring.adapter.out.persistence;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Map;
@@ -10,6 +7,9 @@ import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import uz.chustpop.antiuserbot.monitoring.application.port.out.BotRuntimeStateRepository;
 
 @Repository
@@ -114,7 +114,7 @@ public class BotRuntimeStatePersistenceAdapter implements BotRuntimeStateReposit
         try {
             JsonNode node = objectMapper.readTree(json).path(field);
             return node.isNumber() ? Optional.of(node.asLong()) : Optional.empty();
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             return Optional.empty();
         }
     }
@@ -126,9 +126,9 @@ public class BotRuntimeStatePersistenceAdapter implements BotRuntimeStateReposit
             if (!chatIdNode.isNumber() || chatIdNode.asLong() == 0L) {
                 return Optional.empty();
             }
-            String title = root.path("title").asText(null);
+            String title = root.path("title").asString(null);
             return Optional.of(new LinkedGroupState(chatIdNode.asLong(), title, updatedAt));
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             return Optional.empty();
         }
     }
@@ -136,7 +136,7 @@ public class BotRuntimeStatePersistenceAdapter implements BotRuntimeStateReposit
     private String toJson(Map<String, Object> value) {
         try {
             return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new IllegalStateException("Failed to serialize runtime state", ex);
         }
     }

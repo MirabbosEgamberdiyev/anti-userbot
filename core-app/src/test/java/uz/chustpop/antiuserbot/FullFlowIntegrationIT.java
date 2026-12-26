@@ -7,8 +7,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import java.nio.charset.StandardCharsets;
@@ -22,8 +20,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -35,10 +34,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import uz.chustpop.antiuserbot.admin.adapter.in.scheduler.DataRetentionScheduler;
 import uz.chustpop.antiuserbot.alerting.application.usecase.AlertOutboxService;
 import uz.chustpop.antiuserbot.alerting.application.usecase.AlertingService;
 
+@AutoConfigureTestRestTemplate
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(PostgresTestcontainersConfig.class)
 @ActiveProfiles("test")
@@ -242,7 +244,7 @@ class FullFlowIntegrationIT {
                         String.class);
         assertThat(createdResp.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         JsonNode srcJson = objectMapper.readTree(createdResp.getBody());
-        UUID srcId = UUID.fromString(srcJson.get("id").asText());
+        UUID srcId = UUID.fromString(srcJson.get("id").asString());
 
         ResponseEntity<String> patched =
                 restTemplate.exchange(
@@ -320,7 +322,7 @@ class FullFlowIntegrationIT {
         assertThat(page1.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode page1Json = objectMapper.readTree(page1.getBody());
         assertThat(page1Json.get("items").size()).isEqualTo(2);
-        String nextCursor = page1Json.get("nextCursor").asText();
+        String nextCursor = page1Json.get("nextCursor").asString();
         assertThat(nextCursor).isNotBlank();
 
         ResponseEntity<String> page2 =
