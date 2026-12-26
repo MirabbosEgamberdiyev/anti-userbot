@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import uz.chustpop.antiuserbot.alerting.application.usecase.AlertingService;
 import uz.chustpop.antiuserbot.detection.adapter.in.scheduler.RiskReassessmentScheduler;
 
 /** Old evidence stays on record but stops counting towards today's risk. */
@@ -14,6 +15,7 @@ class EvidenceAgingIT extends TelegramFlowTestSupport {
     private static final long LEAKER = 68002L;
 
     @Autowired private RiskReassessmentScheduler reassessment;
+    @Autowired private AlertingService alerting;
 
     @Test
     void leakOlderThanTheRelevanceWindowDoesNotMakeANewLeakCritical() {
@@ -71,6 +73,26 @@ class EvidenceAgingIT extends TelegramFlowTestSupport {
 
         assertThat(currentRisk()).isEqualTo("LOW");
         assertThat(sentMessages()).hasSize(sent);
+    }
+
+    @Test
+    void levelLoweredByTheNightlyJobIsNotNewsForTheDigest() {
+        joinMember(1880L, LEAKER, "leaker", Instant.now().getEpochSecond() - 3600);
+        insertEvidence("A1", "old-leak", 31);
+        insertEvidence("B1", "wave", 10);
+        insertEvidence("C1", "link", 10);
+        jdbcTemplate.update(
+                "INSERT INTO risk_assessments (id, member_id, risk_level, risk_score, explanation,"
+                        + " is_current, assessed_at, created_at, updated_at, version)"
+                        + " SELECT gen_random_uuid(), id, 'HIGH', 60, 'x', true,"
+                        + " now() - interval '10 days', now(), now(), 0"
+                        + " FROM members WHERE telegram_user_id = ?",
+                LEAKER);
+
+        reassessment.reassess();
+
+        assertThat(currentRisk()).isEqualTo("MEDIUM");
+        assertThat(alerting.buildDigestText(Instant.now())).isEmpty();
     }
 
     /** Inserted directly: the evidence table refuses updates, so a row cannot be aged later. */

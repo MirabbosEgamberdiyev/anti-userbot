@@ -271,6 +271,9 @@ public class AlertingPersistenceAdapter
                 WHERE r.is_current = true
                   AND r.risk_level = 'MEDIUM'
                   AND r.assessed_at >= ?
+                  -- The nightly reassessment lowers levels without anything new to report.
+                  AND EXISTS (SELECT 1 FROM evidence e
+                              WHERE e.member_id = r.member_id AND e.created_at >= ?)
                   -- NOT EXISTS, not LEFT JOIN ... IS NULL: the planner misjudges the latter on a small,
                   -- rarely analysed whitelist and then scans every member.
                   AND NOT EXISTS (SELECT 1 FROM whitelist w
@@ -285,6 +288,7 @@ public class AlertingPersistenceAdapter
                                 rs.getString("risk_level"),
                                 rs.getInt("risk_score"),
                                 rs.getString("explanation")),
+                Timestamp.from(since),
                 Timestamp.from(since));
     }
 
