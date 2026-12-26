@@ -6,7 +6,7 @@ Public Telegram supergroupda ("CHUST TOSHKENT POP", 104 000+ a'zo) **"odam bor"*
 
 ## Arxitektura
 
-- **Maven multi-module (`Java 21` + `Spring Boot 3.4.x`):**
+- **Maven multi-module (`Java 21` + `Spring Boot 4.1.x`):**
   - `core-app`: Modulli monolit (`monitoring`, `classification`, `externalsource`, `detection`, `alerting`, `moderation`, `admin`, `shared`). Har bir modul ichida qat'iy Clean Architecture (`domain` → `application` → `adapter.{in,out}`), ArchUnit testlari bilan tekshiriladi.
   - `monitor-worker`: `it.tdlight:tdlight-java` (TDLib) orqali tashqi public manbalarni faqat passiv o'qiydigan alohida jarayon.
 - **PostgreSQL 16 + Flyway:** Yagona haqiqat manbai, UUIDv7 PK'lar, PII (telefon raqami) `AES-256-GCM` + `HMAC-SHA256` va matnda maskalash, append-only `evidence` va `admin_audit_log`, `FOR UPDATE SKIP LOCKED` transactional outbox.

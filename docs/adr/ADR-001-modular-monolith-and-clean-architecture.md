@@ -8,7 +8,7 @@ Tizim kuniga ~5 000 guruh xabari va 10+ tashqi manbani kuzatadi. Yuklama kichik 
 
 ## Decision
 1. **Ikki jarayonli Maven multi-module tuzilma:**
-   - `core-app` — Spring Boot 3.x modulli monolit (`monitoring`, `classification`, `externalsource`, `detection`, `alerting`, `moderation`, `admin`, `shared`).
+   - `core-app` — Spring Boot 4.x modulli monolit (`monitoring`, `classification`, `externalsource`, `detection`, `alerting`, `moderation`, `admin`, `shared`).
    - `monitor-worker` — TDLib orqali faqat passiv o'qish uchun alohida jarayon.
 2. **Har modul ichida Clean Architecture qatlamlari:**
    - `domain`: sof Java 21 (`record`, `sealed interface`, domain entity/VO/service/event); Spring, JPA, Jackson annotatsiyalari taqiqlangan.

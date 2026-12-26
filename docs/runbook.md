@@ -136,10 +136,25 @@ Login kodlari, TDLib OTP/2FA qiymatlari va tokenlar audit jurnaliga **yozilmaydi
 - **`TelegramPollingErrors` doimiy yonib turadi:** server `api.telegram.org` ga chiqa olmayapti (4-bo'limga qarang).
 - **Reverse proxy:** `deploy/nginx/anti-userbot.conf` ni yoqishdan oldin `nginx -t` bilan tekshiring. `/internal` va `/actuator` yo'llari proksida 404 qaytaradi; `X-Forwarded-For` faqat proksining o'zi tomonidan qo'yiladi.
 
-## 12. Spring Boot'ni yangilash (bajarilmagan)
+## 12. Spring Boot versiyasi
 
-Loyiha Spring Boot `3.4.5` da turibdi, uning ochiq qo'llovi tugagan. 3.5 qo'llovi 2026-06-30 da tugagan, 4.0 niki 2026-12-31 da tugaydi, shuning uchun maqsad **4.1 yoki undan yangi** (sanalarni yangilashdan oldin `https://spring.io/projects/spring-boot#support` da tekshiring). Bu versiya raqamini almashtirish emas, migratsiya:
+Loyiha Spring Boot `4.1.4` da. 4.1 ning ochiq qo'llovi 2027-07-31 da tugaydi (`https://spring.io/projects/spring-boot#support`), shungacha keyingi versiyaga o'ting. `springdoc` versiyasi Spring Boot'nikiga mos bo'lishi shart (4.1 uchun 3.1.x, 4.2 uchun 3.2 va undan yangi).
 
-1. Avval `3.5.x` ning oxirgi versiyasiga o'ting, `./mvnw verify` ni yurgizing va eskirgan (deprecated) API ogohlantirishlarini yo'qoting.
-2. So'ng 4.x migratsiya qo'llanmasi bo'yicha o'ting. Loyihada ta'sir ehtimoli bor joylar: Jackson (`com.fasterxml.jackson` 21 faylda), `TestRestTemplate`, `HealthIndicator`, `RestClientCustomizer`, `StructuredLoggingJsonMembersCustomizer`, `AutoConfigureObservability` importlari, Flyway va Testcontainers bog'liqliklari, `springdoc` ning mos versiyasi.
-3. `./mvnw spotless:check verify`, `LogRedactionTest` va `MetricsContractIT` (log va metrika nomlari o'zgarishi mumkin) hamda ikkala Docker image yig'ilishi o'tmaguncha merge qilmang.
+- JSON endi Jackson 3 (`tools.jackson`) bilan ishlaydi. `spring.jackson.use-jackson2-defaults: true` API javoblari, bazadagi JSON va worker bilan almashinuv formatini avvalgidek saqlaydi, uni olib tashlamang.
+- 3.5 dan boshlab ECS log maydonlari ichma-ich yoziladi: `"log.level":"INFO"` o'rniga `"log":{"level":"INFO"}`. Loglarni yig'uvchi filtrlar bo'lsa, moslang.
+
+## 13. Kuzatiladigan guruhni boshqarish
+
+Bot bir vaqtda **bitta** asosiy guruhni kuzatadi. Uni faqat `TELEGRAM_ADMIN_USER_IDS` dagi adminlar admin chatda boshqaradi, har o'zgarish tugma bilan tasdiqlanadi va audit jurnaliga yoziladi (`MONITORED_GROUP_LINKED`, `MONITORED_GROUP_UNLINKED`).
+
+| Buyruq | Nima qiladi |
+|---|---|
+| `/group` | Hozirgi guruh va botning undagi huquqi |
+| `/set_group <chatId\|@username>` | Guruhni tanlash yoki almashtirish |
+| `/unlink_group` | Kuzatuvni to'xtatish |
+
+1. Botni guruhga "Ban users" huquqi bilan Admin qiling. Buni admin qilsa, savol o'zi keladi; boshqa odam qilsa, `/set_group` yuboring. Huquqi yetmasa bot guruhni ulamaydi va sababini yozadi.
+2. Guruh almashtirilganda avvalgi guruhning a'zolik ma'lumoti unutiladi, uning e'lonlari yangi guruh nusxasi deb topilmaydi va eski ogohlantirish tugmalari ishlamaydi. Dalillar, oq ro'yxat va audit jurnali saqlanadi.
+3. Botda qilingan tanlov `.env` dagi `TELEGRAM_MONITORED_GROUP_ID` dan ustun, `/unlink_group` ham: keyin faqat `/set_group` qayta yoqadi.
+4. Bot begona odam uni qo'shgan guruhdan o'zi chiqib ketadi. Istisno: anonim admin qo'shgan bo'lsa qoladi (u sizning adminingiz bo'lishi mumkin), lekin hech narsani kuzatmaydi.
+5. Oddiy guruh superguruhga aylansa chat ID o'zgaradi: bot yangisiga o'zi o'tadi va xabar beradi.
