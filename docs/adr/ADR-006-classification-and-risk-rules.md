@@ -27,7 +27,7 @@
    - **Kech kelgan guruh e'loni:** uzilishdan keyin nusxa asl e'londan oldin qayta ishlangan bo'lishi mumkin. Shuning uchun har yangi guruh e'loni saqlangandan 30 soniya o'tgach, avval saqlangan va hali mos kelmagan tashqi xabarlar bilan bir marta solishtiriladi.
    - **Tahrirlangan xabar (guruhda ham, tashqarida ham):** e'lon matni o'zgarmagan bo'lsa vaqt asl joylangan paytdan, matn almashtirilgan bo'lsa tahrir vaqtidan olinadi. Guruh e'lonining tahrirdan oldingi matni ham saqlanadi (`ad_fingerprints.replaced_at`), shuning uchun uning kech kelgan nusxasi ham topiladi.
    - **Eskirish:** `evidence-relevance-days` (30 kun) dan eski dalil jurnalda qoladi, lekin daraja, ball va manbalar soniga qo'shilmaydi. Istisno: profil signallari (`C1`, `C2`) har a'zoga bir marta yoziladi, shuning uchun hozir yana to'g'ri bo'lsa eski yozuvi hisobga kiradi. Daraja yangi dalil kelganda, bundan tashqari har kecha (04:00 UTC) bildirishnomasiz qayta hisoblanadi.
-   - Haydovchi/muallif o'z e'lonini o'zi boshqa guruhga joylasa (`originalAuthorId == externalAuthorId`), `A1` va `leak_matches` umuman yaratilmaydi. E'lonni guruhga birinchi bo'lib o'zi joylagan bo'lsa, keyin boshqalar takrorlagani ham buni o'zgartirmaydi.
+   - Haydovchi/muallif o'z e'lonini o'zi boshqa guruhga joylasa (`originalAuthorId == externalAuthorId`), `A1` va `leak_matches` umuman yaratilmaydi. E'lonni guruhga birinchi bo'lib o'zi joylagan bo'lsa, keyin boshqalar takrorlagani ham buni o'zgartirmaydi. O'z e'lonini avval tashqarida joylab, guruhga uni boshqa odam olib kelgan bo'lsa ham shunday.
 
 ## Alternatives Considered
 - ML/LLM klassifikator: MVP uchun deterministik emas, kechikish va xarajat qo'shadi; qoidaga asoslangan yechim >= 95% aniqlikni testlarda isbotlaydi.

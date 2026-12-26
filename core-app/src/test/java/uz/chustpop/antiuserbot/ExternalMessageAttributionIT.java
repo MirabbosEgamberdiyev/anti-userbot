@@ -76,6 +76,43 @@ class ExternalMessageAttributionIT extends TelegramFlowTestSupport {
         assertThat(alerts()).isEqualTo(1);
     }
 
+    @Test
+    void whoPostedOutsideFirstIsNotAccusedForPostingAgain() {
+        long nowSec = Instant.now().getEpochSecond();
+        ingest(2050L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 600));
+        sendGroupMessage(2050L, 2050L, 70051L, "Vali", AD_ONE, nowSec - 300);
+
+        ingest(2051L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 100));
+
+        assertThat(leakMatches()).isZero();
+        assertThat(alerts()).isZero();
+    }
+
+    @Test
+    void earlierPostOfSomebodyElseDoesNotHideTheLeak() {
+        long nowSec = Instant.now().getEpochSecond();
+        ingest(2060L, 70069L, AD_ONE, Instant.ofEpochSecond(nowSec - 600));
+        sendGroupMessage(2060L, 2060L, 70061L, "Vali", AD_ONE, nowSec - 300);
+
+        ingest(2061L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 100));
+
+        assertThat(alerts()).isEqualTo(1);
+    }
+
+    @Test
+    void anEarlierCopyDoesNotMakeTheAdTheCopiersOwn() {
+        long nowSec = Instant.now().getEpochSecond();
+        sendGroupMessage(2070L, 2070L, 70071L, "Vali", AD_ONE, nowSec - 600);
+        ingest(2070L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 500));
+        sendGroupMessage(2071L, 2071L, 70071L, "Vali", AD_ONE, nowSec - 300);
+
+        ingest(2071L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 290));
+
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT delay_seconds FROM leak_matches ORDER BY created_at", Long.class))
+                .containsExactly(100L, 10L);
+    }
+
     private Integer leakMatches() {
         return jdbcTemplate.queryForObject("SELECT count(*) FROM leak_matches", Integer.class);
     }

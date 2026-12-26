@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.chustpop.antiuserbot.classification.application.port.in.AdFingerprintQueryPort;
@@ -248,7 +249,10 @@ public class IngestExternalMessageService
                         publishedAt);
 
         Optional<Instant> ownAdSince =
-                candidates.stream()
+                Stream.concat(
+                                candidates.stream(),
+                                ownEarlierPosts(
+                                        externalMessageId, command, windowStart, publishedAt))
                         .filter(c -> isSelfRepost(c, command.externalAuthorId()))
                         .filter(
                                 c ->
@@ -294,6 +298,42 @@ public class IngestExternalMessageService
                 publishedAt,
                 now);
         return 1;
+    }
+
+    /** The author's own ad may have been outside before anybody brought it into the group. */
+    private Stream<AdFingerprintCandidate> ownEarlierPosts(
+            UUID externalMessageId,
+            IngestExternalMessageCommand command,
+            Instant from,
+            Instant to) {
+        if (command.externalAuthorId() == null || isForward(command)) {
+            return Stream.empty();
+        }
+        return messageRepository
+                .findOwnUnmatchedPassengerAds(
+                        command.externalAuthorId(),
+                        externalMessageId,
+                        from,
+                        to,
+                        MAX_LATE_COMPARISONS)
+                .stream()
+                .map(
+                        post ->
+                                new AdFingerprintCandidate(
+                                        post.id(),
+                                        null,
+                                        null,
+                                        post.externalAuthorId(),
+                                        post.route(),
+                                        post.phoneHmac(),
+                                        post.simhash(),
+                                        post.normalizedTextHash(),
+                                        post.contentSince(),
+                                        post.contentSince()));
+    }
+
+    private static boolean isForward(IngestExternalMessageCommand command) {
+        return command.forwardOriginUserId() != null || command.forwardOriginChatId() != null;
     }
 
     private static boolean isBetterMatch(

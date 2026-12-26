@@ -209,6 +209,8 @@ class QueryPlanVerificationIT {
                 WHERE r.is_current = true
                   AND r.risk_level = 'MEDIUM'
                   AND r.assessed_at >= ?
+                  AND EXISTS (SELECT 1 FROM evidence e
+                              WHERE e.member_id = r.member_id AND e.created_at >= ?)
                   -- NOT EXISTS, not LEFT JOIN ... IS NULL: the planner misjudges the latter on a small,
                   -- rarely analysed whitelist and then scans every member.
                   AND NOT EXISTS (SELECT 1 FROM whitelist w
@@ -216,7 +218,28 @@ class QueryPlanVerificationIT {
                 ORDER BY r.risk_score DESC, r.assessed_at DESC
                 LIMIT 50
                 """,
+                dayAgo,
                 dayAgo);
+
+        assertIndexed(
+                "own earlier external posts",
+                """
+                SELECT e.*, COALESCE(e.content_since, e.published_at) AS text_since
+                FROM external_messages e
+                WHERE e.external_author_id = ?
+                  AND e.id <> ?
+                  AND COALESCE(e.content_since, e.published_at) BETWEEN ? AND ?
+                  AND e.message_type = 'PASSENGER_AVAILABLE'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM leak_matches lm WHERE lm.external_message_id = e.id)
+                ORDER BY text_since
+                LIMIT ?
+                """,
+                1L,
+                memberId,
+                dayAgo,
+                now,
+                5000);
 
         assertIndexed(
                 "stats: alerts in range",

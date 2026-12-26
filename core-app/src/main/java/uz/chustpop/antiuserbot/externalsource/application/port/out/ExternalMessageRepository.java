@@ -18,6 +18,13 @@ public interface ExternalMessageRepository {
     List<StoredExternalMessage> findUnmatchedPassengerAds(Instant from, Instant to, int limit);
 
     /**
+     * Passenger ads this author posted outside in the given time that were not copied from the
+     * group, oldest first.
+     */
+    List<StoredExternalMessage> findOwnUnmatchedPassengerAds(
+            long externalAuthorId, UUID exceptId, Instant from, Instant to, int limit);
+
+    /**
      * @param contentSince when the current text appeared: the publication or the edit replacing it
      */
     record StoredExternalMessage(

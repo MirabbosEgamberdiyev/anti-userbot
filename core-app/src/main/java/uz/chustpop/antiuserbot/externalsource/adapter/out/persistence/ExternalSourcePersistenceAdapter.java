@@ -273,30 +273,58 @@ public class ExternalSourcePersistenceAdapter
                 ORDER BY text_since
                 LIMIT ?
                 """,
-                (rs, rowNum) ->
-                        new StoredExternalMessage(
-                                rs.getObject("id", UUID.class),
-                                rs.getObject("external_source_id", UUID.class),
-                                rs.getLong("source_chat_id"),
-                                rs.getLong("message_id"),
-                                rs.getObject("external_author_id", Long.class),
-                                rs.getString("external_author_username"),
-                                rs.getString("message_link"),
-                                rs.getString("message_type"),
-                                rs.getString("masked_text"),
-                                rs.getString("route"),
-                                rs.getBytes("phone_hmac"),
-                                rs.getLong("simhash"),
-                                rs.getBytes("normalized_text_hash"),
-                                rs.getInt("text_tokens"),
-                                rs.getObject("forward_origin_user_id", Long.class),
-                                rs.getObject("forward_origin_chat_id", Long.class),
-                                rs.getTimestamp("text_since").toInstant()),
+                ExternalSourcePersistenceAdapter::mapStoredMessage,
                 start,
                 end,
                 start,
                 end,
                 limit);
+    }
+
+    @Override
+    public List<StoredExternalMessage> findOwnUnmatchedPassengerAds(
+            long externalAuthorId, UUID exceptId, Instant from, Instant to, int limit) {
+        return jdbcTemplate.query(
+                """
+                SELECT e.*, COALESCE(e.content_since, e.published_at) AS text_since
+                FROM external_messages e
+                WHERE e.external_author_id = ?
+                  AND e.id <> ?
+                  AND COALESCE(e.content_since, e.published_at) BETWEEN ? AND ?
+                  AND e.message_type = 'PASSENGER_AVAILABLE'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM leak_matches lm WHERE lm.external_message_id = e.id)
+                ORDER BY text_since
+                LIMIT ?
+                """,
+                ExternalSourcePersistenceAdapter::mapStoredMessage,
+                externalAuthorId,
+                exceptId,
+                Timestamp.from(from),
+                Timestamp.from(to),
+                limit);
+    }
+
+    private static StoredExternalMessage mapStoredMessage(java.sql.ResultSet rs, int rowNum)
+            throws java.sql.SQLException {
+        return new StoredExternalMessage(
+                rs.getObject("id", UUID.class),
+                rs.getObject("external_source_id", UUID.class),
+                rs.getLong("source_chat_id"),
+                rs.getLong("message_id"),
+                rs.getObject("external_author_id", Long.class),
+                rs.getString("external_author_username"),
+                rs.getString("message_link"),
+                rs.getString("message_type"),
+                rs.getString("masked_text"),
+                rs.getString("route"),
+                rs.getBytes("phone_hmac"),
+                rs.getLong("simhash"),
+                rs.getBytes("normalized_text_hash"),
+                rs.getInt("text_tokens"),
+                rs.getObject("forward_origin_user_id", Long.class),
+                rs.getObject("forward_origin_chat_id", Long.class),
+                rs.getTimestamp("text_since").toInstant());
     }
 
     private static void setNullableLong(java.sql.PreparedStatement ps, int index, Long value)
