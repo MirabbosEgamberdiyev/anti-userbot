@@ -18,6 +18,27 @@ import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService.CallbackAction
 /** A slow Telegram answer must not keep a database transaction open. */
 class BanOutsideTransactionIT extends TelegramFlowTestSupport {
 
+    @Test
+    void adminIsNotCalledAStrangerWhenTelegramDoesNotAnswer() {
+        UUID alertId = createDeliveredAlert(67901L, 67902L, 2901L);
+        TELEGRAM_MOCK.stubFor(
+                get(urlPathEqualTo(API + "/getChatMember"))
+                        .willReturn(aResponse().withStatus(500)));
+
+        postCallback(2902L, "cb-hiccup", 100001L, ALERT_MESSAGE_ID, ban(alertId));
+
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT count(*) FROM admin_audit_log WHERE action ="
+                                        + " 'UNAUTHORIZED_MODERATION_ATTEMPT'",
+                                Integer.class))
+                .isZero();
+        TELEGRAM_MOCK.verify(
+                postRequestedFor(urlPathEqualTo(API + "/answerCallbackQuery"))
+                        .withRequestBody(containing("qayta bosing")));
+        assertThat(resolution(alertId)).isEqualTo("OPEN");
+    }
+
     private static final long LEAKER = 67002L;
     private static final int TELEGRAM_DELAY_MS = 2_000;
 

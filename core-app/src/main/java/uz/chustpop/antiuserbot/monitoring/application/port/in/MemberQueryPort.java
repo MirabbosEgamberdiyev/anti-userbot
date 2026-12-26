@@ -24,6 +24,9 @@ public interface MemberQueryPort {
     Optional<MemberSnapshot> checkAndSyncGroupMembership(
             long telegramUserId, String fallbackUsername);
 
+    /**
+     * @throws MembershipUnavailableException when Telegram did not answer
+     */
     boolean isLiveGroupAdmin(long telegramUserId);
 
     void markMembershipStatus(UUID memberId, String newStatus);

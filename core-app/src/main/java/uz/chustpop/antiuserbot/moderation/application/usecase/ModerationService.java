@@ -59,6 +59,9 @@ public class ModerationService
                 AuditLogQueryPort,
                 ModerationHistoryQueryPort {
 
+    private static final String ADMIN_NOT_CONFIRMED =
+            "Telegram adminligingizni tasdiqlamadi, birozdan keyin qayta bosing";
+
     private static final Logger log = LoggerFactory.getLogger(ModerationService.class);
     private static final String MANUAL_UNBAN_ACTOR = "Telegram (qo'lda)";
 
@@ -162,8 +165,17 @@ public class ModerationService
             return;
         }
 
-        if (command.chatId() != properties.telegram().adminChatId()
-                || !isAuthorizedTelegramAdmin(command.fromTelegramUserId())) {
+        boolean authorized;
+        try {
+            authorized =
+                    command.chatId() == properties.telegram().adminChatId()
+                            && isAuthorizedTelegramAdmin(command.fromTelegramUserId());
+        } catch (MembershipUnavailableException ex) {
+            telegramModerationClient.answerCallbackQuery(
+                    command.callbackQueryId(), ADMIN_NOT_CONFIRMED, true);
+            return;
+        }
+        if (!authorized) {
             log.warn(
                     "Unauthorized moderation callback attempt by telegramUserId={} in chatId={}",
                     command.fromTelegramUserId(),
@@ -277,9 +289,17 @@ public class ModerationService
 
     @Override
     public DecisionResult execute(ModerationCommand command) {
-        if (command.verifyTelegramAdmin()
-                && (command.actorTelegramUserId() == null
-                        || !isAuthorizedTelegramAdmin(command.actorTelegramUserId()))) {
+        boolean authorized;
+        try {
+            authorized =
+                    !command.verifyTelegramAdmin()
+                            || (command.actorTelegramUserId() != null
+                                    && isAuthorizedTelegramAdmin(command.actorTelegramUserId()));
+        } catch (MembershipUnavailableException ex) {
+            return new DecisionResult(
+                    false, false, false, "TELEGRAM_ERROR", ADMIN_NOT_CONFIRMED, null);
+        }
+        if (!authorized) {
             auditLogRepository.append(
                     new NewAuditLog(
                             UuidV7.generate(clock),

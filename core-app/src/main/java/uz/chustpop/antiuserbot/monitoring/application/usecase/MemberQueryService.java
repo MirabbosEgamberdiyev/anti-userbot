@@ -8,7 +8,6 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberQueryPort;
-import uz.chustpop.antiuserbot.monitoring.application.port.in.MembershipUnavailableException;
 import uz.chustpop.antiuserbot.monitoring.application.port.out.MemberRepository;
 import uz.chustpop.antiuserbot.monitoring.application.port.out.MemberRepository.UpsertMemberCommand;
 import uz.chustpop.antiuserbot.monitoring.application.port.out.TelegramMembershipClient;
@@ -108,14 +107,10 @@ public class MemberQueryService implements MemberQueryPort {
         if (groupId == 0L) {
             return false;
         }
-        try {
-            return membershipClient
-                    .findMemberStatus(groupId, telegramUserId)
-                    .map(MembershipStatus::isGroupAdmin)
-                    .orElse(false);
-        } catch (MembershipUnavailableException ex) {
-            return false;
-        }
+        return membershipClient
+                .findMemberStatus(groupId, telegramUserId)
+                .map(MembershipStatus::isGroupAdmin)
+                .orElse(false);
     }
 
     @Override
