@@ -33,8 +33,7 @@ class SourceChatOpenerTest {
         refreshSources();
         assertThat(openChatRequests()).isEqualTo(1);
 
-        telegram =
-                request -> request instanceof TdApi.SearchPublicChat ? chat() : new TdApi.Ok();
+        telegram = request -> request instanceof TdApi.SearchPublicChat ? chat() : new TdApi.Ok();
         refreshSources();
         assertThat(openChatRequests()).isEqualTo(2);
 
@@ -79,16 +78,14 @@ class SourceChatOpenerTest {
         refreshSources();
         assertThat(opener.unopenedChatIds()).containsExactly(CHAT_ID);
 
-        telegram =
-                request -> request instanceof TdApi.SearchPublicChat ? chat() : new TdApi.Ok();
+        telegram = request -> request instanceof TdApi.SearchPublicChat ? chat() : new TdApi.Ok();
         refreshSources();
         assertThat(opener.unopenedChatIds()).isEmpty();
     }
 
     @Test
     void openedPrivateSourceThatRemovedTheWorkerIsReportedUntilItReturns() {
-        telegram =
-                request -> request instanceof TdApi.SearchPublicChat ? chat() : new TdApi.Ok();
+        telegram = request -> request instanceof TdApi.SearchPublicChat ? chat() : new TdApi.Ok();
         refreshSources();
 
         opener.onAccessChanged(supergroup(new TdApi.ChatMemberStatusBanned()));
@@ -104,8 +101,7 @@ class SourceChatOpenerTest {
 
     @Test
     void publicSourceIsReadableWithoutMembershipAndOtherChatsDoNotMatter() {
-        telegram =
-                request -> request instanceof TdApi.SearchPublicChat ? chat() : new TdApi.Ok();
+        telegram = request -> request instanceof TdApi.SearchPublicChat ? chat() : new TdApi.Ok();
         refreshSources();
 
         TdApi.Supergroup open = supergroup(new TdApi.ChatMemberStatusLeft());

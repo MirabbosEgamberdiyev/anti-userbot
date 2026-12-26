@@ -52,8 +52,7 @@ class RealisticTaxiAdsTest {
                         "9 Oktyabr kuni Chustdan Toshkentga 2 kishi bor",
                         MessageType.PASSENGER_AVAILABLE,
                         null),
-                Arguments.of(
-                        "4ta odam Chustdan Toshkentga", MessageType.PASSENGER_AVAILABLE, null),
+                Arguments.of("4ta odam Chustdan Toshkentga", MessageType.PASSENGER_AVAILABLE, null),
                 Arguments.of("4kishi Popdan Toshkentga", MessageType.PASSENGER_AVAILABLE, null),
                 Arguments.of("4та одам Чустдан Тошкентга", MessageType.PASSENGER_AVAILABLE, null),
                 Arguments.of("Cobalt Toshkentga 4ta joy", MessageType.DRIVER_OFFER, null),
@@ -98,9 +97,7 @@ class RealisticTaxiAdsTest {
                         MessageType.DRIVER_OFFER,
                         null),
                 Arguments.of(
-                        "Gentra Popdan Toshkentga 2 kishi kerak",
-                        MessageType.DRIVER_OFFER,
-                        null),
+                        "Gentra Popdan Toshkentga 2 kishi kerak", MessageType.DRIVER_OFFER, null),
                 Arguments.of("Chustdan Toshkentga 2 kishi kerak", MessageType.DRIVER_OFFER, null),
                 Arguments.of("3 ta odam kerak hozir yuraman", MessageType.DRIVER_OFFER, null),
                 Arguments.of("Popdan Toshkentga yo'lovchi kerak", MessageType.DRIVER_OFFER, null),
@@ -108,13 +105,9 @@ class RealisticTaxiAdsTest {
                 Arguments.of("Нужен 1 человек из Чуста в Ташкент", MessageType.DRIVER_OFFER, null),
                 // --- passengers asking for a car or a seat
                 Arguments.of(
-                        "Bo'sh mashina bormi Toshkentga",
-                        MessageType.PASSENGER_AVAILABLE,
-                        null),
+                        "Bo'sh mashina bormi Toshkentga", MessageType.PASSENGER_AVAILABLE, null),
                 Arguments.of(
-                        "Chustdan Toshkentga joy bormi",
-                        MessageType.PASSENGER_AVAILABLE,
-                        null),
+                        "Chustdan Toshkentga joy bormi", MessageType.PASSENGER_AVAILABLE, null),
                 Arguments.of("2 ta joy kerak Toshkentga", MessageType.PASSENGER_AVAILABLE, null),
                 Arguments.of("Жой борми Попдан Тошкентга", MessageType.PASSENGER_AVAILABLE, null),
                 Arguments.of(

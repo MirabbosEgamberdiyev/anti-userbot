@@ -121,8 +121,7 @@ class DeployConfigTest {
         int trueSince = -1;
         for (int now = 0; now <= 3600; now += 15) {
             int counted = Math.min(now, failureLastsSeconds) / seconds;
-            int countedBefore =
-                    Math.min(Math.max(now - window, 0), failureLastsSeconds) / seconds;
+            int countedBefore = Math.min(Math.max(now - window, 0), failureLastsSeconds) / seconds;
             if (counted - countedBefore <= threshold) {
                 trueSince = -1;
             } else if (trueSince < 0) {

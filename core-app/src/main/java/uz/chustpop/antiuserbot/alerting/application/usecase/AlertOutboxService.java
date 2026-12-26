@@ -218,10 +218,7 @@ public class AlertOutboxService {
             last =
                     messagingClient.sendMessage(
                             new SendMessageCommand(
-                                    chatId,
-                                    parts.get(i),
-                                    isLast ? keyboard : List.of(),
-                                    replyTo));
+                                    chatId, parts.get(i), isLast ? keyboard : List.of(), replyTo));
             if (!(last instanceof TelegramSendResult.Sent)) {
                 return last;
             }

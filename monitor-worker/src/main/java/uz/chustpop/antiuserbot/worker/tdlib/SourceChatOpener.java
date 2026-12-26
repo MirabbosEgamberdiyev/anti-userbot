@@ -60,8 +60,7 @@ final class SourceChatOpener {
                 .filter(
                         id ->
                                 unreadableChatIds.contains(id)
-                                        || failuresInARow.getOrDefault(id, 0)
-                                                >= FAILURES_TO_REPORT)
+                                        || failuresInARow.getOrDefault(id, 0) >= FAILURES_TO_REPORT)
                 .collect(Collectors.toUnmodifiableSet());
     }
 

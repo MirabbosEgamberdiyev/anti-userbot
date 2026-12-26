@@ -152,8 +152,7 @@ public class IngestExternalMessageService
         AdFingerprintCandidate ad = claimed.get();
         DetectionThresholds settings = settingsProvider.currentThresholds();
         Instant now = clock.instant();
-        Instant until =
-                ad.groupMessageSentAt().plus(Duration.ofHours(settings.matchWindowHours()));
+        Instant until = ad.groupMessageSentAt().plus(Duration.ofHours(settings.matchWindowHours()));
         for (StoredExternalMessage message :
                 messageRepository.findUnmatchedPassengerAds(
                         ad.groupMessageSentAt(), until, MAX_LATE_COMPARISONS)) {
@@ -259,9 +258,7 @@ public class IngestExternalMessageService
                                         .stream())
                         .toList();
         List<AdFingerprintCandidate> ownInGroup =
-                inGroup.stream()
-                        .filter(c -> isSelfRepost(c, command.externalAuthorId()))
-                        .toList();
+                inGroup.stream().filter(c -> isSelfRepost(c, command.externalAuthorId())).toList();
         // Only ads the message can be a copy of: a short text without a phone belongs to nobody.
         List<AdFingerprintCandidate> othersInGroup =
                 inGroup.stream()

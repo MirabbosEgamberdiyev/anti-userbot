@@ -165,10 +165,7 @@ abstract class TelegramFlowTestSupport {
         TELEGRAM_MOCK.stubFor(
                 get(urlPathEqualTo(API + "/getChatMember"))
                         .willReturn(
-                                json(
-                                        "{\"ok\":true,\"result\":{\"status\":\""
-                                                + status
-                                                + "\"}}")));
+                                json("{\"ok\":true,\"result\":{\"status\":\"" + status + "\"}}")));
     }
 
     protected String ban(UUID alertId) {

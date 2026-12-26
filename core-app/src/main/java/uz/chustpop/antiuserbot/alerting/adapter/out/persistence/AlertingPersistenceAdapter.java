@@ -195,8 +195,7 @@ public class AlertingPersistenceAdapter
     }
 
     @Override
-    public void markSent(
-            UUID alertId, long adminChatId, long telegramMessageId, Instant now) {
+    public void markSent(UUID alertId, long adminChatId, long telegramMessageId, Instant now) {
         jdbcTemplate.update(
                 """
                 UPDATE admin_alerts

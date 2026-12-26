@@ -74,8 +74,7 @@ class BanOutsideTransactionIT extends TelegramFlowTestSupport {
                         () -> postCallback(1751L, "cb-6", 100001L, ALERT_MESSAGE_ID, unban));
         Thread.sleep(TELEGRAM_DELAY_MS / 2);
         // Telegram reports the change before it answers the request that caused it.
-        chatMember(
-                1752L, LEAKER, "leaker", "kicked", "left", Instant.now().getEpochSecond() + 1);
+        chatMember(1752L, LEAKER, "leaker", "kicked", "left", Instant.now().getEpochSecond() + 1);
         running.get();
 
         assertThat(
@@ -130,8 +129,7 @@ class BanOutsideTransactionIT extends TelegramFlowTestSupport {
         assertThat(resolution(alertId)).isEqualTo("OPEN");
 
         // Telegram had applied it after all.
-        chatMember(
-                1771L, LEAKER, "leaker", "member", "kicked", Instant.now().getEpochSecond());
+        chatMember(1771L, LEAKER, "leaker", "member", "kicked", Instant.now().getEpochSecond());
         TELEGRAM_MOCK.stubFor(
                 get(urlPathEqualTo(API + "/getChatMember"))
                         .withQueryParam("user_id", equalTo(String.valueOf(LEAKER)))

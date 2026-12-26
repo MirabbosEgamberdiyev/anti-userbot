@@ -108,8 +108,10 @@ class ExternalMessageAttributionIT extends TelegramFlowTestSupport {
 
         ingest(2071L, LEAKER, AD_ONE, Instant.ofEpochSecond(nowSec - 290));
 
-        assertThat(jdbcTemplate.queryForList(
-                        "SELECT delay_seconds FROM leak_matches ORDER BY created_at", Long.class))
+        assertThat(
+                        jdbcTemplate.queryForList(
+                                "SELECT delay_seconds FROM leak_matches ORDER BY created_at",
+                                Long.class))
                 .containsExactly(100L, 10L);
     }
 

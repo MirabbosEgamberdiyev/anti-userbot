@@ -91,8 +91,7 @@ class FullFlowIntegrationIT {
                         .willReturn(
                                 aResponse()
                                         .withHeader("Content-Type", "application/json")
-                                        .withBody(
-                                                "{\"ok\":true,\"result\":{\"total_count\":0}}")));
+                                        .withBody("{\"ok\":true,\"result\":{\"total_count\":0}}")));
         TELEGRAM_MOCK.stubFor(
                 post(urlPathEqualTo("/bottest-bot-token/sendMessage"))
                         .willReturn(

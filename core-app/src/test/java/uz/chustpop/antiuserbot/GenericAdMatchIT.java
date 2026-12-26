@@ -40,8 +40,7 @@ class GenericAdMatchIT extends TelegramFlowTestSupport {
     @Test
     void shortAdWhosePhoneIsOnlyInOneOfTheTwoMessagesIsNotALeakEither() {
         long nowSec = Instant.now().getEpochSecond();
-        sendGroupMessage(
-                1110L, 1110L, 61011L, "Ali", GENERIC_AD + " 90 111 22 33", nowSec - 1200);
+        sendGroupMessage(1110L, 1110L, 61011L, "Ali", GENERIC_AD + " 90 111 22 33", nowSec - 1200);
         joinMember(1111L, 61012L, "vali", nowSec - 3600);
 
         ingest(2110L, 61012L, GENERIC_AD, Instant.ofEpochSecond(nowSec - 600));

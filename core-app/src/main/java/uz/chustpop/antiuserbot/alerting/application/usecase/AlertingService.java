@@ -199,9 +199,7 @@ public class AlertingService implements AlertUpdatePort {
     @Transactional(readOnly = true)
     public Optional<String> buildDigestText(Instant now) {
         List<DigestRow> candidates =
-                alertRepository
-                        .findDigestCandidatesSince(now.minus(Duration.ofHours(24)))
-                        .stream()
+                alertRepository.findDigestCandidatesSince(now.minus(Duration.ofHours(24))).stream()
                         .filter(
                                 row ->
                                         !settingsProvider

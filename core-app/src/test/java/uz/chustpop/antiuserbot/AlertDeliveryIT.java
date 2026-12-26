@@ -139,14 +139,7 @@ class AlertDeliveryIT extends TelegramFlowTestSupport {
         drainOutbox();
         moderation.execute(
                 new ModerationCommand(
-                        LEAKER,
-                        null,
-                        DecisionAction.BAN,
-                        null,
-                        "web-admin",
-                        "ADMIN",
-                        null,
-                        false));
+                        LEAKER, null, DecisionAction.BAN, null, "web-admin", "ADMIN", null, false));
         TELEGRAM_MOCK.resetRequests();
         stubOk("/sendMessage", "{\"ok\":true,\"result\":{\"message_id\":7888}}");
         makeWaitingTasksDue();
