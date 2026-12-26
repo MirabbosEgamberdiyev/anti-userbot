@@ -61,6 +61,18 @@ class EditedGroupAdIT extends TelegramFlowTestSupport {
     }
 
     @Test
+    void copyWithThePhoneFromBeforeTheEditIsFound() {
+        long nowSec = Instant.now().getEpochSecond();
+        String ad = "Chustdan Toshkentga 2 kishi bor 90 123 45 6";
+        sendGroupMessage(2350L, 2350L, 73051L, "Ali", ad + "7", nowSec - 900);
+        editGroupMessage(2351L, 2350L, 73051L, ad + "8", nowSec - 900, nowSec - 600);
+
+        ingest(2350L, LEAKER, ad + "7", Instant.ofEpochSecond(nowSec - 500));
+
+        assertThat(delays()).isEqualTo("400");
+    }
+
+    @Test
     void whoPostedOutsideBeforeTheEditIsNotAccused() {
         long nowSec = Instant.now().getEpochSecond();
         sendGroupMessage(2320L, 2320L, 73021L, "Vali", "Assalomu alaykum", nowSec - 705);

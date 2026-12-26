@@ -38,20 +38,7 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
 
     @Override
     public void saveIfAbsent(NewAdFingerprint fp) {
-        // An edit that replaced the ad starts a new version; one that left it as it was, apart from
-        // a few characters, updates the current version below.
-        jdbcTemplate.update(
-                """
-                UPDATE ad_fingerprints SET replaced_at = ?
-                WHERE group_message_id = ? AND replaced_at IS NULL
-                  AND normalized_text_hash <> ?
-                  AND (route <> ? OR bit_count(CAST((simhash # ?) AS bit(64))) > 6)
-                """,
-                java.sql.Timestamp.from(fp.createdAt()),
-                fp.groupMessageId(),
-                fp.normalizedTextHash(),
-                fp.route(),
-                fp.simhash());
+        java.sql.Timestamp contentSince = replaceCurrentVersion(fp);
         jdbcTemplate.update(
                 """
                 INSERT INTO ad_fingerprints (
@@ -96,9 +83,49 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
                     ps.setLong(11, fp.simhash());
                     ps.setBytes(12, fp.normalizedTextHash());
                     ps.setObject(13, java.sql.Timestamp.from(fp.createdAt()));
-                    ps.setTimestamp(14, java.sql.Timestamp.from(fp.contentSince()));
+                    ps.setTimestamp(14, contentSince);
                     ps.setObject(15, fp.groupMessageId());
                 });
+    }
+
+    /**
+     * An edit that changed the text or the phone starts a new version. The old one stays, because
+     * its copies can arrive later.
+     *
+     * @return since when the ad has been there: a few corrected characters or another phone do not
+     *     make it a new ad; null means since the message was sent
+     */
+    private java.sql.Timestamp replaceCurrentVersion(NewAdFingerprint fp) {
+        record Replaced(boolean sameAd, java.sql.Timestamp contentSince) {}
+        return jdbcTemplate
+                .query(
+                        """
+                        UPDATE ad_fingerprints SET replaced_at = ?
+                        WHERE group_message_id = ? AND replaced_at IS NULL
+                          AND (normalized_text_hash <> ?
+                               OR phone_hmac IS DISTINCT FROM CAST(? AS bytea))
+                        RETURNING content_since,
+                                  normalized_text_hash = ?
+                                  OR (route = ?
+                                      AND bit_count(CAST((simhash # ?) AS bit(64))) <= 6)
+                                  AS same_ad
+                        """,
+                        (rs, rowNum) ->
+                                new Replaced(
+                                        rs.getBoolean("same_ad"), rs.getTimestamp("content_since")),
+                        java.sql.Timestamp.from(fp.createdAt()),
+                        fp.groupMessageId(),
+                        fp.normalizedTextHash(),
+                        fp.phoneHmac(),
+                        fp.normalizedTextHash(),
+                        fp.route(),
+                        fp.simhash())
+                .stream()
+                .filter(Replaced::sameAd)
+                .findFirst()
+                .map(replaced -> Optional.ofNullable(replaced.contentSince()))
+                .orElseGet(() -> Optional.of(java.sql.Timestamp.from(fp.contentSince())))
+                .orElse(null);
     }
 
     @Override
