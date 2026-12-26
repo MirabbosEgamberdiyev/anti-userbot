@@ -38,6 +38,29 @@ class EditedGroupAdIT extends TelegramFlowTestSupport {
     }
 
     @Test
+    void copyOfTheTextBeforeTheEditIsFoundWhenEverythingArrivesLate() {
+        long nowSec = Instant.now().getEpochSecond();
+        sendGroupMessage(2330L, 2330L, 73031L, "Ali", AD_TWO, nowSec - 900);
+        editGroupMessage(2331L, 2330L, 73031L, AD_THREE, nowSec - 900, nowSec - 300);
+
+        ingest(2330L, LEAKER, AD_TWO, Instant.ofEpochSecond(nowSec - 895));
+
+        assertThat(delays()).isEqualTo("5");
+    }
+
+    @Test
+    void copyStoredBeforeAnAdThatWasEditedIsFoundByTheLateCheck() {
+        long nowSec = Instant.now().getEpochSecond();
+        ingest(2340L, LEAKER, AD_TWO, Instant.ofEpochSecond(nowSec - 895));
+        sendGroupMessage(2340L, 2340L, 73041L, "Ali", AD_TWO, nowSec - 900);
+        editGroupMessage(2341L, 2340L, 73041L, AD_THREE, nowSec - 900, nowSec - 300);
+        jdbcTemplate.update("UPDATE ad_fingerprints SET created_at = now() - interval '1 minute'");
+        lateGroupAds.matchPendingAds();
+
+        assertThat(delays()).isEqualTo("5");
+    }
+
+    @Test
     void whoPostedOutsideBeforeTheEditIsNotAccused() {
         long nowSec = Instant.now().getEpochSecond();
         sendGroupMessage(2320L, 2320L, 73021L, "Vali", "Assalomu alaykum", nowSec - 705);

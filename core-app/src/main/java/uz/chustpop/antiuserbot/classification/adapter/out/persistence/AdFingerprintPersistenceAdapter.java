@@ -16,12 +16,6 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
 
     private static final java.time.Duration FINGERPRINT_CLOCK_SKEW = java.time.Duration.ofHours(1);
 
-    /** The edit left the ad as it was, apart from a few characters. */
-    private static final String SAME_AD =
-            "(ad_fingerprints.normalized_text_hash = EXCLUDED.normalized_text_hash"
-                    + " OR (ad_fingerprints.route = EXCLUDED.route AND bit_count("
-                    + "CAST((ad_fingerprints.simhash # EXCLUDED.simhash) AS bit(64))) <= 6))";
-
     private static final RowMapper<AdFingerprintCandidate> CANDIDATE_MAPPER =
             (rs, rowNum) ->
                     new AdFingerprintCandidate(
@@ -44,6 +38,20 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
 
     @Override
     public void saveIfAbsent(NewAdFingerprint fp) {
+        // An edit that replaced the ad starts a new version; one that left it as it was, apart from
+        // a few characters, updates the current version below.
+        jdbcTemplate.update(
+                """
+                UPDATE ad_fingerprints SET replaced_at = ?
+                WHERE group_message_id = ? AND replaced_at IS NULL
+                  AND normalized_text_hash <> ?
+                  AND (route <> ? OR bit_count(CAST((simhash # ?) AS bit(64))) > 6)
+                """,
+                java.sql.Timestamp.from(fp.createdAt()),
+                fp.groupMessageId(),
+                fp.normalizedTextHash(),
+                fp.route(),
+                fp.simhash());
         jdbcTemplate.update(
                 """
                 INSERT INTO ad_fingerprints (
@@ -53,20 +61,15 @@ public class AdFingerprintPersistenceAdapter implements AdFingerprintRepository 
                     content_since
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, true,
                     NULLIF(?, (SELECT sent_at FROM group_messages WHERE id = ?)))
-                ON CONFLICT (group_message_id) DO UPDATE SET
+                ON CONFLICT (group_message_id) WHERE replaced_at IS NULL DO UPDATE SET
                     route = EXCLUDED.route,
                     passenger_count = EXCLUDED.passenger_count,
                     time_window = EXCLUDED.time_window,
                     phone_encrypted = EXCLUDED.phone_encrypted,
                     phone_hmac = EXCLUDED.phone_hmac,
                     simhash = EXCLUDED.simhash,
-                    normalized_text_hash = EXCLUDED.normalized_text_hash,
-                    content_since = CASE WHEN %1$s
-                        THEN ad_fingerprints.content_since ELSE EXCLUDED.content_since END,
-                    external_check_pending =
-                        ad_fingerprints.external_check_pending OR NOT (%1$s)
-                """
-                        .formatted(SAME_AD),
+                    normalized_text_hash = EXCLUDED.normalized_text_hash
+                """,
                 ps -> {
                     ps.setObject(1, fp.id());
                     ps.setObject(2, fp.groupMessageId());
