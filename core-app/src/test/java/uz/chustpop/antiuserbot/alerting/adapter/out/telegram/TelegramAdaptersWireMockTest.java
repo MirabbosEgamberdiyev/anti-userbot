@@ -56,7 +56,8 @@ class TelegramAdaptersWireMockTest {
                                 "https://admin.local",
                                 false,
                                 null,
-                                true),
+                                true,
+                                ""),
                         new AntiUserbotProperties.SecurityProperties(
                                 "internal",
                                 "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",

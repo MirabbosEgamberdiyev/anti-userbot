@@ -355,11 +355,11 @@
           <div class="chip-group" id="memberFilterChips" role="group" aria-label="A'zolarni saralash">
             <button type="button" class="filter-chip is-active" data-mfilter="ALL">Barchasi</button>
             <button type="button" class="filter-chip" data-mfilter="ACTIVE">Faol</button>
-            <button type="button" class="filter-chip" data-mfilter="NEW24">Yangi 24s</button>
+            <button type="button" class="filter-chip" data-mfilter="NEW24">Yangi 24 soat</button>
             <button type="button" class="filter-chip" data-mfilter="NEW168">Yangi 7k</button>
             <button type="button" class="filter-chip chip-high" data-mfilter="SUSPICIOUS">Shubhalilar</button>
-            <button type="button" class="filter-chip" data-mfilter="RESTRICTED">Muted</button>
-            <button type="button" class="filter-chip chip-critical" data-mfilter="KICKED">Banned</button>
+            <button type="button" class="filter-chip" data-mfilter="RESTRICTED">Cheklangan</button>
+            <button type="button" class="filter-chip chip-critical" data-mfilter="KICKED">Bloklangan</button>
             <button type="button" class="filter-chip" data-mfilter="LEFT">Chiqib ketgan</button>
             <button type="button" class="filter-chip" data-mfilter="WHITELISTED">Oq ro'yxat</button>
           </div>
@@ -368,9 +368,9 @@
         <div class="members-kpi-strip" id="membersKpiStrip">
           <div class="mini-kpi"><span>Jami</span><strong id="mkTotal" class="tabular-nums">-</strong></div>
           <div class="mini-kpi"><span>Faol</span><strong id="mkActive" class="tabular-nums">-</strong></div>
-          <div class="mini-kpi"><span>Yangi 24s</span><strong id="mkNew24" class="tabular-nums">-</strong></div>
-          <div class="mini-kpi"><span>Muted</span><strong id="mkMuted" class="tabular-nums">-</strong></div>
-          <div class="mini-kpi"><span>Banned</span><strong id="mkBanned" class="tabular-nums">-</strong></div>
+          <div class="mini-kpi"><span>Yangi 24 soat</span><strong id="mkNew24" class="tabular-nums">-</strong></div>
+          <div class="mini-kpi"><span>Cheklangan</span><strong id="mkMuted" class="tabular-nums">-</strong></div>
+          <div class="mini-kpi"><span>Bloklangan</span><strong id="mkBanned" class="tabular-nums">-</strong></div>
           <div class="mini-kpi"><span>Shubhali</span><strong id="mkSuspicious" class="tabular-nums">-</strong></div>
         </div>
 
@@ -424,10 +424,10 @@
           </div>
           <div class="chip-group" id="riskFilterChips" role="group" aria-label="Risk darajasi bo'yicha saralash">
             <button type="button" class="filter-chip is-active" data-level="">Barchasi</button>
-            <button type="button" class="filter-chip chip-critical" data-level="CRITICAL">CRITICAL</button>
-            <button type="button" class="filter-chip chip-high" data-level="HIGH">HIGH</button>
-            <button type="button" class="filter-chip chip-medium" data-level="MEDIUM">MEDIUM</button>
-            <button type="button" class="filter-chip chip-low" data-level="LOW">LOW</button>
+            <button type="button" class="filter-chip chip-critical" data-level="CRITICAL">Juda xavfli</button>
+            <button type="button" class="filter-chip chip-high" data-level="HIGH">Xavfli</button>
+            <button type="button" class="filter-chip chip-medium" data-level="MEDIUM">O'rtacha</button>
+            <button type="button" class="filter-chip chip-low" data-level="LOW">Xavfsiz</button>
           </div>
         </div>
 
@@ -568,7 +568,7 @@
         </div>
 
         <div class="tenant-section">
-          <h3 class="sub-heading">Kutilayotgan ulanish so'rovlari (PENDING_APPROVAL)</h3>
+          <h3 class="sub-heading">Kutilayotgan ulanish so'rovlari (Tasdiq kutilmoqda)</h3>
           <div id="pendingChatsList" class="cards-list"></div>
         </div>
 
@@ -576,10 +576,10 @@
           <h3 class="sub-heading">Ro'yxatdan o'tgan guruh va kanallar</h3>
           <div class="filter-chips" id="tenantStatusFilters" role="group" aria-label="Guruh holati filtri">
             <button type="button" class="chip active" data-tenant-status="ALL">Barchasi</button>
-            <button type="button" class="chip" data-tenant-status="ACTIVE">ACTIVE</button>
-            <button type="button" class="chip" data-tenant-status="WAITING_ADMIN">WAITING_ADMIN</button>
-            <button type="button" class="chip" data-tenant-status="PAUSED">PAUSED</button>
-            <button type="button" class="chip" data-tenant-status="UNLINKED">UNLINKED</button>
+            <button type="button" class="chip" data-tenant-status="ACTIVE">Faol</button>
+            <button type="button" class="chip" data-tenant-status="WAITING_ADMIN">Admin huquqi kutilmoqda</button>
+            <button type="button" class="chip" data-tenant-status="PAUSED">To'xtatilgan</button>
+            <button type="button" class="chip" data-tenant-status="UNLINKED">Uzilgan</button>
           </div>
           <div id="managedChatsList" class="cards-list"></div>
         </div>
@@ -607,8 +607,8 @@
               <div class="field">
                 <label for="clientRoleSelect">Rol</label>
                 <select id="clientRoleSelect">
-                  <option value="CLIENT_ADMIN">CLIENT_ADMIN (To'liq boshqaruv)</option>
-                  <option value="CLIENT_VIEWER">CLIENT_VIEWER (Faqat ko'rish)</option>
+                  <option value="CLIENT_ADMIN">Boshqaruvchi (To'liq boshqaruv)</option>
+                  <option value="CLIENT_VIEWER">Kuzatuvchi (Faqat ko'rish)</option>
                 </select>
               </div>
             </div>
@@ -727,9 +727,9 @@
               <label for="auditActionFilter" class="sr-only">Amal turi</label>
               <select id="auditActionFilter">
                 <option value="">Barcha amallar</option>
-                <option value="BAN">BAN</option>
+                <option value="BAN">Bloklash</option>
                 <option value="UNBAN">UNBAN</option>
-                <option value="WATCH">WATCH</option>
+                <option value="WATCH">Jim kuzatish</option>
                 <option value="FALSE_POSITIVE">FALSE_POSITIVE</option>
                 <option value="SETTINGS_UPDATED">SETTINGS_UPDATED</option>
                 <option value="EXTERNAL_SOURCE_ADDED">EXTERNAL_SOURCE_ADDED</option>
@@ -827,8 +827,8 @@
   <div id="bulkActionBar" class="bulk-action-bar" role="region" aria-label="Ommaviy amallar" hidden>
     <span class="bulk-count tabular-nums" id="bulkSelectedCount">0 ta tanlandi</span>
     <div class="bulk-buttons">
-      <button type="button" class="btn btn-danger btn-sm" id="bulkBanBtn">BAN</button>
-      <button type="button" class="btn btn-secondary btn-sm" id="bulkMuteBtn">MUTE 24s</button>
+      <button type="button" class="btn btn-danger btn-sm" id="bulkBanBtn">Bloklash</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="bulkMuteBtn">Cheklash 24 soat</button>
       <button type="button" class="btn btn-secondary btn-sm" id="bulkWatchBtn">Kuzatish</button>
       <button type="button" class="btn btn-ok btn-sm" id="bulkWhitelistBtn">Oq ro'yxat</button>
       <button type="button" class="btn btn-ghost btn-sm" id="bulkClearBtn">Bekor</button>

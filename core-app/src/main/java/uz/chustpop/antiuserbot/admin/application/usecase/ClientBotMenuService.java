@@ -82,6 +82,7 @@ public class ClientBotMenuService {
     private final Clock clock;
 
     private final Map<Long, ClientPrompt> prompts = new ConcurrentHashMap<>();
+    private final uz.chustpop.antiuserbot.shared.domain.SlidingWindowRateLimiter leadLimiter;
 
     public ClientBotMenuService(
             ChatAccessAuthorizationService authorizationService,
@@ -110,6 +111,9 @@ public class ClientBotMenuService {
         this.callbackTokens = callbackTokens;
         this.properties = properties;
         this.clock = clock;
+        this.leadLimiter =
+                new uz.chustpop.antiuserbot.shared.domain.SlidingWindowRateLimiter(
+                        2, Duration.ofHours(1), clock);
     }
 
     public boolean hasActiveAccess(long telegramUserId) {
@@ -312,6 +316,76 @@ public class ClientBotMenuService {
                 notificationPort.answerCallback(event.callbackQueryId(), "Kod yaratildi", false);
                 render(event, buildWebLoginView(userId, role.role(), chat.id()));
             }
+            case "faq" -> {
+                notificationPort.answerCallback(event.callbackQueryId(), "", false);
+                render(
+                        event,
+                        new View(
+                                AdminBotMenuService.FAQ_TEXT,
+                                List.of(
+                                        List.of(
+                                                cb(
+                                                        "💎 Bepul va Premium",
+                                                        "plans:" + shortId(chat.id()))),
+                                        List.of(cb("⬅️ Bosh menyu", "h:" + shortId(chat.id()))))));
+            }
+            case "plans" -> {
+                notificationPort.answerCallback(event.callbackQueryId(), "", false);
+                List<List<NoticeButton>> pRows = new ArrayList<>();
+                pRows.add(
+                        List.of(
+                                cb("📩 Premium so'rash", "lead:" + shortId(chat.id()) + ":prem"),
+                                cb("🔎 Guruh auditi", "lead:" + shortId(chat.id()) + ":aud")));
+                if (!properties.telegram().premiumContactUsername().isBlank()) {
+                    pRows.add(
+                            List.of(
+                                    NoticeButton.link(
+                                            "💬 Admin bilan bog'lanish",
+                                            "https://t.me/"
+                                                    + properties
+                                                            .telegram()
+                                                            .premiumContactUsername())));
+                }
+                pRows.add(List.of(cb("⬅️ Bosh menyu", "h:" + shortId(chat.id()))));
+                render(event, new View(AdminBotMenuService.PRICING_TEXT, pRows));
+            }
+            case "lead" -> {
+                String kind =
+                        seg.length >= 3 && "aud".equals(seg[2]) ? "Guruh auditi" : "Premium ulash";
+                if (!leadLimiter.tryAcquire(String.valueOf(userId))) {
+                    notificationPort.answerCallback(
+                            event.callbackQueryId(),
+                            "Soatiga maksimal 2 ta so'rov yuborish mumkin",
+                            true);
+                    return;
+                }
+                String who =
+                        event.fromUsername() != null && !event.fromUsername().isBlank()
+                                ? "@" + event.fromUsername()
+                                : "ID " + userId;
+                notificationPort.sendToAdminChat(
+                        "📩 Yangi so'rov ("
+                                + kind
+                                + ")\n\n"
+                                + "Mijoz: "
+                                + who
+                                + " (ID: "
+                                + userId
+                                + ")\nChat: "
+                                + chat.title()
+                                + " ("
+                                + chat.telegramChatId()
+                                + ")");
+                notificationPort.answerCallback(
+                        event.callbackQueryId(), "So'rov yuborildi!", false);
+                render(
+                        event,
+                        new View(
+                                "✅ So'rovingiz qabul qilindi!\n\nXizmat turi: "
+                                        + kind
+                                        + "\nTez orada siz bilan bog'lanamiz.",
+                                List.of(List.of(cb("⬅️ Bosh menyu", "h:" + shortId(chat.id()))))));
+            }
             case "src" -> {
                 if (!canWrite) {
                     notificationPort.answerCallback(
@@ -347,14 +421,14 @@ public class ClientBotMenuService {
                 render(
                         event,
                         new View(
-                                "🔔 Alert chatini sozlash ("
+                                "🔔 Ogohlantirish chati ("
                                         + chat.title()
-                                        + ")\n\nJoriy alert chati: "
+                                        + ")\n\nJoriy chat: "
                                         + (chat.alertChatId() != null
                                                 ? chat.alertChatId()
                                                 : "o'zingiz")
-                                        + "\n\nYangi chat ID yuboring (masalan: o'zingizning ID"
-                                        + " ingiz yoki admin guruh ID si).",
+                                        + "\n\nYangi chat ID raqamini yuboring (o'zingizniki yoki"
+                                        + " boshqaruv guruhingizniki).",
                                 List.of(List.of(cb("❌ Bekor qilish", "q")))));
             }
             case "nt" -> {
@@ -574,19 +648,21 @@ public class ClientBotMenuService {
         boolean canWrite = role.role() == ClientRoleType.CLIENT_ADMIN;
         String rights =
                 chat.botIsAdmin()
-                        ? (chat.botCanBan() ? "✅ Admin (Ban users bor)" : "⚠️ Ban users yo'q")
+                        ? (chat.botCanBan()
+                                ? "✅ Admin (bloklash huquqi bor)"
+                                : "⚠️ Bloklash huquqi yo'q")
                         : "⚠️ Admin emas";
 
         String text =
-                "🛡 PosbonOnlineBot — Mijoz Boshqaruv Markazi\n\n"
-                        + "📌 Chat: "
+                "🛡 PosbonOnlineBot — Guruh Boshqaruv Markazi\n\n"
+                        + "📌 "
                         + chat.title()
-                        + " ["
-                        + chat.chatType()
-                        + "]\n"
+                        + " ("
+                        + chatTypeUz(chat.chatType())
+                        + ")\n"
                         + "👤 Sizning rolingiz: "
-                        + role.role().name()
-                        + (canWrite ? " (To'liq boshqaruv)" : " (Faqat kuzatuv)")
+                        + roleUz(role.role())
+                        + (canWrite ? " (to'liq boshqaruv)" : " (faqat ko'rish)")
                         + "\n🔑 Bot huquqi: "
                         + rights
                         + "\n\n👥 A'zolar: "
@@ -595,20 +671,16 @@ public class ClientBotMenuService {
                         + ms.activeMembers()
                         + " faol · +"
                         + ms.joinedLast24h()
-                        + " (24s)\n"
-                        + "🔇 Muted: "
+                        + " (24 soat)\n"
+                        + "🔇 Cheklangan: "
                         + ms.mutedMembers()
-                        + " · 🚫 Banned: "
+                        + " · 🚫 Bloklangan: "
                         + ms.bannedMembers()
-                        + " · 🚨 Shubhali: "
+                        + "\n🚨 Shubhalilar: "
                         + ms.suspiciousMembers()
-                        + "\n📊 24s alertlar: "
+                        + " · 📊 24 soat ogohlantirish: "
                         + d24.alertsTotal()
-                        + " (CRIT: "
-                        + d24.criticalAlerts()
-                        + ", HIGH: "
-                        + d24.highAlerts()
-                        + ")\n\nBo'limni tanlang:";
+                        + "\n\nBo'limni tanlang:";
 
         List<List<NoticeButton>> rows = new ArrayList<>();
         if (hasMultipleChats) {
@@ -619,14 +691,17 @@ public class ClientBotMenuService {
                         cb("👥 Barcha a'zolar", "mem:" + cid + ":ALL:0"),
                         cb("🚨 Shubhali a'zolar", "sus:" + cid + ":ALL:0")));
         rows.add(
-                List.of(cb("📊 Statistika", "st:" + cid + ":7"), cb("📋 24s Digest", "dg:" + cid)));
+                List.of(
+                        cb("📊 Statistika", "st:" + cid + ":7"),
+                        cb("📋 Kunlik hisobot", "dg:" + cid)));
         rows.add(List.of(cb("🌐 Web Panelga kirish", "web:" + cid)));
         if (canWrite) {
             rows.add(
                     List.of(
                             cb("📡 Tashqi manbalar", "src:" + cid),
-                            cb("🔔 Alert chati", "al:" + cid)));
+                            cb("🔔 Xabar chati", "al:" + cid)));
         }
+        rows.add(List.of(cb("❓ Savol-javob", "faq:" + cid), cb("💎 Premium", "plans:" + cid)));
         rows.add(List.of(cb("🔄 Yangilash", "h:" + cid)));
         return new View(text, rows);
     }
@@ -641,10 +716,10 @@ public class ClientBotMenuService {
             String roleLabel =
                     roles.stream()
                             .filter(r -> r.monitoredChatId().equals(c.id()))
-                            .map(r -> r.role().name())
+                            .map(r -> roleUz(r.role()))
                             .findFirst()
                             .orElse("");
-            sb.append("• ").append(c.title()).append(" [").append(roleLabel).append("]\n");
+            sb.append("• ").append(c.title()).append(" — ").append(roleLabel).append('\n');
             rows.add(List.of(cb("🛡 " + truncate(c.title(), 26), "h:" + shortId(c.id()))));
         }
         return new View(sb.toString().trim(), rows);
@@ -668,7 +743,7 @@ public class ClientBotMenuService {
 
         StringBuilder sb =
                 new StringBuilder(
-                        "👥 Barcha a'zolar — " + chat.title() + " (" + all.size() + ")\n");
+                        "👥 Barcha a'zolar — " + chat.title() + " (" + all.size() + " ta)\n");
         if (totalPages > 1) {
             sb.append("Sahifa ").append(p + 1).append('/').append(totalPages).append('\n');
         }
@@ -679,14 +754,14 @@ public class ClientBotMenuService {
                 List.of(
                         cb(mark("Barchasi", "ALL".equals(filter)), "mem:" + cid + ":ALL:0"),
                         cb(mark("Faol", "ACTIVE".equals(filter)), "mem:" + cid + ":ACTIVE:0"),
-                        cb(mark("24s", "NEW24".equals(filter)), "mem:" + cid + ":NEW24:0")));
+                        cb(mark("24 soat", "NEW24".equals(filter)), "mem:" + cid + ":NEW24:0")));
         rows.add(
                 List.of(
                         cb(
-                                mark("Muted", "RESTRICTED".equals(filter)),
+                                mark("Cheklangan", "RESTRICTED".equals(filter)),
                                 "mem:" + cid + ":RESTRICTED:0"),
-                        cb(mark("Banned", "KICKED".equals(filter)), "mem:" + cid + ":KICKED:0"),
-                        cb(mark("Chiqgan", "LEFT".equals(filter)), "mem:" + cid + ":LEFT:0")));
+                        cb(mark("Bloklangan", "KICKED".equals(filter)), "mem:" + cid + ":KICKED:0"),
+                        cb(mark("Chiqqan", "LEFT".equals(filter)), "mem:" + cid + ":LEFT:0")));
 
         if (all.isEmpty()) {
             sb.append("Bu filtrda a'zolar topilmadi.");
@@ -695,32 +770,28 @@ public class ClientBotMenuService {
             int end = Math.min(all.size(), start + PAGE_SIZE);
             for (int i = start; i < end; i++) {
                 ChatMemberSummary m = all.get(i);
-                String who =
-                        m.currentUsername() != null
-                                ? "@" + m.currentUsername()
-                                : (m.firstName() != null
-                                        ? m.firstName()
-                                        : "ID " + m.telegramUserId());
+                String who = formatDisplayName(m);
+                String statusText = statusUz(m.membershipStatus());
+                String riskSuffix =
+                        m.riskLevel() != null && !"LOW".equalsIgnoreCase(m.riskLevel())
+                                ? " · " + riskUz(m.riskLevel())
+                                : "";
                 sb.append(i + 1)
-                        .append(") ")
+                        .append(". ")
                         .append(who)
-                        .append(" [")
-                        .append(m.membershipStatus())
-                        .append("]")
-                        .append(m.riskLevel() != null ? " · " + m.riskLevel() : "")
-                        .append("\n   ID: ")
-                        .append(m.telegramUserId())
+                        .append(" — ")
+                        .append(statusText)
                         .append(" · ")
                         .append(m.messageCount())
-                        .append(" xabar\n");
+                        .append("\u00A0xabar")
+                        .append(riskSuffix)
+                        .append("\n   ID: ")
+                        .append(m.telegramUserId())
+                        .append('\n');
                 rows.add(
                         List.of(
                                 cb(
-                                        "👤 "
-                                                + truncate(who, 22)
-                                                + " ["
-                                                + m.membershipStatus()
-                                                + "]",
+                                        statusEmoji(m.membershipStatus()) + " " + truncate(who, 24),
                                         "d:" + cid + ":" + m.telegramUserId())));
             }
         }
@@ -749,14 +820,20 @@ public class ClientBotMenuService {
 
         StringBuilder sb =
                 new StringBuilder(
-                        "🚨 Shubhali a'zolar — " + chat.title() + " (" + all.size() + ")\n\n");
+                        "🚨 Shubhali a'zolar — " + chat.title() + " (" + all.size() + " ta)\n\n");
         List<List<NoticeButton>> rows = new ArrayList<>();
         rows.add(
                 List.of(
                         cb(mark("Barchasi", "ALL".equals(level)), "sus:" + cid + ":ALL:0"),
-                        cb(mark("🔴 CRIT", "CRITICAL".equals(level)), "sus:" + cid + ":CRITICAL:0"),
-                        cb(mark("🟠 HIGH", "HIGH".equals(level)), "sus:" + cid + ":HIGH:0"),
-                        cb(mark("🔵 MED", "MEDIUM".equals(level)), "sus:" + cid + ":MEDIUM:0")));
+                        cb(
+                                mark("🔴 Juda xavfli", "CRITICAL".equals(level)),
+                                "sus:" + cid + ":CRITICAL:0")));
+        rows.add(
+                List.of(
+                        cb(mark("🟠 Xavfli", "HIGH".equals(level)), "sus:" + cid + ":HIGH:0"),
+                        cb(
+                                mark("🔵 O'rtacha", "MEDIUM".equals(level)),
+                                "sus:" + cid + ":MEDIUM:0")));
         if (all.isEmpty()) {
             sb.append("Bu filtrda shubhali profillar topilmadi.");
         } else {
@@ -765,23 +842,29 @@ public class ClientBotMenuService {
             for (int i = start; i < end; i++) {
                 SuspiciousMemberSummary m = all.get(i);
                 String who =
-                        m.currentUsername() != null
+                        m.currentUsername() != null && !m.currentUsername().isBlank()
                                 ? "@" + m.currentUsername()
-                                : "ID " + m.telegramUserId();
+                                : "Nomsiz (ID " + m.telegramUserId() + ")";
                 sb.append(i + 1)
-                        .append(") [")
-                        .append(m.riskLevel())
-                        .append(" ")
-                        .append(m.riskScore())
-                        .append("] ")
+                        .append(". ")
+                        .append(riskEmoji(m.riskLevel()))
+                        .append(' ')
                         .append(who)
-                        .append(" (ID: ")
+                        .append(" — ")
+                        .append(riskUz(m.riskLevel()))
+                        .append(" (")
+                        .append(m.riskScore())
+                        .append(" ball)\n   ID: ")
                         .append(m.telegramUserId())
-                        .append(")\n");
+                        .append('\n');
                 rows.add(
                         List.of(
                                 cb(
-                                        truncate(who, 22) + " (" + m.riskScore() + ")",
+                                        riskEmoji(m.riskLevel())
+                                                + " "
+                                                + truncate(who, 20)
+                                                + " · "
+                                                + m.riskScore(),
                                         "d:" + cid + ":" + m.telegramUserId())));
             }
         }
@@ -803,20 +886,16 @@ public class ClientBotMenuService {
                 detectionQueryPort.getMemberDetailForChat(chat.id(), tgId);
         List<MemberNote> notes = memberDirectoryPort.listNotes(chat.id(), m.memberId(), 3);
 
-        String fullName =
-                ((m.firstName() != null ? m.firstName() : "")
-                                + " "
-                                + (m.lastName() != null ? m.lastName() : ""))
-                        .trim();
+        String displayTitle = formatDisplayName(m);
         StringBuilder sb = new StringBuilder();
-        sb.append("👤 ").append(fullName.isEmpty() ? "(noma'lum)" : fullName).append('\n');
+        sb.append("👤 ").append(displayTitle).append('\n');
         sb.append("🆔 ID: ").append(m.telegramUserId()).append('\n');
         sb.append("🔗 Username: ")
-                .append(m.currentUsername() != null ? "@" + m.currentUsername() : "(yo'q)")
+                .append(m.currentUsername() != null ? "@" + m.currentUsername() : "yo'q")
                 .append('\n');
         sb.append("📌 Holat: ")
-                .append(m.membershipStatus())
-                .append(m.whitelisted() ? " · ✅ Oq ro'yxat" : "")
+                .append(statusUz(m.membershipStatus()))
+                .append(m.whitelisted() ? " · ✅ Oq ro'yxatda" : "")
                 .append("\n💬 Xabarlar: ")
                 .append(m.messageCount())
                 .append('\n');
@@ -824,23 +903,19 @@ public class ClientBotMenuService {
             sb.append("📅 Qo'shilgan: ").append(SHORT_DT.format(m.joinedAt())).append('\n');
         }
         if (m.mutedUntil() != null) {
-            sb.append("🔇 Mute tugashi: ").append(SHORT_DT.format(m.mutedUntil())).append('\n');
+            sb.append("🔇 Cheklov tugashi: ").append(SHORT_DT.format(m.mutedUntil())).append('\n');
         }
         if (m.riskLevel() != null) {
-            sb.append("🚨 Risk: ")
-                    .append(m.riskLevel())
+            sb.append("🚨 Xavf darajasi: ")
+                    .append(riskUz(m.riskLevel()))
                     .append(" (")
                     .append(m.riskScore())
                     .append("/100)\n");
         }
         if (detOpt.isPresent() && !detOpt.get().evidences().isEmpty()) {
-            sb.append("\n🔎 Dalillar:\n");
+            sb.append("\n🔎 Sabablar:\n");
             for (EvidenceView ev : detOpt.get().evidences().stream().limit(3).toList()) {
-                sb.append("• [")
-                        .append(ev.signalCode())
-                        .append("] ")
-                        .append(ev.summary())
-                        .append('\n');
+                sb.append("• ").append(ev.summary()).append('\n');
             }
         }
         if (!notes.isEmpty()) {
@@ -857,20 +932,20 @@ public class ClientBotMenuService {
         List<List<NoticeButton>> rows = new ArrayList<>();
         if (canWrite) {
             if ("KICKED".equalsIgnoreCase(m.membershipStatus())) {
-                rows.add(List.of(cb("🔓 UNBAN", "a:" + cid + ":U:" + tgId)));
+                rows.add(List.of(cb("🔓 Blokdan ochish", "a:" + cid + ":U:" + tgId)));
             } else {
                 rows.add(
                         List.of(
-                                cb("🚫 BAN", "a:" + cid + ":B:" + tgId),
-                                cb("👢 KICK", "a:" + cid + ":K:" + tgId)));
+                                cb("🚫 Bloklash", "a:" + cid + ":B:" + tgId),
+                                cb("👢 Chiqarish", "a:" + cid + ":K:" + tgId)));
                 if ("RESTRICTED".equalsIgnoreCase(m.membershipStatus())) {
-                    rows.add(List.of(cb("🔊 UNMUTE", "a:" + cid + ":UM:" + tgId)));
+                    rows.add(List.of(cb("🔊 Ruxsat berish", "a:" + cid + ":UM:" + tgId)));
                 } else {
                     rows.add(
                             List.of(
-                                    cb("🔇 Mute 1s", "a:" + cid + ":M1:" + tgId),
-                                    cb("🔇 Mute 24s", "a:" + cid + ":M24:" + tgId),
-                                    cb("🔇 Mute 7k", "a:" + cid + ":M168:" + tgId)));
+                                    cb("🔇 1 soat", "a:" + cid + ":M1:" + tgId),
+                                    cb("🔇 24 soat", "a:" + cid + ":M24:" + tgId),
+                                    cb("🔇 7 kun", "a:" + cid + ":M168:" + tgId)));
                 }
             }
             rows.add(
@@ -896,11 +971,11 @@ public class ClientBotMenuService {
         String text =
                 String.format(
                         Locale.ROOT,
-                        "📊 %s — %s statistika:\n\n"
-                                + "• A'zolar: %d jami · %d faol · +%d (24s)\n"
-                                + "• Muted: %d | Banned: %d | Chiqgan: %d\n"
-                                + "• Alertlar: %d (CRIT: %d, HIGH: %d)\n"
-                                + "• BAN qarorlari: %d | Xato (FP): %d (%.1f%%)",
+                        "📊 %s — %s hisobot:\n\n"
+                                + "• A'zolar: %d jami · %d faol · +%d (24 soat)\n"
+                                + "• Cheklangan: %d · Bloklangan: %d · Chiqqan: %d\n"
+                                + "• Ogohlantirishlar: %d (Juda xavfli: %d, Xavfli: %d)\n"
+                                + "• Bloklash qarorlari: %d · Xato deb belgilangan: %d (%.1f%%)",
                         chat.title(),
                         d == 1 ? "24 soatlik" : d + " kunlik",
                         ms.totalMembers(),
@@ -929,20 +1004,16 @@ public class ClientBotMenuService {
         SuspiciousMemberPage med =
                 detectionQueryPort.listSuspiciousMembersForChat(chat.id(), "MEDIUM", null, 10);
         String cid = shortId(chat.id());
-        StringBuilder sb = new StringBuilder("📋 24s MEDIUM hisobot — " + chat.title() + "\n\n");
+        StringBuilder sb = new StringBuilder("📋 Kunlik hisobot — " + chat.title() + "\n\n");
         if (med.items().isEmpty()) {
-            sb.append("MEDIUM xavfli yangi holatlar yo'q.");
+            sb.append("Oxirgi 24 soatda o'rtacha xavfli yangi holatlar yo'q.");
         } else {
             for (SuspiciousMemberSummary m : med.items()) {
-                sb.append("• ID ")
-                        .append(m.telegramUserId())
-                        .append(
-                                m.currentUsername() != null
-                                        ? " (@" + m.currentUsername() + ")"
-                                        : "")
-                        .append(" — ball ")
-                        .append(m.riskScore())
-                        .append('\n');
+                String who =
+                        m.currentUsername() != null && !m.currentUsername().isBlank()
+                                ? "@" + m.currentUsername()
+                                : "Nomsiz (ID " + m.telegramUserId() + ")";
+                sb.append("• ").append(who).append(" — ").append(m.riskScore()).append(" ball\n");
             }
         }
         return new View(sb.toString().trim(), List.of(List.of(cb("⬅️ Bosh menyu", "h:" + cid))));
@@ -953,17 +1024,20 @@ public class ClientBotMenuService {
         String cid = shortId(chat.id());
         StringBuilder sb =
                 new StringBuilder(
-                        "📡 Tashqi manbalar — " + chat.title() + " (" + list.size() + ")\n\n");
+                        "📡 Kuzatilayotgan manbalar — "
+                                + chat.title()
+                                + " ("
+                                + list.size()
+                                + ")\n\n");
         if (list.isEmpty()) {
-            sb.append("Hozircha bu guruh uchun tashqi manba qo'shilmagan.");
+            sb.append("Hozircha bu guruh uchun qo'shimcha manba qo'shilmagan.");
         } else {
             for (ExternalSourceView s : list) {
-                sb.append("• [")
-                        .append(s.status())
-                        .append("] ")
+                sb.append("• ")
+                        .append("ACTIVE".equalsIgnoreCase(s.status()) ? "🟢 " : "⏸ ")
                         .append(s.title())
                         .append(" (")
-                        .append(s.telegramChatId())
+                        .append("ACTIVE".equalsIgnoreCase(s.status()) ? "Faol" : "To'xtatilgan")
                         .append(")\n");
             }
         }
@@ -984,7 +1058,7 @@ public class ClientBotMenuService {
                         : (base != null && !base.isBlank()
                                 ? "\nManzil: "
                                         + base.trim()
-                                        + "\nℹ️ Inline tugma uchun HTTPS domen ulanadi."
+                                        + "\nℹ️ Xavfsiz domen ulangach ochish tugmasi chiqadi."
                                 : "\nManzil: /admin/");
         List<List<NoticeButton>> rows = new ArrayList<>();
         if (isHttps) {
@@ -992,11 +1066,11 @@ public class ClientBotMenuService {
         }
         rows.add(List.of(cb("⬅️ Bosh menyu", "h:" + shortId(chatId))));
         return new View(
-                "🌐 Web Admin Panel — 1 martalik kirish kodi\n\n"
+                "🌐 Web Boshqaruv Paneli — 1 martalik kod\n\n"
                         + "Kod: "
                         + issued.code()
                         + "\nRol: "
-                        + issued.role()
+                        + roleUz(role)
                         + "\nAmal qilish muddati: "
                         + properties.ops().loginCodeTtlMinutes()
                         + " daqiqa"
@@ -1036,15 +1110,94 @@ public class ClientBotMenuService {
 
     private static String describeCode(String code) {
         return switch (code) {
-            case "B" -> "🚫 BAN";
-            case "U" -> "🔓 UNBAN";
-            case "M1" -> "🔇 MUTE (1 soat)";
-            case "M24" -> "🔇 MUTE (24 soat)";
-            case "M168" -> "🔇 MUTE (7 kun)";
-            case "UM" -> "🔊 UNMUTE";
-            case "K" -> "👢 KICK";
+            case "B" -> "🚫 Bloklash";
+            case "U" -> "🔓 Blokdan ochish";
+            case "M1" -> "🔇 Yozishni cheklash (1 soat)";
+            case "M24" -> "🔇 Yozishni cheklash (24 soat)";
+            case "M168" -> "🔇 Yozishni cheklash (7 kun)";
+            case "UM" -> "🔊 Ruxsat berish";
+            case "K" -> "👢 Chiqarib yuborish";
             default -> code;
         };
+    }
+
+    static String formatDisplayName(ChatMemberSummary m) {
+        if (m.currentUsername() != null && !m.currentUsername().isBlank()) {
+            return "@" + m.currentUsername();
+        }
+        String name =
+                ((m.firstName() != null ? m.firstName() : "")
+                                + " "
+                                + (m.lastName() != null ? m.lastName() : ""))
+                        .trim();
+        boolean hasReadable = name.codePoints().anyMatch(cp -> Character.isLetterOrDigit(cp));
+        if (!hasReadable) {
+            return "Nomsiz (ID " + m.telegramUserId() + ")";
+        }
+        return name;
+    }
+
+    static String statusUz(String status) {
+        if (status == null) {
+            return "Noma'lum";
+        }
+        return switch (status.toUpperCase(Locale.ROOT)) {
+            case "MEMBER" -> "Faol";
+            case "LEFT" -> "Chiqib ketgan";
+            case "RESTRICTED" -> "Cheklangan";
+            case "KICKED" -> "Bloklangan";
+            case "ADMINISTRATOR", "ADMIN", "CREATOR" -> "👑 Admin";
+            default -> "Noma'lum";
+        };
+    }
+
+    private static String statusEmoji(String status) {
+        if (status == null) {
+            return "⚪";
+        }
+        return switch (status.toUpperCase(Locale.ROOT)) {
+            case "MEMBER" -> "🟢";
+            case "LEFT" -> "↩️";
+            case "RESTRICTED" -> "🔇";
+            case "KICKED" -> "🚫";
+            case "ADMINISTRATOR", "ADMIN", "CREATOR" -> "👑";
+            default -> "⚪";
+        };
+    }
+
+    static String riskUz(String level) {
+        if (level == null) {
+            return "Xavfsiz";
+        }
+        return switch (level.toUpperCase(Locale.ROOT)) {
+            case "CRITICAL" -> "Juda xavfli";
+            case "HIGH" -> "Xavfli";
+            case "MEDIUM" -> "O'rtacha";
+            default -> "Xavfsiz";
+        };
+    }
+
+    private static String riskEmoji(String level) {
+        if (level == null) {
+            return "⚪";
+        }
+        return switch (level.toUpperCase(Locale.ROOT)) {
+            case "CRITICAL" -> "🔴";
+            case "HIGH" -> "🟠";
+            case "MEDIUM" -> "🔵";
+            default -> "⚪";
+        };
+    }
+
+    static String roleUz(ClientRoleType role) {
+        return role == ClientRoleType.CLIENT_ADMIN ? "Boshqaruvchi" : "Kuzatuvchi";
+    }
+
+    static String chatTypeUz(String type) {
+        if ("CHANNEL".equalsIgnoreCase(type)) {
+            return "Kanal";
+        }
+        return "Guruh";
     }
 
     private static boolean isPublicHttps(String url) {

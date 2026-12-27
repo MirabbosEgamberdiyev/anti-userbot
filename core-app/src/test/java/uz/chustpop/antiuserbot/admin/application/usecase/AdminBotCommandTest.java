@@ -155,7 +155,8 @@ class AdminBotCommandTest {
                                 "http://localhost:18080/admin",
                                 true,
                                 null,
-                                true),
+                                true,
+                                ""),
                         new AntiUserbotProperties.SecurityProperties(
                                 "internal",
                                 "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
@@ -286,10 +287,7 @@ class AdminBotCommandTest {
         verify(notificationPort, never()).sendToAdminChat(any(), any());
         ArgumentCaptor<List<List<NoticeButton>>> pubButtons = ArgumentCaptor.forClass(List.class);
         verify(notificationPort, times(1))
-                .sendToChat(
-                        eq(999999L),
-                        contains("faqat vakolatli guruh ma'murlari uchun"),
-                        pubButtons.capture());
+                .sendToChat(eq(999999L), contains("3 oddiy qadam"), pubButtons.capture());
         assertThat(pubButtons.getValue().stream().flatMap(List::stream).map(NoticeButton::text))
                 .anyMatch(t -> t.contains("Guruhga qo'shish"))
                 .anyMatch(t -> t.contains("Kanalga qo'shish"))
@@ -817,5 +815,159 @@ class AdminBotCommandTest {
         verify(notificationPort)
                 .editChatMessage(eq(910000001L), eq(70L), panelText.capture(), anyList());
         assertThat(panelText.getValue()).doesNotContain("ADMIN_PANEL_BASE_URL");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void publicOnboardingShowsFaqPricingAndRateLimitsLeadRequests() {
+        long visitorId = 777001L;
+        service.handleCommand(new AdminChatCommandEvent(visitorId, visitorId, "/start", now));
+
+        ArgumentCaptor<String> welcomeText = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<List<List<NoticeButton>>> welcomeBtns = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort)
+                .sendToChat(eq(visitorId), welcomeText.capture(), welcomeBtns.capture());
+        assertThat(welcomeText.getValue())
+                .contains("3 oddiy qadam")
+                .doesNotContain("SimHash")
+                .doesNotContain("A1/A3")
+                .doesNotContain("TDLib")
+                .doesNotContain("PENDING_APPROVAL");
+        List<NoticeButton> flatWelcome =
+                welcomeBtns.getValue().stream().flatMap(List::stream).toList();
+        assertThat(flatWelcome)
+                .extracting(NoticeButton::text)
+                .anyMatch(t -> t.contains("Savol-javob"))
+                .anyMatch(t -> t.contains("Bepul va Premium"))
+                .anyMatch(t -> t.contains("Buyurtma"));
+        assertThat(flatWelcome)
+                .filteredOn(b -> b.callbackData() != null)
+                .allSatisfy(
+                        b ->
+                                assertThat(
+                                                b.callbackData()
+                                                        .getBytes(
+                                                                java.nio.charset.StandardCharsets
+                                                                        .UTF_8)
+                                                        .length)
+                                        .isLessThanOrEqualTo(64));
+
+        // FAQ view (5 Q&As, no technical jargon)
+        service.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        950L,
+                        "cb-faq",
+                        visitorId,
+                        "visitor",
+                        visitorId,
+                        81L,
+                        callbackTokens.signAdminCallback('I', "faq"),
+                        now));
+        ArgumentCaptor<String> faqText = ArgumentCaptor.forClass(String.class);
+        verify(notificationPort)
+                .editChatMessage(eq(visitorId), eq(81L), faqText.capture(), anyList());
+        assertThat(faqText.getValue())
+                .contains("1️⃣")
+                .contains("5️⃣")
+                .doesNotContain("SimHash")
+                .doesNotContain("TDLib");
+
+        // Pricing view (Free + Premium + Audit, no hardcoded price)
+        service.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        951L,
+                        "cb-plans",
+                        visitorId,
+                        "visitor",
+                        visitorId,
+                        82L,
+                        callbackTokens.signAdminCallback('I', "plans"),
+                        now));
+        ArgumentCaptor<String> plansText = ArgumentCaptor.forClass(String.class);
+        verify(notificationPort)
+                .editChatMessage(eq(visitorId), eq(82L), plansText.capture(), anyList());
+        assertThat(plansText.getValue())
+                .contains("Bepul")
+                .contains("Premium")
+                .contains("Buyurtma asosida audit")
+                .contains("kelishiladi");
+
+        // Lead requests notify owner up to 2 times per hour, 3rd is rate-limited
+        service.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        952L,
+                        "cb-l1",
+                        visitorId,
+                        "visitor",
+                        visitorId,
+                        83L,
+                        callbackTokens.signAdminCallback('I', "lead:prem"),
+                        now));
+        service.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        953L,
+                        "cb-l2",
+                        visitorId,
+                        "visitor",
+                        visitorId,
+                        83L,
+                        callbackTokens.signAdminCallback('I', "lead:aud"),
+                        now));
+        service.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        954L,
+                        "cb-l3",
+                        visitorId,
+                        "visitor",
+                        visitorId,
+                        83L,
+                        callbackTokens.signAdminCallback('I', "lead:prem"),
+                        now));
+        verify(notificationPort, times(2)).sendToAdminChat(contains("Yangi mijoz so'rovi"));
+        verify(notificationPort).answerCallback(eq("cb-l3"), contains("2 ta"), eq(true));
+    }
+
+    @Test
+    void clientMenuLabelsArePureUzbekAndHandleUnnamedAndAdminMembers() {
+        var dotMember =
+                new uz.chustpop.antiuserbot.monitoring.application.port.in.MemberDirectoryQueryPort
+                        .ChatMemberSummary(
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        555123L,
+                        null,
+                        ".",
+                        "",
+                        null,
+                        null,
+                        "UNKNOWN",
+                        0,
+                        null,
+                        now,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false);
+        assertThat(ClientBotMenuService.formatDisplayName(dotMember))
+                .isEqualTo("Nomsiz (ID 555123)");
+        assertThat(ClientBotMenuService.statusUz("MEMBER")).isEqualTo("Faol");
+        assertThat(ClientBotMenuService.statusUz("LEFT")).isEqualTo("Chiqib ketgan");
+        assertThat(ClientBotMenuService.statusUz("RESTRICTED")).isEqualTo("Cheklangan");
+        assertThat(ClientBotMenuService.statusUz("KICKED")).isEqualTo("Bloklangan");
+        assertThat(ClientBotMenuService.statusUz("ADMINISTRATOR")).contains("Admin");
+        assertThat(ClientBotMenuService.statusUz("UNKNOWN")).isEqualTo("Noma'lum");
+        assertThat(ClientBotMenuService.riskUz("CRITICAL")).isEqualTo("Juda xavfli");
+        assertThat(ClientBotMenuService.riskUz("HIGH")).isEqualTo("Xavfli");
+        assertThat(ClientBotMenuService.riskUz("MEDIUM")).isEqualTo("O'rtacha");
+        assertThat(ClientBotMenuService.riskUz("LOW")).isEqualTo("Xavfsiz");
+        assertThat(
+                        ClientBotMenuService.roleUz(
+                                uz.chustpop.antiuserbot.admin.domain.ClientRoleType.CLIENT_ADMIN))
+                .isEqualTo("Boshqaruvchi");
+        assertThat(
+                        ClientBotMenuService.roleUz(
+                                uz.chustpop.antiuserbot.admin.domain.ClientRoleType.CLIENT_VIEWER))
+                .isEqualTo("Kuzatuvchi");
     }
 }

@@ -43,7 +43,8 @@ public record AntiUserbotProperties(
             String adminPanelBaseUrl,
             boolean pollingEnabled,
             String webhookPublicUrl,
-            Boolean registerBotCommands) {
+            Boolean registerBotCommands,
+            String premiumContactUsername) {
         public TelegramProperties {
             adminUserIds = adminUserIds == null ? List.of() : List.copyOf(adminUserIds);
             ownerUserIds = ownerUserIds == null ? List.of() : List.copyOf(ownerUserIds);
@@ -51,6 +52,10 @@ public record AntiUserbotProperties(
             adminPanelBaseUrl = adminPanelBaseUrl == null ? "" : adminPanelBaseUrl.trim();
             webhookPublicUrl = webhookPublicUrl == null ? "" : webhookPublicUrl.trim();
             registerBotCommands = registerBotCommands == null || registerBotCommands;
+            premiumContactUsername =
+                    premiumContactUsername == null
+                            ? ""
+                            : premiumContactUsername.trim().replaceFirst("^@+", "");
         }
     }
 

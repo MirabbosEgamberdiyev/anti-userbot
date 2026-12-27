@@ -22,58 +22,58 @@
 
   const DECISION_META = {
     BAN: {
-      title: "A'zoni guruhdan chetlatish (BAN)",
-      button: "Ha, BAN qilish",
+      title: "A'zoni bloklash",
+      button: "Ha, bloklash",
       buttonClass: "btn-danger",
       iconClass: "is-danger",
       showDuration: true,
-      warning: "A'zo kuzatilayotgan guruhdan chiqariladi. Doimiy yoki muddatli BAN tanlashingiz mumkin.",
-      defaultReason: "Web Admin UI orqali BAN",
+      warning: "A'zo kuzatilayotgan guruhdan chiqariladi. Doimiy yoki muddatli bloklashni tanlashingiz mumkin.",
+      defaultReason: "Web panel orqali bloklash",
     },
     UNBAN: {
-      title: "Banni bekor qilish (UNBAN)",
-      button: "Ha, bandan chiqarish",
+      title: "Blokdan chiqarish",
+      button: "Ha, blokdan chiqarish",
       buttonClass: "btn-ok",
       iconClass: "is-warn",
       showDuration: false,
       warning: "A'zoning guruhga qaytish cheklovi olib tashlanadi.",
-      defaultReason: "Web Admin UI orqali UNBAN",
+      defaultReason: "Web panel orqali blokdan chiqarish",
     },
     MUTE: {
-      title: "A'zoni cheklash (MUTE / RESTRICT)",
-      button: "Ha, cheklash (MUTE)",
+      title: "Yozishni cheklash",
+      button: "Ha, cheklash",
       buttonClass: "btn-danger",
       iconClass: "is-warn",
       showDuration: true,
       warning: "A'zo tanlangan muddat davomida guruhga xabar va media yubora olmaydi.",
-      defaultReason: "Web Admin UI orqali MUTE",
+      defaultReason: "Web panel orqali yozishni cheklash",
     },
     UNMUTE: {
-      title: "Cheklovni bekor qilish (UNMUTE)",
-      button: "Ha, yozishni tiklash",
+      title: "Yozishga ruxsat berish",
+      button: "Ha, ruxsat berish",
       buttonClass: "btn-ok",
       iconClass: "",
       showDuration: false,
       warning: "A'zoning guruhda xabar yuborish huquqi to'liq tiklanadi.",
-      defaultReason: "Web Admin UI orqali UNMUTE",
+      defaultReason: "Web panel orqali ruxsat berish",
     },
     KICK: {
-      title: "A'zoni guruhdan chiqarish (KICK)",
-      button: "Ha, chiqarish (KICK)",
+      title: "Guruhdan chiqarib yuborish",
+      button: "Ha, chiqarib yuborish",
       buttonClass: "btn-danger",
       iconClass: "is-danger",
       showDuration: false,
       warning: "A'zo guruhdan chiqariladi, lekin keyinchalik taklif havolasi bilan qayta kirishi mumkin.",
-      defaultReason: "Web Admin UI orqali KICK",
+      defaultReason: "Web panel orqali chiqarib yuborish",
     },
     WATCH: {
-      title: "Kuzatishda qoldirish (7 kun jim)",
+      title: "Jim kuzatish (7 kun)",
       button: "Kuzatishda qoldirish",
       buttonClass: "btn-primary",
       iconClass: "",
       showDuration: false,
       warning: "",
-      defaultReason: "Web Admin UI — 7 kunlik kuzatuv",
+      defaultReason: "Web panel — 7 kunlik jim kuzatuv",
     },
     FALSE_POSITIVE: {
       title: "Xato signal — Oq ro'yxatga qo'shish",
@@ -81,27 +81,50 @@
       buttonClass: "btn-primary",
       iconClass: "",
       showDuration: false,
-      warning: "A'zo oq ro'yxatga qo'shiladi; B/C signallari bostiriladi, faqat yangi A1/A3 dalillar ogohlantiradi.",
-      defaultReason: "Web Admin UI — oq ro'yxat (FP)",
+      warning: "A'zo oq ro'yxatga qo'shiladi; kuchsiz shubha belgilari bostiriladi, faqat aniq nusxa ko'chirish dalili chiqsa ogohlantiriladi.",
+      defaultReason: "Web panel — oq ro'yxat",
     },
   };
 
   const STATUS_LABELS = {
-    MEMBER: "Faol a'zo",
-    KICKED: "Ban qilingan",
+    MEMBER: "Faol",
+    KICKED: "Bloklangan",
     LEFT: "Chiqib ketgan",
     RESTRICTED: "Cheklangan",
     ADMINISTRATOR: "Admin",
     CREATOR: "Guruh egasi",
     UNKNOWN: "Noma'lum",
     ACTIVE: "Faol",
-    WAITING_ADMIN: "Admin kutilmoqda",
+    WAITING_ADMIN: "Admin huquqi kutilmoqda",
     PENDING_APPROVAL: "Tasdiq kutilmoqda",
     PAUSED: "To'xtatilgan",
     REJECTED: "Rad etilgan",
     UNLINKED: "Uzilgan",
     REMOVED: "O'chirilgan",
   };
+
+  const RISK_LABELS = {
+    CRITICAL: "Juda xavfli",
+    HIGH: "Xavfli",
+    MEDIUM: "O'rtacha",
+    LOW: "Xavfsiz",
+  };
+
+  const ROLE_LABELS = {
+    OWNER: "Loyiha egasi",
+    ADMIN: "Bosh admin",
+    VIEWER: "Kuzatuvchi",
+    CLIENT_ADMIN: "Boshqaruvchi",
+    CLIENT_VIEWER: "Kuzatuvchi",
+  };
+
+  function riskText(level) {
+    return RISK_LABELS[level] || level || "Xavfsiz";
+  }
+
+  function roleText(role) {
+    return ROLE_LABELS[role] || role || "";
+  }
 
   const timeOnlyFormatter = new Intl.DateTimeFormat("uz-UZ", {
     hour: "2-digit",
@@ -1372,7 +1395,7 @@
     const tr = document.createElement("tr");
 
     const riskTd = document.createElement("td");
-    const riskPill = makePill(m.riskLevel + " · " + m.riskScore, m.riskLevel);
+    const riskPill = makePill(riskText(m.riskLevel) + " · " + m.riskScore, m.riskLevel);
     riskPill.classList.add("tabular-nums");
     riskTd.appendChild(riskPill);
     tr.appendChild(riskTd);
@@ -1431,7 +1454,7 @@
     head.className = "mobile-card-head";
 
     const left = document.createElement("div");
-    left.appendChild(makePill(m.riskLevel + " · " + m.riskScore, m.riskLevel));
+    left.appendChild(makePill(riskText(m.riskLevel) + " · " + m.riskScore, m.riskLevel));
     head.appendChild(left);
     head.appendChild(
       makePill(STATUS_LABELS[m.membershipStatus] || m.membershipStatus || "-", m.membershipStatus)
@@ -2379,7 +2402,7 @@
 
     const riskTd = document.createElement("td");
     if (m.riskLevel) {
-      riskTd.appendChild(makePill(m.riskLevel + " · " + (m.riskScore || 0), m.riskLevel));
+      riskTd.appendChild(makePill(riskText(m.riskLevel) + " · " + (m.riskScore || 0), m.riskLevel));
     } else {
       riskTd.textContent = "-";
     }
@@ -2437,7 +2460,7 @@
       meta.appendChild(makeIdInline("@" + m.currentUsername, "Username", false));
     }
     if (m.riskLevel) {
-      meta.appendChild(makePill(m.riskLevel + " · " + (m.riskScore || 0), m.riskLevel));
+      meta.appendChild(makePill(riskText(m.riskLevel) + " · " + (m.riskScore || 0), m.riskLevel));
     }
     const msgs = document.createElement("span");
     msgs.className = "cell-sub tabular-nums";
@@ -2534,7 +2557,7 @@
         const t = document.createElement("strong");
         t.textContent = c.title + " (" + c.chatType + ")";
         head.appendChild(t);
-        head.appendChild(makePill("PENDING_APPROVAL", "warn"));
+        head.appendChild(makePill("Tasdiq kutilmoqda", "warn"));
         card.appendChild(head);
 
         const meta = document.createElement("p");
@@ -2715,8 +2738,8 @@
           r.status !== "ACTIVE" ? "kicked" : r.telegramUserId ? "active" : "warn";
         const pillLabel =
           r.status === "ACTIVE" && !r.telegramUserId
-            ? r.role + " · KUTILMOQDA"
-            : r.role + " · " + r.status;
+            ? roleText(r.role) + " · Kutilmoqda"
+            : roleText(r.role) + " · " + (STATUS_LABELS[r.status] || r.status);
         head.appendChild(makePill(pillLabel, pillVariant));
         card.appendChild(head);
 
@@ -2725,7 +2748,7 @@
           acts.className = "actions-row";
           const altRole = r.role === "CLIENT_ADMIN" ? "CLIENT_VIEWER" : "CLIENT_ADMIN";
           acts.appendChild(
-            makeButton("Rol: " + altRole, "btn-secondary btn-sm", async () => {
+            makeButton("Rol: " + roleText(altRole), "btn-secondary btn-sm", async () => {
               const ur = await apiFetch(
                 "/api/v1/chats/" + encodeURIComponent(chatId) + "/clients/" + encodeURIComponent(r.id),
                 {

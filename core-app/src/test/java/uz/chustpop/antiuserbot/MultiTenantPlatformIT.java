@@ -130,7 +130,7 @@ class MultiTenantPlatformIT extends TelegramFlowTestSupport {
         drainOutbox();
         assertThat(sentMessages())
                 .anyMatch(
-                        m -> m.contains("Mijoz Boshqaruv Markazi") && m.contains("Mijoz A Guruhi"));
+                        m -> m.contains("Guruh Boshqaruv Markazi") && m.contains("Mijoz A Guruhi"));
 
         // 4. Reject flow + 24h anti-spam cooldown: re-adding immediately leaves without pinging
         // OWNER

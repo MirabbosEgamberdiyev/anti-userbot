@@ -72,7 +72,8 @@ class TelegramPollingRunnerTest {
                                 "https://admin.local",
                                 true,
                                 null,
-                                true),
+                                true,
+                                ""),
                         new AntiUserbotProperties.SecurityProperties(
                                 "internal",
                                 "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",

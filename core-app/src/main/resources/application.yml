@@ -96,6 +96,7 @@ anti-userbot:
     # e.g. https://bot.example.uz/telegram/webhook - registered automatically when polling is off.
     webhook-public-url: ${TELEGRAM_WEBHOOK_PUBLIC_URL:}
     register-bot-commands: ${TELEGRAM_REGISTER_BOT_COMMANDS:true}
+    premium-contact-username: ${PREMIUM_CONTACT_USERNAME:}
   security:
     internal-api-secret: ${INTERNAL_API_SECRET}
     phone-encryption-key-base64: ${PHONE_ENCRYPTION_KEY_BASE64}

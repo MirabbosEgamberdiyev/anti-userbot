@@ -630,17 +630,17 @@ public class MonitoredChatOnboardingService {
             String rightsHint =
                     pending.botCanBan()
                             ? ""
-                            : "\n\n⚠️ Eslatma: To'liq himoya va moderatsiya uchun botga guruhda"
-                                    + " \"Ban users\" (Bloklash) huquqini bering.";
+                            : "\n\n⚠️ Eslatma: To'liq himoya uchun botga guruhda \"Bloklash\""
+                                    + " (Ban users) huquqini bering.";
             notificationPort.sendToChat(
                     pending.requestedByTelegramId(),
                     "⏳ So'rovingiz qabul qilindi!\n\n"
-                            + "Chat: "
+                            + "Guruh/kanal: "
                             + pending.title()
-                            + "\nHolat: Platforma egasi (OWNER) tasdig'i kutilmoqda."
+                            + "\nHolat: Tasdiqlash kutilmoqda."
                             + rightsHint
                             + "\n\nTasdiqlangach sizga xabar beriladi va /start orqali boshqaruv"
-                            + " paneli ochiladi.");
+                            + " menyusi ochiladi.");
         } catch (RuntimeException ex) {
             log.debug(
                     "Could not DM onboarding requester {}: {}",
@@ -656,11 +656,11 @@ public class MonitoredChatOnboardingService {
         try {
             notificationPort.sendToChat(
                     chat.requestedByTelegramId(),
-                    "✅ Tabriklaymiz! Chatingiz monitoringga ulandi!\n\n"
+                    "✅ Tabriklaymiz! Guruh/kanalingiz himoyaga ulandi!\n\n"
                             + "Chat: "
                             + chat.title()
                             + "\nSizning rolingiz: "
-                            + role.name()
+                            + ClientBotMenuService.roleUz(role)
                             + "\n\nBoshqaruv markazini ochish uchun /start yuboring.");
         } catch (RuntimeException ex) {
             log.debug(

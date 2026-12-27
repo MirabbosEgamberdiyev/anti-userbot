@@ -86,6 +86,46 @@ public class AdminBotMenuService {
     static final char PUBLIC_INFO = 'I';
     static final char PROMPT_CANCEL = 'Q';
 
+    static final String FAQ_TEXT =
+            "❓ Ko'p so'raladigan savollar (FAQ)\n\n"
+                    + "1️⃣ Bot shubhali akkauntlarni qanday aniqlaydi?\n"
+                    + "E'lonni boshqa guruhga soniyalar ichida ko'chirish, qisqa vaqtda ommaviy"
+                    + " kirish to'lqini, profilda boshqa taksi guruh/bot havolasi va bo'sh yangi"
+                    + " akkauntlarni birga tahlil qiladi.\n\n"
+                    + "2️⃣ Oddiy haydovchi yoki yo'lovchini adashib bloklab qo'ymaydimi?\n"
+                    + "Yo'q. Bot guruhga yozmaydi, xabar o'chirmaydi va hech qachon avtomatik"
+                    + " bloklamaydi — faqat dalil bilan sizga xabar beradi, qarorni o'zingiz"
+                    + " qabul qilasiz.\n\n"
+                    + "3️⃣ Guruhda \"Nusxa olishni taqiqlash\" bor-ku, bot nega kerak?\n"
+                    + "Telegram himoyasi oddiy tugmalarni yopadi, lekin maxsus dastur (userbot)"
+                    + " baribir xabarni o'qishi mumkin. PosbonOnlineBot aynan shunday yashirin"
+                    + " akkauntlarni aniqlashga yordam beradi.\n\n"
+                    + "4️⃣ Guruhimiz ma'lumotlari xavfsizmi?\n"
+                    + "Ha. Har bir guruh ma'lumoti alohida saqlanadi — boshqa mijoz sizning"
+                    + " a'zolaringiz yoki statistikangizni umuman ko'rolmaydi. Telefon raqamlari"
+                    + " shifrlanadi.\n\n"
+                    + "5️⃣ Ulash tartibi va narxi qanday?\n"
+                    + "Asosiy himoya va xavfsizlik tekshiruvi — bepul. 24/7 e'lon o'g'irlashni"
+                    + " tutish va to'liq audit — Premium xizmat (narx guruh hajmiga qarab"
+                    + " kelishiladi).";
+
+    static final String PRICING_TEXT =
+            "💎 Bepul va Premium xizmatlar\n\n"
+                    + "🆓 Bepul (sinash va asosiy himoya):\n"
+                    + "• 1 ta guruh ulash\n"
+                    + "• Kirish/chiqish va ommaviy to'lqin nazorati\n"
+                    + "• Shubhali profil va havola belgilari\n"
+                    + "• Asosiy guruh xavfsizligi tekshiruvi\n\n"
+                    + "⭐ Premium (to'liq himoya):\n"
+                    + "• Bir nechta guruh va kanal\n"
+                    + "• Raqobatchi guruhlarga e'lon o'g'irlashni 24/7 dalillar bilan tutish\n"
+                    + "• To'liq Web Boshqaruv Paneli va ommaviy amallar\n"
+                    + "• Yordamchi boshqaruvchilar va kuzatuvchilar\n"
+                    + "• Kunlik va haftalik hisobotlar\n\n"
+                    + "🔎 Buyurtma asosida audit:\n"
+                    + "O'zimiz guruhingizni tekshirib, shubhali akkauntlarni aniqlab beramiz.\n\n"
+                    + "ℹ️ Narx guruh hajmiga qarab kelishiladi.";
+
     private static final Logger log = LoggerFactory.getLogger(AdminBotMenuService.class);
     private static final ZoneId TASHKENT_ZONE = ZoneId.of("Asia/Tashkent");
     private static final DateTimeFormatter SHORT_DT =
@@ -118,6 +158,7 @@ public class AdminBotMenuService {
     private final Clock clock;
 
     private final Map<PromptKey, PendingPrompt> pendingPrompts = new ConcurrentHashMap<>();
+    private final uz.chustpop.antiuserbot.shared.domain.SlidingWindowRateLimiter leadLimiter;
 
     public AdminBotMenuService(
             AdminNotificationPort notificationPort,
@@ -164,6 +205,9 @@ public class AdminBotMenuService {
         this.auditUseCase = auditUseCase;
         this.properties = properties;
         this.clock = clock;
+        this.leadLimiter =
+                new uz.chustpop.antiuserbot.shared.domain.SlidingWindowRateLimiter(
+                        2, Duration.ofHours(1), clock);
     }
 
     /** Sends the main Admin Hub card with inline navigation buttons. */
@@ -245,9 +289,48 @@ public class AdminBotMenuService {
         if (cb.action() != PUBLIC_INFO) {
             return false;
         }
+        String payload = cb.payload() != null ? cb.payload() : "back";
+        if ("lead:prem".equals(payload) || "lead:aud".equals(payload)) {
+            long userId = event.fromTelegramUserId();
+            if (!leadLimiter.tryAcquire(String.valueOf(userId))) {
+                notificationPort.answerCallback(
+                        event.callbackQueryId(),
+                        "Soatiga maksimal 2 ta so'rov yuborish mumkin",
+                        true);
+                return true;
+            }
+            String kind = "lead:aud".equals(payload) ? "Guruh auditi" : "Premium ulash";
+            String who =
+                    event.fromUsername() != null && !event.fromUsername().isBlank()
+                            ? "@" + event.fromUsername()
+                            : "ID " + userId;
+            notificationPort.sendToAdminChat(
+                    "📩 Yangi mijoz so'rovi ("
+                            + kind
+                            + ")\n\n"
+                            + "Foydalanuvchi: "
+                            + who
+                            + "\nTelegram ID: "
+                            + userId);
+            notificationPort.answerCallback(
+                    event.callbackQueryId(), "So'rovingiz qabul qilindi!", false);
+            notificationPort.editChatMessage(
+                    event.chatId(),
+                    event.messageId(),
+                    "✅ So'rovingiz qabul qilindi!\n\nXizmat turi: "
+                            + kind
+                            + "\nTez orada siz bilan bog'lanamiz.",
+                    List.of(List.of(cb("⬅️ Bosh sahifa", PUBLIC_INFO, "back"))));
+            return true;
+        }
         notificationPort.answerCallback(event.callbackQueryId(), "", false);
         View view =
-                "how".equals(cb.payload()) ? buildPublicHowItWorksView() : buildPublicWelcomeView();
+                switch (payload) {
+                    case "how" -> buildPublicHowItWorksView();
+                    case "faq" -> buildPublicFaqView();
+                    case "plans" -> buildPublicPricingView();
+                    default -> buildPublicWelcomeView();
+                };
         notificationPort.editChatMessage(
                 event.chatId(), event.messageId(), view.text(), view.buttons());
         return true;
@@ -484,17 +567,15 @@ public class AdminBotMenuService {
         String botUsername = groupAccessPort.botUsername().orElse(DEFAULT_BOT_USERNAME);
         String text =
                 "🛡 PosbonOnlineBot — Guruh va Kanallar Himoyachisi\n\n"
-                        + "Bu bot Telegram guruh va kanallaringizda e'lon o'g'irlaydigan"
-                        + " userbotlar, tezkor nusxalovchilar va shubhali akkauntlarni"
-                        + " dalillar bilan aniqlaydi.\n\n"
+                        + "Guruh va kanalingizni e'lon o'g'rilari va userbotlardan 24/7 himoya"
+                        + " qilamiz.\n\n"
                         + "• Guruhga yozmaydi va xabar o'chirmaydi\n"
-                        + "• Oddiy foydalanuvchilarga xalaqit bermaydi\n"
-                        + "• Hech qachon avtomatik ban qilmaydi — qarorni faqat admin qabul qiladi\n\n"
-                        + "Ulanish bosqichlari:\n"
-                        + "1) Pastdagi tugma orqali botni guruh/kanalingizga \"Ban users\" huquqi"
-                        + " bilan Admin qiling.\n"
-                        + "2) Bot egasi admin chatda kuzatuvni bir bosishda tasdiqlaydi.\n\n"
-                        + "ℹ️ Admin buyruqlari faqat vakolatli guruh ma'murlari uchun.";
+                        + "• Hech qachon avtomatik bloklamaydi — qarorni doim siz qabul qilasiz\n"
+                        + "• Har bir shubhali holatda aniq dalil ko'rsatadi\n\n"
+                        + "3 oddiy qadam:\n"
+                        + "1) Botni guruhingizga Bloklash huquqi bilan admin qiling\n"
+                        + "2) Biz kuzatuvni yoqamiz\n"
+                        + "3) Aniq dalilli ogohlantirish olasiz";
 
         List<List<NoticeButton>> buttons =
                 List.of(
@@ -509,7 +590,12 @@ public class AdminBotMenuService {
                                         "https://t.me/"
                                                 + botUsername
                                                 + "?startchannel=true&admin=restrict_members")),
-                        List.of(cb("ℹ️ Qanday ishlaydi?", PUBLIC_INFO, "how")));
+                        List.of(
+                                cb("ℹ️ Qanday ishlaydi?", PUBLIC_INFO, "how"),
+                                cb("❓ Savol-javob (FAQ)", PUBLIC_INFO, "faq")),
+                        List.of(
+                                cb("💎 Bepul va Premium", PUBLIC_INFO, "plans"),
+                                cb("📩 Buyurtma / Audit", PUBLIC_INFO, "lead:aud")));
         return new View(text, buttons);
     }
 
@@ -517,16 +603,16 @@ public class AdminBotMenuService {
         String botUsername = groupAccessPort.botUsername().orElse(DEFAULT_BOT_USERNAME);
         String text =
                 "ℹ️ PosbonOnlineBot qanday ishlaydi?\n\n"
-                        + "1️⃣ Passiv kuzatuv: bot guruhdagi e'lonlar barmoq izini (SimHash va"
-                        + " shifrlangan telefon imzosi) saqlaydi, lekin guruhga hech narsa"
-                        + " yozmaydi.\n"
-                        + "2️⃣ Dalil yig'ish: e'lon boshqa guruh/kanalga soniyalar ichida"
-                        + " ko'chirilsa (A1/A3), ommaviy kirish to'lqini (B1) yoki shubhali"
-                        + " profil havolasi (C1/C2) aniqlansa, xavf baholanadi.\n"
-                        + "3️⃣ Admin tasdig'i: faqat yuqori aniqlikdagi dalillar bilan admin"
-                        + " chatiga xabar yuboriladi — BAN, Kuzatish yoki Xato qarorini admin"
-                        + " o'zi tanlaydi.\n"
-                        + "4️⃣ Maxfiylik: telefon raqamlari shifrlanadi va loglarda maskalanadi.";
+                        + "1️⃣ Jim kuzatuv: bot guruhdagi yangi e'lonlar va kirishlarni kuzatadi,"
+                        + " lekin guruhga yozmaydi va oddiy a'zolarga xalaqit bermaydi.\n"
+                        + "2️⃣ Dalil yig'ish: e'lon boshqa guruhga soniyalar ichida ko'chirilsa,"
+                        + " ommaviy kirish to'lqini bo'lsa yoki profilda tashqi guruh havolasi"
+                        + " chiqsa, xavf baholanadi.\n"
+                        + "3️⃣ Sizning qaroringiz: shubhali akkaunt bo'yicha sizga aniq dalil bilan"
+                        + " xabar keladi — bloklash, kuzatish yoki oq ro'yxatga qo'shishni o'zingiz"
+                        + " tanlaysiz.\n"
+                        + "4️⃣ Maxfiylik: har bir guruh ma'lumoti alohida saqlanadi, telefon"
+                        + " raqamlari shifrlanadi.";
 
         List<List<NoticeButton>> buttons =
                 List.of(
@@ -536,8 +622,39 @@ public class AdminBotMenuService {
                                         "https://t.me/"
                                                 + botUsername
                                                 + "?startgroup=true&admin=restrict_members")),
+                        List.of(
+                                cb("❓ Savol-javob", PUBLIC_INFO, "faq"),
+                                cb("💎 Tariflar", PUBLIC_INFO, "plans")),
                         List.of(cb("⬅️ Orqaga", PUBLIC_INFO, "back")));
         return new View(text, buttons);
+    }
+
+    private View buildPublicFaqView() {
+        return new View(
+                FAQ_TEXT,
+                List.of(
+                        List.of(
+                                cb("💎 Tariflar", PUBLIC_INFO, "plans"),
+                                cb("📩 Buyurtma / Audit", PUBLIC_INFO, "lead:aud")),
+                        List.of(cb("⬅️ Orqaga", PUBLIC_INFO, "back"))));
+    }
+
+    private View buildPublicPricingView() {
+        List<List<NoticeButton>> rows = new ArrayList<>();
+        rows.add(
+                List.of(
+                        cb("📩 Premium so'rash", PUBLIC_INFO, "lead:prem"),
+                        cb("🔎 Guruh auditi", PUBLIC_INFO, "lead:aud")));
+        if (!properties.telegram().premiumContactUsername().isBlank()) {
+            rows.add(
+                    List.of(
+                            NoticeButton.link(
+                                    "💬 Bog'lanish",
+                                    "https://t.me/"
+                                            + properties.telegram().premiumContactUsername())));
+        }
+        rows.add(List.of(cb("⬅️ Orqaga", PUBLIC_INFO, "back")));
+        return new View(PRICING_TEXT, rows);
     }
 
     // =========================================================================
