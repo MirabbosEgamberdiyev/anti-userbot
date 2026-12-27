@@ -120,6 +120,112 @@ public class ClientBotMenuService {
         return !authorizationService.findActiveClientRoles(telegramUserId).isEmpty();
     }
 
+    public boolean hasPendingPrompt(long telegramUserId) {
+        ClientPrompt prompt = prompts.get(telegramUserId);
+        if (prompt == null) {
+            return false;
+        }
+        if (clock.instant().isAfter(prompt.expiresAt())) {
+            prompts.remove(telegramUserId);
+            return false;
+        }
+        return true;
+    }
+
+    /** Sends the client hub in OWNER preview mode (does not require a client_chat_roles row). */
+    void sendClientHubPreview(
+            long ownerUserId, ClientRoleType previewRole, NoticeButton roleSwitchButton) {
+        List<MonitoredChat> activeChats = listActiveChats();
+        if (activeChats.isEmpty()) {
+            notificationPort.sendToChat(
+                    ownerUserId,
+                    "🧪 Ko'rish rejimi: "
+                            + roleUz(previewRole)
+                            + "\n\nHozircha faol guruh/kanal yo'q. Mijoz ko'rinishini sinash uchun"
+                            + " avval guruhni faollashtiring.",
+                    List.of(List.of(roleSwitchButton)));
+            return;
+        }
+        MonitoredChat primary = activeChats.getFirst();
+        ClientChatRole syntheticRole = syntheticPreviewRole(primary.id(), ownerUserId, previewRole);
+        View view =
+                withPreviewBanner(
+                        buildHubView(primary, syntheticRole, activeChats.size() > 1),
+                        previewRole,
+                        roleSwitchButton);
+        notificationPort.sendToChat(ownerUserId, view.text(), view.buttons());
+    }
+
+    /** Renders the client hub into the current message in OWNER preview mode. */
+    void renderClientHubPreview(
+            TelegramCallbackReceivedEvent event,
+            ClientRoleType previewRole,
+            NoticeButton roleSwitchButton) {
+        long ownerUserId = event.fromTelegramUserId();
+        prompts.remove(ownerUserId);
+        List<MonitoredChat> activeChats = listActiveChats();
+        if (activeChats.isEmpty()) {
+            render(
+                    event,
+                    new View(
+                            "🧪 Ko'rish rejimi: "
+                                    + roleUz(previewRole)
+                                    + "\n\nHozircha faol guruh/kanal yo'q. Mijoz ko'rinishini"
+                                    + " sinash uchun avval guruhni faollashtiring.",
+                            List.of(List.of(roleSwitchButton))));
+            return;
+        }
+        MonitoredChat primary = activeChats.getFirst();
+        ClientChatRole syntheticRole = syntheticPreviewRole(primary.id(), ownerUserId, previewRole);
+        render(
+                event,
+                withPreviewBanner(
+                        buildHubView(primary, syntheticRole, activeChats.size() > 1),
+                        previewRole,
+                        roleSwitchButton));
+    }
+
+    /** Handles client hub callbacks in OWNER preview mode with the selected preview role. */
+    void handleClientCallbackPreview(
+            TelegramCallbackReceivedEvent event,
+            String payload,
+            ClientRoleType previewRole,
+            NoticeButton roleSwitchButton) {
+        List<MonitoredChat> activeChats = listActiveChats();
+        if (activeChats.isEmpty()) {
+            notificationPort.answerCallback(event.callbackQueryId(), "Faol guruh yo'q", true);
+            renderClientHubPreview(event, previewRole, roleSwitchButton);
+            return;
+        }
+        long userId = event.fromTelegramUserId();
+        List<ClientChatRole> syntheticRoles =
+                activeChats.stream()
+                        .map(c -> syntheticPreviewRole(c.id(), userId, previewRole))
+                        .toList();
+        dispatchClientCallback(event, payload, syntheticRoles, true, roleSwitchButton);
+    }
+
+    /** Handles pending client text prompts in OWNER preview mode. */
+    boolean handlePendingInputPreview(
+            AdminChatCommandEvent event,
+            ClientRoleType previewRole,
+            NoticeButton roleSwitchButton) {
+        if (previewRole != ClientRoleType.CLIENT_ADMIN) {
+            return false;
+        }
+        ClientPrompt prompt = prompts.get(event.actorTelegramUserId());
+        if (prompt == null) {
+            return false;
+        }
+        if (clock.instant().isAfter(prompt.expiresAt())) {
+            prompts.remove(event.actorTelegramUserId());
+            return false;
+        }
+        prompts.remove(event.actorTelegramUserId());
+        executePendingInput(event, prompt, roleSwitchButton);
+        return true;
+    }
+
     public void sendClientHub(long telegramUserId) {
         List<ClientChatRole> roles = authorizationService.findActiveClientRoles(telegramUserId);
         if (roles.isEmpty()) {
@@ -171,6 +277,12 @@ public class ClientBotMenuService {
                     event.chatId(), "⛔ Sizning bu guruhdagi boshqaruv ruxsatingiz bekor qilingan.");
             return true;
         }
+        executePendingInput(event, prompt, null);
+        return true;
+    }
+
+    private void executePendingInput(
+            AdminChatCommandEvent event, ClientPrompt prompt, NoticeButton roleSwitchButton) {
         String text = event.text() != null ? event.text().trim() : "";
         String actorName =
                 event.actorUsername() != null
@@ -181,7 +293,7 @@ public class ClientBotMenuService {
             case ADD_NOTE -> {
                 if (text.isBlank()) {
                     notificationPort.sendToChat(event.chatId(), "Izoh bo'sh bo'lishi mumkin emas.");
-                    return true;
+                    return;
                 }
                 memberDirectoryPort.addNote(
                         prompt.monitoredChatId(),
@@ -189,17 +301,22 @@ public class ClientBotMenuService {
                         event.actorTelegramUserId(),
                         actorName,
                         text);
+                List<List<NoticeButton>> rows = new ArrayList<>();
+                rows.add(
+                        List.of(
+                                cb(
+                                        "👤 A'zo kartochkasi",
+                                        "d:"
+                                                + shortId(prompt.monitoredChatId())
+                                                + ":"
+                                                + prompt.targetUserId())));
+                if (roleSwitchButton != null) {
+                    rows.add(List.of(roleSwitchButton));
+                }
                 notificationPort.sendToChat(
                         event.chatId(),
                         "✅ Izoh saqlandi (ID: " + prompt.targetUserId() + ").",
-                        List.of(
-                                List.of(
-                                        cb(
-                                                "👤 A'zo kartochkasi",
-                                                "d:"
-                                                        + shortId(prompt.monitoredChatId())
-                                                        + ":"
-                                                        + prompt.targetUserId()))));
+                        rows);
             }
             case ADD_SOURCE -> handleAddClientSource(event, prompt.monitoredChatId(), text);
             case SET_ALERT_CHAT -> {
@@ -212,21 +329,19 @@ public class ClientBotMenuService {
                             event.chatId(),
                             "Noto'g'ri chat ID. Raqamli ID yuboring yoki chatdan xabar forward"
                                     + " qiling.");
-                    return true;
+                    return;
                 }
                 monitoredChatPort.updateSettings(
                         prompt.monitoredChatId(), null, targetChat, null, null, Optional.empty());
+                List<List<NoticeButton>> rows = new ArrayList<>();
+                rows.add(List.of(cb("⬅️ Bosh menyu", "h:" + shortId(prompt.monitoredChatId()))));
+                if (roleSwitchButton != null) {
+                    rows.add(List.of(roleSwitchButton));
+                }
                 notificationPort.sendToChat(
-                        event.chatId(),
-                        "✅ Alert chati yangilandi: " + targetChat,
-                        List.of(
-                                List.of(
-                                        cb(
-                                                "⬅️ Bosh menyu",
-                                                "h:" + shortId(prompt.monitoredChatId())))));
+                        event.chatId(), "✅ Alert chati yangilandi: " + targetChat, rows);
             }
         }
-        return true;
     }
 
     public void handleClientCallback(TelegramCallbackReceivedEvent event, String payload) {
@@ -239,11 +354,21 @@ public class ClientBotMenuService {
                     true);
             return;
         }
+        dispatchClientCallback(event, payload, roles, false, null);
+    }
+
+    private void dispatchClientCallback(
+            TelegramCallbackReceivedEvent event,
+            String payload,
+            List<ClientChatRole> roles,
+            boolean previewMode,
+            NoticeButton roleSwitchButton) {
+        long userId = event.fromTelegramUserId();
         String[] seg = payload.split(":");
         String cmd = seg[0];
         if ("sw".equals(cmd)) {
             notificationPort.answerCallback(event.callbackQueryId(), "", false);
-            render(event, buildChatSwitcherView(roles));
+            render(event, withRoleSwitch(buildChatSwitcherView(roles), roleSwitchButton));
             return;
         }
         if ("q".equals(cmd)) {
@@ -252,7 +377,17 @@ public class ClientBotMenuService {
             ClientChatRole primary = roles.getFirst();
             monitoredChatPort
                     .findById(primary.monitoredChatId())
-                    .ifPresent(c -> render(event, buildHubView(c, primary, roles.size() > 1)));
+                    .ifPresent(
+                            c ->
+                                    render(
+                                            event,
+                                            previewMode
+                                                    ? withPreviewBanner(
+                                                            buildHubView(
+                                                                    c, primary, roles.size() > 1),
+                                                            primary.role(),
+                                                            roleSwitchButton)
+                                                    : buildHubView(c, primary, roles.size() > 1)));
             return;
         }
 
@@ -280,19 +415,26 @@ public class ClientBotMenuService {
             case "h" -> {
                 prompts.remove(userId);
                 notificationPort.answerCallback(event.callbackQueryId(), "Yangilandi", false);
-                render(event, buildHubView(chat, role, roles.size() > 1));
+                View hub = buildHubView(chat, role, roles.size() > 1);
+                render(
+                        event,
+                        previewMode ? withPreviewBanner(hub, role.role(), roleSwitchButton) : hub);
             }
             case "mem" -> {
                 String filter = seg.length >= 3 ? seg[2] : "ALL";
                 int page = seg.length >= 4 ? parseInt(seg[3], 0) : 0;
                 notificationPort.answerCallback(event.callbackQueryId(), "", false);
-                render(event, buildMembersView(chat, filter, page));
+                render(
+                        event,
+                        withRoleSwitch(buildMembersView(chat, filter, page), roleSwitchButton));
             }
             case "sus" -> {
                 String level = seg.length >= 3 ? seg[2] : "ALL";
                 int page = seg.length >= 4 ? parseInt(seg[3], 0) : 0;
                 notificationPort.answerCallback(event.callbackQueryId(), "", false);
-                render(event, buildSuspectsView(chat, level, page));
+                render(
+                        event,
+                        withRoleSwitch(buildSuspectsView(chat, level, page), roleSwitchButton));
             }
             case "d" -> {
                 Long tgId = seg.length >= 3 ? tryParseLong(seg[2]) : null;
@@ -301,33 +443,45 @@ public class ClientBotMenuService {
                     return;
                 }
                 notificationPort.answerCallback(event.callbackQueryId(), "", false);
-                render(event, buildMemberDetailView(chat, tgId, canWrite));
+                render(
+                        event,
+                        withRoleSwitch(
+                                buildMemberDetailView(chat, tgId, canWrite), roleSwitchButton));
             }
             case "st" -> {
                 int days = seg.length >= 3 ? parseInt(seg[2], 7) : 7;
                 notificationPort.answerCallback(event.callbackQueryId(), "", false);
-                render(event, buildStatsView(chat, days));
+                render(event, withRoleSwitch(buildStatsView(chat, days), roleSwitchButton));
             }
             case "dg" -> {
                 notificationPort.answerCallback(event.callbackQueryId(), "", false);
-                render(event, buildDigestView(chat));
+                render(event, withRoleSwitch(buildDigestView(chat), roleSwitchButton));
             }
             case "web" -> {
                 notificationPort.answerCallback(event.callbackQueryId(), "Kod yaratildi", false);
-                render(event, buildWebLoginView(userId, role.role(), chat.id()));
+                render(
+                        event,
+                        withRoleSwitch(
+                                buildWebLoginView(userId, role.role(), chat.id(), previewMode),
+                                roleSwitchButton));
             }
             case "faq" -> {
                 notificationPort.answerCallback(event.callbackQueryId(), "", false);
                 render(
                         event,
-                        new View(
-                                AdminBotMenuService.FAQ_TEXT,
-                                List.of(
+                        withRoleSwitch(
+                                new View(
+                                        AdminBotMenuService.FAQ_TEXT,
                                         List.of(
-                                                cb(
-                                                        "💎 Bepul va Premium",
-                                                        "plans:" + shortId(chat.id()))),
-                                        List.of(cb("⬅️ Bosh menyu", "h:" + shortId(chat.id()))))));
+                                                List.of(
+                                                        cb(
+                                                                "💎 Bepul va Premium",
+                                                                "plans:" + shortId(chat.id()))),
+                                                List.of(
+                                                        cb(
+                                                                "⬅️ Bosh menyu",
+                                                                "h:" + shortId(chat.id()))))),
+                                roleSwitchButton));
             }
             case "plans" -> {
                 notificationPort.answerCallback(event.callbackQueryId(), "", false);
@@ -347,12 +501,16 @@ public class ClientBotMenuService {
                                                             .premiumContactUsername())));
                 }
                 pRows.add(List.of(cb("⬅️ Bosh menyu", "h:" + shortId(chat.id()))));
-                render(event, new View(AdminBotMenuService.PRICING_TEXT, pRows));
+                render(
+                        event,
+                        withRoleSwitch(
+                                new View(AdminBotMenuService.PRICING_TEXT, pRows),
+                                roleSwitchButton));
             }
             case "lead" -> {
                 String kind =
                         seg.length >= 3 && "aud".equals(seg[2]) ? "Guruh auditi" : "Premium ulash";
-                if (!leadLimiter.tryAcquire(String.valueOf(userId))) {
+                if (!previewMode && !leadLimiter.tryAcquire(String.valueOf(userId))) {
                     notificationPort.answerCallback(
                             event.callbackQueryId(),
                             "Soatiga maksimal 2 ta so'rov yuborish mumkin",
@@ -366,6 +524,7 @@ public class ClientBotMenuService {
                 notificationPort.sendToAdminChat(
                         "📩 Yangi so'rov ("
                                 + kind
+                                + (previewMode ? " — sinov" : "")
                                 + ")\n\n"
                                 + "Mijoz: "
                                 + who
@@ -380,11 +539,17 @@ public class ClientBotMenuService {
                         event.callbackQueryId(), "So'rov yuborildi!", false);
                 render(
                         event,
-                        new View(
-                                "✅ So'rovingiz qabul qilindi!\n\nXizmat turi: "
-                                        + kind
-                                        + "\nTez orada siz bilan bog'lanamiz.",
-                                List.of(List.of(cb("⬅️ Bosh menyu", "h:" + shortId(chat.id()))))));
+                        withRoleSwitch(
+                                new View(
+                                        "✅ So'rovingiz qabul qilindi!\n\nXizmat turi: "
+                                                + kind
+                                                + "\nTez orada siz bilan bog'lanamiz.",
+                                        List.of(
+                                                List.of(
+                                                        cb(
+                                                                "⬅️ Bosh menyu",
+                                                                "h:" + shortId(chat.id()))))),
+                                roleSwitchButton));
             }
             case "src" -> {
                 if (!canWrite) {
@@ -398,16 +563,18 @@ public class ClientBotMenuService {
                             event.callbackQueryId(), "Manbani yuboring", false);
                     render(
                             event,
-                            new View(
-                                    "📡 Yangi tashqi manba qo'shish ("
-                                            + chat.title()
-                                            + ")\n\n"
-                                            + "@username, raqamli chatId (-100...) yuboring yoki"
-                                            + " o'sha kanaldan xabar forward qiling.",
-                                    List.of(List.of(cb("❌ Bekor qilish", "q")))));
+                            withRoleSwitch(
+                                    new View(
+                                            "📡 Yangi tashqi manba qo'shish ("
+                                                    + chat.title()
+                                                    + ")\n\n"
+                                                    + "@username, raqamli chatId (-100...) yuboring"
+                                                    + " yoki o'sha kanaldan xabar forward qiling.",
+                                            List.of(List.of(cb("❌ Bekor qilish", "q")))),
+                                    roleSwitchButton));
                 } else {
                     notificationPort.answerCallback(event.callbackQueryId(), "", false);
-                    render(event, buildSourcesView(chat));
+                    render(event, withRoleSwitch(buildSourcesView(chat), roleSwitchButton));
                 }
             }
             case "al" -> {
@@ -420,16 +587,18 @@ public class ClientBotMenuService {
                 notificationPort.answerCallback(event.callbackQueryId(), "Chat ID yuboring", false);
                 render(
                         event,
-                        new View(
-                                "🔔 Ogohlantirish chati ("
-                                        + chat.title()
-                                        + ")\n\nJoriy chat: "
-                                        + (chat.alertChatId() != null
-                                                ? chat.alertChatId()
-                                                : "o'zingiz")
-                                        + "\n\nYangi chat ID raqamini yuboring (o'zingizniki yoki"
-                                        + " boshqaruv guruhingizniki).",
-                                List.of(List.of(cb("❌ Bekor qilish", "q")))));
+                        withRoleSwitch(
+                                new View(
+                                        "🔔 Ogohlantirish chati ("
+                                                + chat.title()
+                                                + ")\n\nJoriy chat: "
+                                                + (chat.alertChatId() != null
+                                                        ? chat.alertChatId()
+                                                        : "o'zingiz")
+                                                + "\n\nYangi chat ID raqamini yuboring"
+                                                + " (o'zingizniki yoki boshqaruv guruhingizniki).",
+                                        List.of(List.of(cb("❌ Bekor qilish", "q")))),
+                                roleSwitchButton));
             }
             case "nt" -> {
                 if (!canWrite || seg.length < 3) {
@@ -444,11 +613,13 @@ public class ClientBotMenuService {
                 notificationPort.answerCallback(event.callbackQueryId(), "Izoh yozing", false);
                 render(
                         event,
-                        new View(
-                                "📝 Admin izohi qo'shish (Telegram ID: "
-                                        + tgId
-                                        + ")\n\nIzoh matnini yuboring (max 500 belgi):",
-                                List.of(List.of(cb("❌ Bekor qilish", "q")))));
+                        withRoleSwitch(
+                                new View(
+                                        "📝 Admin izohi qo'shish (Telegram ID: "
+                                                + tgId
+                                                + ")\n\nIzoh matnini yuboring (max 500 belgi):",
+                                        List.of(List.of(cb("❌ Bekor qilish", "q")))),
+                                roleSwitchButton));
             }
             case "a" -> {
                 // a:<shortChat>:<code:B|U|M1|M24|M168|UM|K|W|F>:<tgId>
@@ -463,32 +634,37 @@ public class ClientBotMenuService {
                     return;
                 }
                 if ("W".equals(code) || "F".equals(code)) {
-                    runClientModeration(event, chat, code, tgId);
+                    runClientModeration(event, chat, code, tgId, previewMode, roleSwitchButton);
                     return;
                 }
                 notificationPort.answerCallback(event.callbackQueryId(), "", false);
                 render(
                         event,
-                        new View(
-                                "⚠️ Amalni tasdiqlang: "
-                                        + describeCode(code)
-                                        + "\nGuruh: "
-                                        + chat.title()
-                                        + "\nTelegram ID: "
-                                        + tgId,
-                                List.of(
+                        withRoleSwitch(
+                                new View(
+                                        "⚠️ Amalni tasdiqlang: "
+                                                + describeCode(code)
+                                                + "\nGuruh: "
+                                                + chat.title()
+                                                + "\nTelegram ID: "
+                                                + tgId,
                                         List.of(
-                                                cb(
-                                                        "✅ Ha, bajarish",
-                                                        "ok:"
-                                                                + shortId(chat.id())
-                                                                + ":"
-                                                                + code
-                                                                + ":"
-                                                                + tgId),
-                                                cb(
-                                                        "❌ Bekor qilish",
-                                                        "d:" + shortId(chat.id()) + ":" + tgId)))));
+                                                List.of(
+                                                        cb(
+                                                                "✅ Ha, bajarish",
+                                                                "ok:"
+                                                                        + shortId(chat.id())
+                                                                        + ":"
+                                                                        + code
+                                                                        + ":"
+                                                                        + tgId),
+                                                        cb(
+                                                                "❌ Bekor qilish",
+                                                                "d:"
+                                                                        + shortId(chat.id())
+                                                                        + ":"
+                                                                        + tgId)))),
+                                roleSwitchButton));
             }
             case "ok" -> {
                 if (!canWrite || seg.length < 4) {
@@ -497,7 +673,7 @@ public class ClientBotMenuService {
                 }
                 Long tgId = tryParseLong(seg[3]);
                 if (tgId != null) {
-                    runClientModeration(event, chat, seg[2], tgId);
+                    runClientModeration(event, chat, seg[2], tgId, previewMode, roleSwitchButton);
                 }
             }
             default -> notificationPort.answerCallback(event.callbackQueryId(), "", false);
@@ -505,7 +681,12 @@ public class ClientBotMenuService {
     }
 
     private void runClientModeration(
-            TelegramCallbackReceivedEvent event, MonitoredChat chat, String code, long tgId) {
+            TelegramCallbackReceivedEvent event,
+            MonitoredChat chat,
+            String code,
+            long tgId,
+            boolean previewMode,
+            NoticeButton roleSwitchButton) {
         DecisionAction action;
         Integer durationHours = null;
         switch (code) {
@@ -547,8 +728,10 @@ public class ClientBotMenuService {
                                     durationHours,
                                     event.fromTelegramUserId(),
                                     actor,
-                                    "CLIENT_ADMIN",
-                                    "Mijoz Bot menyusi orqali",
+                                    previewMode ? "OWNER" : "CLIENT_ADMIN",
+                                    previewMode
+                                            ? "OWNER sinov rejimi (CLIENT_ADMIN)"
+                                            : "Mijoz Bot menyusi orqali",
                                     false));
             notificationPort.answerCallback(event.callbackQueryId(), res.message(), !res.applied());
         } catch (RuntimeException ex) {
@@ -556,7 +739,7 @@ public class ClientBotMenuService {
             notificationPort.answerCallback(
                     event.callbackQueryId(), "Bajarilmadi: " + ex.getMessage(), true);
         }
-        render(event, buildMemberDetailView(chat, tgId, true));
+        render(event, withRoleSwitch(buildMemberDetailView(chat, tgId, true), roleSwitchButton));
     }
 
     private void handleAddClientSource(
@@ -1049,6 +1232,11 @@ public class ClientBotMenuService {
     }
 
     private View buildWebLoginView(long userId, ClientRoleType role, UUID chatId) {
+        return buildWebLoginView(userId, role, chatId, false);
+    }
+
+    private View buildWebLoginView(
+            long userId, ClientRoleType role, UUID chatId, boolean previewMode) {
         IssuedCode issued = authService.issueOneTimeCode(userId, role.name());
         String base = properties.telegram().adminPanelBaseUrl();
         boolean isHttps = isPublicHttps(base);
@@ -1060,6 +1248,11 @@ public class ClientBotMenuService {
                                         + base.trim()
                                         + "\nℹ️ Xavfsiz domen ulangach ochish tugmasi chiqadi."
                                 : "\nManzil: /admin/");
+        String previewLine =
+                previewMode
+                        ? "\nℹ️ Sinov rejimi: Web panelda ko'rish uchun OWNER sifatida guruhga"
+                                + " o'zingizni mijoz qilib biriktiring."
+                        : "";
         List<List<NoticeButton>> rows = new ArrayList<>();
         if (isHttps) {
             rows.add(List.of(NoticeButton.link("🌐 Web Panelni ochish", base.trim())));
@@ -1074,8 +1267,52 @@ public class ClientBotMenuService {
                         + "\nAmal qilish muddati: "
                         + properties.ops().loginCodeTtlMinutes()
                         + " daqiqa"
-                        + addrLine,
+                        + addrLine
+                        + previewLine,
                 rows);
+    }
+
+    private List<MonitoredChat> listActiveChats() {
+        if (monitoredChatPort == null) {
+            return List.of();
+        }
+        return monitoredChatPort.listByStatus(
+                uz.chustpop.antiuserbot.monitoring.domain.MonitoredChatStatus.ACTIVE);
+    }
+
+    private ClientChatRole syntheticPreviewRole(
+            UUID chatId, long ownerUserId, ClientRoleType role) {
+        Instant now = clock.instant();
+        return new ClientChatRole(
+                UUID.nameUUIDFromBytes(
+                        ("preview:" + chatId + ":" + ownerUserId + ":" + role.name())
+                                .getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                chatId,
+                ownerUserId,
+                null,
+                null,
+                role,
+                uz.chustpop.antiuserbot.admin.domain.ClientRoleStatus.ACTIVE,
+                ownerUserId,
+                null,
+                now,
+                now,
+                0L);
+    }
+
+    private static View withPreviewBanner(
+            View view, ClientRoleType role, NoticeButton roleSwitchButton) {
+        String banner = "🧪 Ko'rish rejimi: " + roleUz(role) + " (" + role.name() + ")\n\n";
+        return withRoleSwitch(new View(banner + view.text(), view.buttons()), roleSwitchButton);
+    }
+
+    private static View withRoleSwitch(View view, NoticeButton roleSwitchButton) {
+        if (roleSwitchButton == null) {
+            return view;
+        }
+        List<List<NoticeButton>> rows = new ArrayList<>(view.buttons());
+        rows.add(List.of(roleSwitchButton));
+        return new View(view.text(), rows);
     }
 
     private void render(TelegramCallbackReceivedEvent event, View view) {

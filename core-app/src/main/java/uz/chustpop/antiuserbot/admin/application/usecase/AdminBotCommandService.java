@@ -14,6 +14,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import uz.chustpop.antiuserbot.admin.application.usecase.AdminAuthService.IssuedCode;
+import uz.chustpop.antiuserbot.admin.application.usecase.AdminBotMenuService.PreviewRole;
+import uz.chustpop.antiuserbot.admin.domain.ClientRoleType;
 import uz.chustpop.antiuserbot.alerting.application.port.in.AdminNotificationPort;
 import uz.chustpop.antiuserbot.alerting.application.port.in.AdminNotificationPort.OutboxSnapshot;
 import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort;
@@ -136,6 +138,17 @@ public class AdminBotCommandService {
         if (!isSlash) {
             if (inAdminChat && configuredAdmin) {
                 try {
+                    long actorId = event.actorTelegramUserId();
+                    if (menuService.isRealOwner(actorId)
+                            && menuService.previewRole(actorId) == PreviewRole.CLIENT_ADMIN
+                            && clientMenuService != null
+                            && clientMenuService.hasPendingPrompt(actorId)) {
+                        clientMenuService.handlePendingInputPreview(
+                                event,
+                                ClientRoleType.CLIENT_ADMIN,
+                                menuService.roleSwitchButton(actorId));
+                        return;
+                    }
                     menuService.handlePendingInput(event);
                 } catch (RuntimeException ex) {
                     log.warn("Admin prompt input failed: {}", LogSanitizer.describe(ex));
@@ -185,6 +198,9 @@ public class AdminBotCommandService {
             return;
         }
         menuService.cancelPrompt(event.chatId(), event.actorTelegramUserId());
+        if (clientMenuService != null) {
+            clientMenuService.cancelPrompt(event.actorTelegramUserId());
+        }
         try {
             boolean shouldAuditOk = dispatchCommand(command, parts, event);
             if (shouldAuditOk) {
@@ -202,9 +218,8 @@ public class AdminBotCommandService {
 
     private boolean dispatchCommand(String command, String[] parts, AdminChatCommandEvent event) {
         switch (command) {
-            case "/start", "/menu" -> menuService.sendAdminHub(event.actorTelegramUserId());
+            case "/start", "/menu", "/cancel" -> sendHomeForActor(event.actorTelegramUserId());
             case "/status" -> menuService.sendStatusCard(event.actorTelegramUserId());
-            case "/cancel" -> menuService.sendAdminHub(event.actorTelegramUserId());
             case "/help" -> menuService.sendHelpCard();
             case "/group" -> menuService.sendGroupCard();
             case "/set_group" ->
@@ -333,16 +348,47 @@ public class AdminBotCommandService {
             return;
         }
         AdminCallback cb = verifiedOpt.get();
+        if (cb.action() == AdminBotMenuService.ROLE_SWITCH) {
+            long userId = event.fromTelegramUserId();
+            boolean allowedChat =
+                    event.chatId() == properties.telegram().adminChatId()
+                            || event.chatId() == userId;
+            if (!allowedChat || !menuService.isRealOwner(userId)) {
+                notificationPort.answerCallback(event.callbackQueryId(), "Ruxsat yo'q", true);
+                return;
+            }
+            handleRoleSwitchCallback(event, cb.payload());
+            return;
+        }
         if (cb.action() == AdminBotMenuService.PUBLIC_INFO
-                && event.chatId() == event.fromTelegramUserId()) {
+                && (event.chatId() == event.fromTelegramUserId()
+                        || (event.chatId() == properties.telegram().adminChatId()
+                                && menuService.isRealOwner(event.fromTelegramUserId())))) {
             menuService.handlePublicCallback(event, cb);
             return;
         }
         if (cb.action() == ClientBotMenuService.CLIENT_HUB
-                && event.chatId() == event.fromTelegramUserId()
-                && clientMenuService != null) {
-            clientMenuService.handleClientCallback(event, cb.payload());
-            return;
+                && clientMenuService != null
+                && (event.chatId() == event.fromTelegramUserId()
+                        || (event.chatId() == properties.telegram().adminChatId()
+                                && menuService.isRealOwner(event.fromTelegramUserId())))) {
+            long userId = event.fromTelegramUserId();
+            if (menuService.isRealOwner(userId)) {
+                PreviewRole preview = menuService.previewRole(userId);
+                if (preview == PreviewRole.CLIENT_ADMIN || preview == PreviewRole.CLIENT_VIEWER) {
+                    ClientRoleType clientRole =
+                            preview == PreviewRole.CLIENT_ADMIN
+                                    ? ClientRoleType.CLIENT_ADMIN
+                                    : ClientRoleType.CLIENT_VIEWER;
+                    clientMenuService.handleClientCallbackPreview(
+                            event, cb.payload(), clientRole, menuService.roleSwitchButton(userId));
+                    return;
+                }
+            }
+            if (event.chatId() == event.fromTelegramUserId()) {
+                clientMenuService.handleClientCallback(event, cb.payload());
+                return;
+            }
         }
         if (event.chatId() != properties.telegram().adminChatId()
                 || !settingsProvider
@@ -400,6 +446,79 @@ public class AdminBotCommandService {
     private boolean watchesABasicGroup() {
         long watched = monitoredGroupProvider.monitoredGroupId();
         return watched < 0L && watched > SUPERGROUP_ID_LIMIT;
+    }
+
+    private void sendHomeForActor(long actorId) {
+        if (menuService.isRealOwner(actorId)) {
+            PreviewRole preview = menuService.previewRole(actorId);
+            switch (preview) {
+                case PUBLIC -> menuService.sendPublicWelcome(actorId);
+                case CLIENT_ADMIN, CLIENT_VIEWER -> {
+                    ClientRoleType clientRole =
+                            preview == PreviewRole.CLIENT_ADMIN
+                                    ? ClientRoleType.CLIENT_ADMIN
+                                    : ClientRoleType.CLIENT_VIEWER;
+                    if (clientMenuService != null) {
+                        clientMenuService.sendClientHubPreview(
+                                actorId, clientRole, menuService.roleSwitchButton(actorId));
+                    } else {
+                        menuService.sendAdminHub(actorId);
+                    }
+                }
+                case OWNER, ADMIN -> menuService.sendAdminHub(actorId);
+            }
+            return;
+        }
+        menuService.sendAdminHub(actorId);
+    }
+
+    private void handleRoleSwitchCallback(TelegramCallbackReceivedEvent event, String payload) {
+        long userId = event.fromTelegramUserId();
+        String cmd = payload != null ? payload : "menu";
+        if ("menu".equals(cmd)) {
+            notificationPort.answerCallback(event.callbackQueryId(), "", false);
+            menuService.renderRoleSwitcherIntoMessage(event);
+            return;
+        }
+        if (cmd.startsWith("set:")) {
+            Optional<PreviewRole> parsed = AdminBotMenuService.parsePreviewRole(cmd.substring(4));
+            if (parsed.isEmpty()) {
+                notificationPort.answerCallback(event.callbackQueryId(), "Noma'lum rol", true);
+                return;
+            }
+            PreviewRole target = parsed.get();
+            menuService.setPreviewRole(userId, target);
+            menuService.cancelPrompt(event.chatId(), userId);
+            if (clientMenuService != null) {
+                clientMenuService.cancelPrompt(userId);
+            }
+            notificationPort.answerCallback(
+                    event.callbackQueryId(), "Rol: " + target.shortLabel, false);
+            renderPreviewHome(event, target);
+            return;
+        }
+        notificationPort.answerCallback(event.callbackQueryId(), "", false);
+        renderPreviewHome(event, menuService.previewRole(userId));
+    }
+
+    private void renderPreviewHome(TelegramCallbackReceivedEvent event, PreviewRole target) {
+        long userId = event.fromTelegramUserId();
+        switch (target) {
+            case PUBLIC -> menuService.renderPublicWelcomeIntoMessage(event);
+            case CLIENT_ADMIN, CLIENT_VIEWER -> {
+                ClientRoleType clientRole =
+                        target == PreviewRole.CLIENT_ADMIN
+                                ? ClientRoleType.CLIENT_ADMIN
+                                : ClientRoleType.CLIENT_VIEWER;
+                if (clientMenuService != null) {
+                    clientMenuService.renderClientHubPreview(
+                            event, clientRole, menuService.roleSwitchButton(userId));
+                } else {
+                    menuService.renderHomeIntoMessage(event);
+                }
+            }
+            case OWNER, ADMIN -> menuService.renderHomeIntoMessage(event);
+        }
     }
 
     private void auditCommand(

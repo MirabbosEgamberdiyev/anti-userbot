@@ -85,6 +85,23 @@ public class AdminBotMenuService {
     static final char MENU_TENANTS = 'O';
     static final char PUBLIC_INFO = 'I';
     static final char PROMPT_CANCEL = 'Q';
+    static final char ROLE_SWITCH = 'V';
+
+    enum PreviewRole {
+        OWNER("OWNER", "👑 OWNER"),
+        ADMIN("ADMIN", "🛡 ADMIN"),
+        CLIENT_ADMIN("Boshqaruvchi", "💼 Boshqaruvchi (CLIENT_ADMIN)"),
+        CLIENT_VIEWER("Kuzatuvchi", "👁 Kuzatuvchi (CLIENT_VIEWER)"),
+        PUBLIC("Oddiy", "👤 Oddiy foydalanuvchi (PUBLIC)");
+
+        final String shortLabel;
+        final String fullLabel;
+
+        PreviewRole(String shortLabel, String fullLabel) {
+            this.shortLabel = shortLabel;
+            this.fullLabel = fullLabel;
+        }
+    }
 
     static final String FAQ_TEXT =
             "❓ Ko'p so'raladigan savollar (FAQ)\n\n"
@@ -158,6 +175,7 @@ public class AdminBotMenuService {
     private final Clock clock;
 
     private final Map<PromptKey, PendingPrompt> pendingPrompts = new ConcurrentHashMap<>();
+    private final Map<Long, PreviewRole> previewRoles = new ConcurrentHashMap<>();
     private final uz.chustpop.antiuserbot.shared.domain.SlidingWindowRateLimiter leadLimiter;
 
     public AdminBotMenuService(
@@ -278,10 +296,118 @@ public class AdminBotMenuService {
         notificationPort.sendToAdminChat(view.text(), view.buttons());
     }
 
+    /** True only for real configured OWNER IDs (never affected by preview role). */
+    boolean isRealOwner(long actorId) {
+        return settingsProvider.configuredOwnerTelegramIds().contains(actorId);
+    }
+
+    /** Returns the active preview role for a real OWNER, always {@code OWNER} for others. */
+    PreviewRole previewRole(long actorId) {
+        if (!isRealOwner(actorId)) {
+            return PreviewRole.OWNER;
+        }
+        return previewRoles.getOrDefault(actorId, PreviewRole.OWNER);
+    }
+
+    /** True when the actor is a real OWNER currently viewing the full OWNER role. */
+    boolean isEffectiveOwner(long actorId) {
+        return isRealOwner(actorId) && previewRole(actorId) == PreviewRole.OWNER;
+    }
+
+    /** Updates the preview role exclusively for a real OWNER. */
+    void setPreviewRole(long actorId, PreviewRole role) {
+        if (!isRealOwner(actorId) || role == null) {
+            return;
+        }
+        if (role == PreviewRole.OWNER) {
+            previewRoles.remove(actorId);
+        } else {
+            previewRoles.put(actorId, role);
+        }
+    }
+
+    /** Parses a role name safely for {@link #ROLE_SWITCH} callbacks. */
+    static Optional<PreviewRole> parsePreviewRole(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(PreviewRole.valueOf(raw.trim().toUpperCase(Locale.ROOT)));
+        } catch (IllegalArgumentException ex) {
+            return Optional.empty();
+        }
+    }
+
+    /** Builds the bottom role-switch button (only meaningful for a real OWNER). */
+    NoticeButton roleSwitchButton(long actorId) {
+        PreviewRole current = previewRole(actorId);
+        return cb("🎭 Rol: " + current.shortLabel + " ▾", ROLE_SWITCH, "menu");
+    }
+
+    /** Renders the OWNER-only role switcher screen into the current message. */
+    void renderRoleSwitcherIntoMessage(TelegramCallbackReceivedEvent event) {
+        long actorId = event.fromTelegramUserId();
+        clearPrompt(event.chatId(), actorId);
+        renderEdited(event, buildRoleSwitcherView(actorId));
+    }
+
+    private View buildRoleSwitcherView(long actorId) {
+        PreviewRole current = previewRole(actorId);
+        String text =
+                "🎭 Rolni almashtirish (Faqat OWNER)\n\n"
+                        + "Joriy ko'rinish: "
+                        + current.fullLabel
+                        + "\n\n"
+                        + "Botni qaysi rol sifatida tekshirmoqchisiz?\n"
+                        + "(Haqiqiy OWNER ruxsatingiz saqlanadi — istalgan payt qaytishingiz"
+                        + " mumkin.)";
+        List<List<NoticeButton>> rows =
+                List.of(
+                        List.of(
+                                cb(
+                                        markActive("👑 OWNER", current == PreviewRole.OWNER),
+                                        ROLE_SWITCH,
+                                        "set:OWNER"),
+                                cb(
+                                        markActive("🛡 ADMIN", current == PreviewRole.ADMIN),
+                                        ROLE_SWITCH,
+                                        "set:ADMIN")),
+                        List.of(
+                                cb(
+                                        markActive(
+                                                "💼 Boshqaruvchi (CLIENT_ADMIN)",
+                                                current == PreviewRole.CLIENT_ADMIN),
+                                        ROLE_SWITCH,
+                                        "set:CLIENT_ADMIN")),
+                        List.of(
+                                cb(
+                                        markActive(
+                                                "👁 Kuzatuvchi (CLIENT_VIEWER)",
+                                                current == PreviewRole.CLIENT_VIEWER),
+                                        ROLE_SWITCH,
+                                        "set:CLIENT_VIEWER")),
+                        List.of(
+                                cb(
+                                        markActive(
+                                                "👤 Oddiy foydalanuvchi (PUBLIC)",
+                                                current == PreviewRole.PUBLIC),
+                                        ROLE_SWITCH,
+                                        "set:PUBLIC")),
+                        List.of(cb("⬅️ Hozirgi menyuga qaytish", ROLE_SWITCH, "back")));
+        return new View(text, rows);
+    }
+
     /** Sends the public welcome & onboarding card for non-admin users in private chat. */
     public void sendPublicWelcome(long chatId) {
-        View view = buildPublicWelcomeView();
+        View view = buildPublicWelcomeView(chatId);
         notificationPort.sendToChat(chatId, view.text(), view.buttons());
+    }
+
+    /** Renders the public welcome view into the current message (for OWNER role preview). */
+    void renderPublicWelcomeIntoMessage(TelegramCallbackReceivedEvent event) {
+        clearPrompt(event.chatId(), event.fromTelegramUserId());
+        View view = buildPublicWelcomeView(event.fromTelegramUserId());
+        renderEdited(event, view);
     }
 
     /** Handles public onboarding info callbacks ({@code I}) in private chats without admin data. */
@@ -290,9 +416,10 @@ public class AdminBotMenuService {
             return false;
         }
         String payload = cb.payload() != null ? cb.payload() : "back";
+        long userId = event.fromTelegramUserId();
+        boolean ownerPreview = isRealOwner(userId) && previewRole(userId) == PreviewRole.PUBLIC;
         if ("lead:prem".equals(payload) || "lead:aud".equals(payload)) {
-            long userId = event.fromTelegramUserId();
-            if (!leadLimiter.tryAcquire(String.valueOf(userId))) {
+            if (!ownerPreview && !leadLimiter.tryAcquire(String.valueOf(userId))) {
                 notificationPort.answerCallback(
                         event.callbackQueryId(),
                         "Soatiga maksimal 2 ta so'rov yuborish mumkin",
@@ -307,6 +434,7 @@ public class AdminBotMenuService {
             notificationPort.sendToAdminChat(
                     "📩 Yangi mijoz so'rovi ("
                             + kind
+                            + (ownerPreview ? " — sinov" : "")
                             + ")\n\n"
                             + "Foydalanuvchi: "
                             + who
@@ -314,22 +442,27 @@ public class AdminBotMenuService {
                             + userId);
             notificationPort.answerCallback(
                     event.callbackQueryId(), "So'rovingiz qabul qilindi!", false);
+            List<List<NoticeButton>> rows = new ArrayList<>();
+            rows.add(List.of(cb("⬅️ Bosh sahifa", PUBLIC_INFO, "back")));
+            if (ownerPreview) {
+                rows.add(List.of(roleSwitchButton(userId)));
+            }
             notificationPort.editChatMessage(
                     event.chatId(),
                     event.messageId(),
                     "✅ So'rovingiz qabul qilindi!\n\nXizmat turi: "
                             + kind
                             + "\nTez orada siz bilan bog'lanamiz.",
-                    List.of(List.of(cb("⬅️ Bosh sahifa", PUBLIC_INFO, "back"))));
+                    rows);
             return true;
         }
         notificationPort.answerCallback(event.callbackQueryId(), "", false);
         View view =
                 switch (payload) {
-                    case "how" -> buildPublicHowItWorksView();
-                    case "faq" -> buildPublicFaqView();
-                    case "plans" -> buildPublicPricingView();
-                    default -> buildPublicWelcomeView();
+                    case "how" -> buildPublicHowItWorksView(userId);
+                    case "faq" -> buildPublicFaqView(userId);
+                    case "plans" -> buildPublicPricingView(userId);
+                    default -> buildPublicWelcomeView(userId);
                 };
         notificationPort.editChatMessage(
                 event.chatId(), event.messageId(), view.text(), view.buttons());
@@ -489,49 +622,29 @@ public class AdminBotMenuService {
         DetectionStats stats24h = detectionQueryPort.getStats(now.minus(Duration.ofHours(24)), now);
         DetectionStats stats7d = detectionQueryPort.getStats(now.minus(Duration.ofDays(7)), now);
 
-        String text =
-                "🛡 PosbonOnlineBot (Anti-Userbot) — Boshqaruv Markazi\n"
-                        + "Admin ID: "
-                        + actorId
-                        + " | Rejim: "
-                        + (properties.telegram().pollingEnabled() ? "POLLING" : "WEBHOOK")
-                        + "\n\n"
-                        + groupLine
-                        + "\n📡 Tashqi faol manbalar: "
-                        + activeSources
-                        + " ta\n"
-                        + "🔌 "
-                        + workerLine
-                        + "\n📬 Outbox navbat: "
-                        + outbox.pending()
-                        + " kutilmoqda · "
-                        + outbox.failedLast24h()
-                        + " xato (24 soat)\n\n"
-                        + "📊 24 soat: "
-                        + stats24h.alertsTotal()
-                        + " alert ("
-                        + stats24h.criticalAlerts()
-                        + " CRIT, "
-                        + stats24h.highAlerts()
-                        + " HIGH) · "
-                        + stats24h.bansCount()
-                        + " BAN\n"
-                        + "📈 7 kun: "
-                        + stats7d.alertsTotal()
-                        + " alert · "
-                        + stats7d.bansCount()
-                        + " BAN · "
-                        + stats7d.falsePositivesCount()
-                        + " Xato\n\n"
-                        + "Bo'limni tanlang:";
-
-        boolean isOwner = settingsProvider.configuredOwnerTelegramIds().contains(actorId);
+        boolean realOwner = isRealOwner(actorId);
+        PreviewRole activePreview = previewRole(actorId);
+        boolean isOwner = realOwner && activePreview == PreviewRole.OWNER;
+        String previewBanner =
+                realOwner && activePreview != PreviewRole.OWNER
+                        ? "🧪 Ko'rish rejimi: " + activePreview.fullLabel + "\n"
+                        : "";
         int pendingCount =
                 (isOwner && monitoredChatPort != null)
                         ? monitoredChatPort
                                 .listByStatus(MonitoredChatStatus.PENDING_APPROVAL)
                                 .size()
                         : 0;
+        String text =
+                previewBanner
+                        + hubTextBody(
+                                actorId,
+                                groupLine,
+                                workerLine,
+                                activeSources,
+                                outbox,
+                                stats24h,
+                                stats7d);
         List<List<NoticeButton>> buttons = new ArrayList<>();
         if (isOwner && monitoredChatPort != null) {
             buttons.add(
@@ -560,13 +673,62 @@ public class AdminBotMenuService {
                         cb("⚙️ Sozlamalar", MENU_SETTINGS, "view"),
                         cb("❓ Yo'riqnoma", MENU_HELP, "admin"),
                         cb("🔄 Yangilash", MENU_HOME, "home")));
+        if (realOwner) {
+            buttons.add(List.of(roleSwitchButton(actorId)));
+        }
         return new View(text, buttons);
     }
 
-    private View buildPublicWelcomeView() {
+    private String hubTextBody(
+            long actorId,
+            String groupLine,
+            String workerLine,
+            int activeSources,
+            OutboxSnapshot outbox,
+            DetectionStats stats24h,
+            DetectionStats stats7d) {
+        return "🛡 PosbonOnlineBot (Anti-Userbot) — Boshqaruv Markazi\n"
+                + "Admin ID: "
+                + actorId
+                + " | Rejim: "
+                + (properties.telegram().pollingEnabled() ? "POLLING" : "WEBHOOK")
+                + "\n\n"
+                + groupLine
+                + "\n📡 Tashqi faol manbalar: "
+                + activeSources
+                + " ta\n"
+                + "🔌 "
+                + workerLine
+                + "\n📬 Outbox navbat: "
+                + outbox.pending()
+                + " kutilmoqda · "
+                + outbox.failedLast24h()
+                + " xato (24 soat)\n\n"
+                + "📊 24 soat: "
+                + stats24h.alertsTotal()
+                + " alert ("
+                + stats24h.criticalAlerts()
+                + " CRIT, "
+                + stats24h.highAlerts()
+                + " HIGH) · "
+                + stats24h.bansCount()
+                + " BAN\n"
+                + "📈 7 kun: "
+                + stats7d.alertsTotal()
+                + " alert · "
+                + stats7d.bansCount()
+                + " BAN · "
+                + stats7d.falsePositivesCount()
+                + " Xato\n\n"
+                + "Bo'limni tanlang:";
+    }
+
+    private View buildPublicWelcomeView(long actorId) {
+        boolean ownerPreview = isRealOwner(actorId) && previewRole(actorId) == PreviewRole.PUBLIC;
         String botUsername = groupAccessPort.botUsername().orElse(DEFAULT_BOT_USERNAME);
         String text =
-                "🛡 PosbonOnlineBot — Guruh va Kanallar Himoyachisi\n\n"
+                (ownerPreview ? "🧪 Ko'rish rejimi: Oddiy foydalanuvchi (PUBLIC)\n\n" : "")
+                        + "🛡 PosbonOnlineBot — Guruh va Kanallar Himoyachisi\n\n"
                         + "Guruh va kanalingizni e'lon o'g'rilari va userbotlardan 24/7 himoya"
                         + " qilamiz.\n\n"
                         + "• Guruhga yozmaydi va xabar o'chirmaydi\n"
@@ -577,29 +739,35 @@ public class AdminBotMenuService {
                         + "2) Biz kuzatuvni yoqamiz\n"
                         + "3) Aniq dalilli ogohlantirish olasiz";
 
-        List<List<NoticeButton>> buttons =
+        List<List<NoticeButton>> buttons = new ArrayList<>();
+        buttons.add(
                 List.of(
-                        List.of(
-                                NoticeButton.link(
-                                        "➕ Guruhga qo'shish",
-                                        "https://t.me/"
-                                                + botUsername
-                                                + "?startgroup=true&admin=restrict_members"),
-                                NoticeButton.link(
-                                        "➕ Kanalga qo'shish",
-                                        "https://t.me/"
-                                                + botUsername
-                                                + "?startchannel=true&admin=restrict_members")),
-                        List.of(
-                                cb("ℹ️ Qanday ishlaydi?", PUBLIC_INFO, "how"),
-                                cb("❓ Savol-javob (FAQ)", PUBLIC_INFO, "faq")),
-                        List.of(
-                                cb("💎 Bepul va Premium", PUBLIC_INFO, "plans"),
-                                cb("📩 Buyurtma / Audit", PUBLIC_INFO, "lead:aud")));
+                        NoticeButton.link(
+                                "➕ Guruhga qo'shish",
+                                "https://t.me/"
+                                        + botUsername
+                                        + "?startgroup=true&admin=restrict_members"),
+                        NoticeButton.link(
+                                "➕ Kanalga qo'shish",
+                                "https://t.me/"
+                                        + botUsername
+                                        + "?startchannel=true&admin=restrict_members")));
+        buttons.add(
+                List.of(
+                        cb("ℹ️ Qanday ishlaydi?", PUBLIC_INFO, "how"),
+                        cb("❓ Savol-javob (FAQ)", PUBLIC_INFO, "faq")));
+        buttons.add(
+                List.of(
+                        cb("💎 Bepul va Premium", PUBLIC_INFO, "plans"),
+                        cb("📩 Buyurtma / Audit", PUBLIC_INFO, "lead:aud")));
+        if (ownerPreview) {
+            buttons.add(List.of(roleSwitchButton(actorId)));
+        }
         return new View(text, buttons);
     }
 
-    private View buildPublicHowItWorksView() {
+    private View buildPublicHowItWorksView(long actorId) {
+        boolean ownerPreview = isRealOwner(actorId) && previewRole(actorId) == PreviewRole.PUBLIC;
         String botUsername = groupAccessPort.botUsername().orElse(DEFAULT_BOT_USERNAME);
         String text =
                 "ℹ️ PosbonOnlineBot qanday ishlaydi?\n\n"
@@ -614,32 +782,41 @@ public class AdminBotMenuService {
                         + "4️⃣ Maxfiylik: har bir guruh ma'lumoti alohida saqlanadi, telefon"
                         + " raqamlari shifrlanadi.";
 
-        List<List<NoticeButton>> buttons =
+        List<List<NoticeButton>> buttons = new ArrayList<>();
+        buttons.add(
                 List.of(
-                        List.of(
-                                NoticeButton.link(
-                                        "➕ Guruhga qo'shish",
-                                        "https://t.me/"
-                                                + botUsername
-                                                + "?startgroup=true&admin=restrict_members")),
-                        List.of(
-                                cb("❓ Savol-javob", PUBLIC_INFO, "faq"),
-                                cb("💎 Tariflar", PUBLIC_INFO, "plans")),
-                        List.of(cb("⬅️ Orqaga", PUBLIC_INFO, "back")));
+                        NoticeButton.link(
+                                "➕ Guruhga qo'shish",
+                                "https://t.me/"
+                                        + botUsername
+                                        + "?startgroup=true&admin=restrict_members")));
+        buttons.add(
+                List.of(
+                        cb("❓ Savol-javob", PUBLIC_INFO, "faq"),
+                        cb("💎 Tariflar", PUBLIC_INFO, "plans")));
+        buttons.add(List.of(cb("⬅️ Orqaga", PUBLIC_INFO, "back")));
+        if (ownerPreview) {
+            buttons.add(List.of(roleSwitchButton(actorId)));
+        }
         return new View(text, buttons);
     }
 
-    private View buildPublicFaqView() {
-        return new View(
-                FAQ_TEXT,
+    private View buildPublicFaqView(long actorId) {
+        boolean ownerPreview = isRealOwner(actorId) && previewRole(actorId) == PreviewRole.PUBLIC;
+        List<List<NoticeButton>> rows = new ArrayList<>();
+        rows.add(
                 List.of(
-                        List.of(
-                                cb("💎 Tariflar", PUBLIC_INFO, "plans"),
-                                cb("📩 Buyurtma / Audit", PUBLIC_INFO, "lead:aud")),
-                        List.of(cb("⬅️ Orqaga", PUBLIC_INFO, "back"))));
+                        cb("💎 Tariflar", PUBLIC_INFO, "plans"),
+                        cb("📩 Buyurtma / Audit", PUBLIC_INFO, "lead:aud")));
+        rows.add(List.of(cb("⬅️ Orqaga", PUBLIC_INFO, "back")));
+        if (ownerPreview) {
+            rows.add(List.of(roleSwitchButton(actorId)));
+        }
+        return new View(FAQ_TEXT, rows);
     }
 
-    private View buildPublicPricingView() {
+    private View buildPublicPricingView(long actorId) {
+        boolean ownerPreview = isRealOwner(actorId) && previewRole(actorId) == PreviewRole.PUBLIC;
         List<List<NoticeButton>> rows = new ArrayList<>();
         rows.add(
                 List.of(
@@ -654,6 +831,9 @@ public class AdminBotMenuService {
                                             + properties.telegram().premiumContactUsername())));
         }
         rows.add(List.of(cb("⬅️ Orqaga", PUBLIC_INFO, "back")));
+        if (ownerPreview) {
+            rows.add(List.of(roleSwitchButton(actorId)));
+        }
         return new View(PRICING_TEXT, rows);
     }
 
@@ -1455,8 +1635,7 @@ public class AdminBotMenuService {
     }
 
     private void handlePanelMenu(TelegramCallbackReceivedEvent event, String payload) {
-        boolean isOwner =
-                settingsProvider.configuredOwnerTelegramIds().contains(event.fromTelegramUserId());
+        boolean isOwner = isEffectiveOwner(event.fromTelegramUserId());
         if ("admin".equals(payload) || "owner".equals(payload)) {
             boolean requestedOwner = "owner".equals(payload);
             if (requestedOwner && !isOwner) {
@@ -1601,8 +1780,7 @@ public class AdminBotMenuService {
     }
 
     private void handleTenantsMenu(TelegramCallbackReceivedEvent event, String payload) {
-        if (!settingsProvider.configuredOwnerTelegramIds().contains(event.fromTelegramUserId())
-                || monitoredChatPort == null) {
+        if (!isEffectiveOwner(event.fromTelegramUserId()) || monitoredChatPort == null) {
             notificationPort.answerCallback(
                     event.callbackQueryId(), "Ruxsat yo'q: faqat OWNER uchun", true);
             return;

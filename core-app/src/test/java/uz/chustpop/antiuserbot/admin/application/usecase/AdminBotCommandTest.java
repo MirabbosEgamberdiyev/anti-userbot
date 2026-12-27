@@ -970,4 +970,365 @@ class AdminBotCommandTest {
                                 uz.chustpop.antiuserbot.admin.domain.ClientRoleType.CLIENT_VIEWER))
                 .isEqualTo("Kuzatuvchi");
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void ownerRoleSwitcherWorksAcrossAllRolesAndIsStrictlyDeniedForNonOwners() {
+        var monitoredChatPort =
+                mock(
+                        uz.chustpop.antiuserbot.monitoring.application.port.in.MonitoredChatPort
+                                .class);
+        var memberDir =
+                mock(
+                        uz.chustpop.antiuserbot.monitoring.application.port.in
+                                .MemberDirectoryQueryPort.class);
+        var chatAuth = mock(ChatAccessAuthorizationService.class);
+        var activeChat =
+                new uz.chustpop.antiuserbot.monitoring.domain.MonitoredChat(
+                        UUID.randomUUID(),
+                        -1001903454669L,
+                        "SUPERGROUP",
+                        "TEST GROUP",
+                        "test_group",
+                        uz.chustpop.antiuserbot.monitoring.domain.MonitoredChatStatus.ACTIVE,
+                        910000001L,
+                        "owner",
+                        "Owner",
+                        910000001L,
+                        now,
+                        null,
+                        910000001L,
+                        true,
+                        true,
+                        now,
+                        now,
+                        0L);
+        when(monitoredChatPort.listAll()).thenReturn(List.of(activeChat));
+        when(monitoredChatPort.listByStatus(
+                        uz.chustpop.antiuserbot.monitoring.domain.MonitoredChatStatus.ACTIVE))
+                .thenReturn(List.of(activeChat));
+        when(monitoredChatPort.listByStatus(
+                        uz.chustpop.antiuserbot.monitoring.domain.MonitoredChatStatus
+                                .PENDING_APPROVAL))
+                .thenReturn(List.of());
+        when(monitoredChatPort.listByStatus(
+                        uz.chustpop.antiuserbot.monitoring.domain.MonitoredChatStatus
+                                .WAITING_ADMIN))
+                .thenReturn(List.of());
+        when(monitoredChatPort.findById(activeChat.id())).thenReturn(Optional.of(activeChat));
+        var stats =
+                new uz.chustpop.antiuserbot.monitoring.application.port.in.MemberDirectoryQueryPort
+                        .ChatMemberStats(10, 8, 2, 1, 0, 1, 3, 0);
+        when(memberDir.getMemberStats(activeChat.id())).thenReturn(stats);
+        when(detectionQueryPort.getStatsForChat(eq(activeChat.id()), any(), any()))
+                .thenReturn(new DetectionStats(2, 1, 1, 0, 0, 0.0));
+        when(memberDir.listMembers(any()))
+                .thenReturn(
+                        new uz.chustpop.antiuserbot.monitoring.application.port.in
+                                .MemberDirectoryQueryPort.ChatMemberPage(List.of(), null, stats));
+
+        Clock fixedClock = Clock.fixed(now, ZoneOffset.UTC);
+        UpdateDeduplicationPort dedup = mock(UpdateDeduplicationPort.class);
+        when(dedup.markUpdateIfNew(anyLong(), any(), any()))
+                .thenAnswer(inv -> seenUpdates.add(inv.getArgument(0)));
+        MonitoredGroupControlService groupControl =
+                new MonitoredGroupControlService(
+                        notificationPort,
+                        linkMonitoredGroupUseCase,
+                        monitoredGroupProvider,
+                        monitoredChatPort,
+                        externalSourcesUseCase,
+                        groupAccess,
+                        publicChatLookupPort,
+                        callbackTokens,
+                        auditUseCase,
+                        props,
+                        fixedClock);
+        AdminBotOperationsCommandService ops =
+                new AdminBotOperationsCommandService(
+                        notificationPort,
+                        externalSourcesUseCase,
+                        workerHeartbeatUseCase,
+                        whitelistUseCase,
+                        memberQueryPort,
+                        monitoredGroupProvider,
+                        publicChatLookupPort,
+                        workerControlPort);
+        AdminBotMenuService menu =
+                new AdminBotMenuService(
+                        notificationPort,
+                        externalSourcesUseCase,
+                        workerHeartbeatUseCase,
+                        detectionQueryPort,
+                        whitelistUseCase,
+                        memberQueryPort,
+                        groupControl,
+                        monitoredGroupProvider,
+                        monitoredChatPort,
+                        null,
+                        settingsProvider,
+                        publicChatLookupPort,
+                        workerControlPort,
+                        authService,
+                        moderationUseCase,
+                        moderationHistoryQueryPort,
+                        detectionSettingsUseCase,
+                        groupAccess,
+                        callbackTokens,
+                        auditUseCase,
+                        props,
+                        fixedClock);
+        ClientBotMenuService clientMenu =
+                new ClientBotMenuService(
+                        chatAuth,
+                        monitoredChatPort,
+                        memberDir,
+                        detectionQueryPort,
+                        externalSourcesUseCase,
+                        moderationUseCase,
+                        whitelistUseCase,
+                        publicChatLookupPort,
+                        authService,
+                        notificationPort,
+                        callbackTokens,
+                        props,
+                        fixedClock);
+        AdminBotCommandService cmdService =
+                new AdminBotCommandService(
+                        notificationPort,
+                        externalSourcesUseCase,
+                        detectionQueryPort,
+                        groupControl,
+                        menu,
+                        ops,
+                        null,
+                        clientMenu,
+                        null,
+                        monitoredGroupProvider,
+                        settingsProvider,
+                        authService,
+                        callbackTokens,
+                        props,
+                        dedup,
+                        auditUseCase,
+                        fixedClock);
+
+        // 1. Real OWNER sees the bottom role switch button and OWNER-only buttons.
+        cmdService.handleCommand(new AdminChatCommandEvent(910000001L, 910000001L, "/start", now));
+        ArgumentCaptor<List<List<NoticeButton>>> ownerBtns = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort).sendToAdminChat(any(), ownerBtns.capture());
+        List<NoticeButton> lastOwnerRow = ownerBtns.getValue().getLast();
+        assertThat(lastOwnerRow).extracting(NoticeButton::text).containsExactly("🎭 Rol: OWNER ▾");
+
+        // 2. Regular ADMIN does NOT see the role switch button and cannot trigger ROLE_SWITCH.
+        org.mockito.Mockito.clearInvocations(notificationPort);
+        cmdService.handleCommand(new AdminChatCommandEvent(910000001L, 910000002L, "/start", now));
+        ArgumentCaptor<List<List<NoticeButton>>> adminBtns = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort).sendToAdminChat(any(), adminBtns.capture());
+        assertThat(adminBtns.getValue().stream().flatMap(List::stream))
+                .extracting(NoticeButton::text)
+                .noneMatch(t -> t.contains("Rol:"));
+
+        String switchMenuTok =
+                callbackTokens.signAdminCallback(AdminBotMenuService.ROLE_SWITCH, "menu");
+        cmdService.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        5001L,
+                        "cb-deny-admin",
+                        910000002L,
+                        "reg_admin",
+                        910000001L,
+                        10L,
+                        switchMenuTok,
+                        now));
+        verify(notificationPort)
+                .answerCallback(eq("cb-deny-admin"), contains("Ruxsat yo'q"), eq(true));
+
+        cmdService.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        5002L,
+                        "cb-deny-stranger",
+                        777001L,
+                        "stranger",
+                        777001L,
+                        10L,
+                        callbackTokens.signAdminCallback(
+                                AdminBotMenuService.ROLE_SWITCH, "set:OWNER"),
+                        now));
+        verify(notificationPort)
+                .answerCallback(eq("cb-deny-stranger"), contains("Ruxsat yo'q"), eq(true));
+
+        // 3. OWNER opens role switcher menu; all callbacks <= 64 bytes.
+        org.mockito.Mockito.clearInvocations(notificationPort);
+        cmdService.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        5003L,
+                        "cb-open-sw",
+                        910000001L,
+                        "owner",
+                        910000001L,
+                        20L,
+                        switchMenuTok,
+                        now));
+        ArgumentCaptor<List<List<NoticeButton>>> swBtns = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort)
+                .editChatMessage(
+                        eq(910000001L), eq(20L), contains("Rolni almashtirish"), swBtns.capture());
+        assertThat(swBtns.getValue().stream().flatMap(List::stream))
+                .allSatisfy(
+                        b ->
+                                assertThat(
+                                                b.callbackData()
+                                                        .getBytes(
+                                                                java.nio.charset.StandardCharsets
+                                                                        .UTF_8)
+                                                        .length)
+                                        .isLessThanOrEqualTo(64));
+
+        // 4. Switch to ADMIN -> OWNER-only controls hidden, switch button stays.
+        org.mockito.Mockito.clearInvocations(notificationPort);
+        cmdService.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        5004L,
+                        "cb-set-adm",
+                        910000001L,
+                        "owner",
+                        910000001L,
+                        20L,
+                        callbackTokens.signAdminCallback(
+                                AdminBotMenuService.ROLE_SWITCH, "set:ADMIN"),
+                        now));
+        ArgumentCaptor<String> admViewText = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<List<List<NoticeButton>>> admViewBtns = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort)
+                .editChatMessage(
+                        eq(910000001L), eq(20L), admViewText.capture(), admViewBtns.capture());
+        assertThat(admViewText.getValue()).contains("Ko'rish rejimi").contains("ADMIN");
+        assertThat(admViewBtns.getValue().stream().flatMap(List::stream))
+                .extracting(NoticeButton::text)
+                .noneMatch(t -> t.contains("So'rovlar"))
+                .noneMatch(t -> t.contains("Guruhlar va Mijozlar"));
+        assertThat(admViewBtns.getValue().getLast())
+                .extracting(NoticeButton::text)
+                .containsExactly("🎭 Rol: ADMIN ▾");
+
+        // 5. Switch to CLIENT_ADMIN -> real Client hub with write controls + switch button.
+        org.mockito.Mockito.clearInvocations(notificationPort);
+        cmdService.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        5005L,
+                        "cb-set-ca",
+                        910000001L,
+                        "owner",
+                        910000001L,
+                        20L,
+                        callbackTokens.signAdminCallback(
+                                AdminBotMenuService.ROLE_SWITCH, "set:CLIENT_ADMIN"),
+                        now));
+        ArgumentCaptor<String> caText = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<List<List<NoticeButton>>> caBtns = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort)
+                .editChatMessage(eq(910000001L), eq(20L), caText.capture(), caBtns.capture());
+        assertThat(caText.getValue()).contains("Boshqaruvchi").contains("TEST GROUP");
+        assertThat(caBtns.getValue().stream().flatMap(List::stream))
+                .extracting(NoticeButton::text)
+                .anyMatch(t -> t.contains("Tashqi manbalar"));
+        assertThat(caBtns.getValue().getLast())
+                .extracting(NoticeButton::text)
+                .containsExactly("🎭 Rol: Boshqaruvchi ▾");
+
+        // 6. Switch to CLIENT_VIEWER -> read-only Client hub (no Tashqi manbalar / Xabar chati).
+        org.mockito.Mockito.clearInvocations(notificationPort);
+        cmdService.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        5006L,
+                        "cb-set-cv",
+                        910000001L,
+                        "owner",
+                        910000001L,
+                        20L,
+                        callbackTokens.signAdminCallback(
+                                AdminBotMenuService.ROLE_SWITCH, "set:CLIENT_VIEWER"),
+                        now));
+        ArgumentCaptor<String> cvText = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<List<List<NoticeButton>>> cvBtns = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort)
+                .editChatMessage(eq(910000001L), eq(20L), cvText.capture(), cvBtns.capture());
+        assertThat(cvText.getValue()).contains("Kuzatuvchi");
+        assertThat(cvBtns.getValue().stream().flatMap(List::stream))
+                .extracting(NoticeButton::text)
+                .noneMatch(t -> t.contains("Tashqi manbalar"))
+                .noneMatch(t -> t.contains("Xabar chati"));
+        assertThat(cvBtns.getValue().getLast())
+                .extracting(NoticeButton::text)
+                .containsExactly("🎭 Rol: Kuzatuvchi ▾");
+
+        // 7. Switch to PUBLIC -> onboarding view with switch button preserved on FAQ.
+        org.mockito.Mockito.clearInvocations(notificationPort);
+        cmdService.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        5007L,
+                        "cb-set-pub",
+                        910000001L,
+                        "owner",
+                        910000001L,
+                        20L,
+                        callbackTokens.signAdminCallback(
+                                AdminBotMenuService.ROLE_SWITCH, "set:PUBLIC"),
+                        now));
+        ArgumentCaptor<String> pubText = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<List<List<NoticeButton>>> pubBtns = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort)
+                .editChatMessage(eq(910000001L), eq(20L), pubText.capture(), pubBtns.capture());
+        assertThat(pubText.getValue()).contains("3 oddiy qadam");
+        assertThat(pubBtns.getValue().getLast())
+                .extracting(NoticeButton::text)
+                .containsExactly("🎭 Rol: Oddiy ▾");
+
+        org.mockito.Mockito.clearInvocations(notificationPort);
+        cmdService.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        5008L,
+                        "cb-pub-faq",
+                        910000001L,
+                        "owner",
+                        910000001L,
+                        20L,
+                        callbackTokens.signAdminCallback(AdminBotMenuService.PUBLIC_INFO, "faq"),
+                        now));
+        ArgumentCaptor<List<List<NoticeButton>>> faqBtns = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort)
+                .editChatMessage(eq(910000001L), eq(20L), contains("1️⃣"), faqBtns.capture());
+        assertThat(faqBtns.getValue().getLast())
+                .extracting(NoticeButton::text)
+                .containsExactly("🎭 Rol: Oddiy ▾");
+
+        // 8. Switch back to OWNER -> OWNER buttons restored.
+        org.mockito.Mockito.clearInvocations(notificationPort);
+        cmdService.handleAdminCallback(
+                new TelegramCallbackReceivedEvent(
+                        5009L,
+                        "cb-set-own",
+                        910000001L,
+                        "owner",
+                        910000001L,
+                        20L,
+                        callbackTokens.signAdminCallback(
+                                AdminBotMenuService.ROLE_SWITCH, "set:OWNER"),
+                        now));
+        ArgumentCaptor<List<List<NoticeButton>>> restoredBtns = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort)
+                .editChatMessage(
+                        eq(910000001L),
+                        eq(20L),
+                        contains("Boshqaruv Markazi"),
+                        restoredBtns.capture());
+        assertThat(restoredBtns.getValue().stream().flatMap(List::stream))
+                .extracting(NoticeButton::text)
+                .anyMatch(t -> t.contains("So'rovlar"))
+                .anyMatch(t -> t.contains("Guruhlar va Mijozlar"));
+        assertThat(restoredBtns.getValue().getLast())
+                .extracting(NoticeButton::text)
+                .containsExactly("🎭 Rol: OWNER ▾");
+    }
 }
