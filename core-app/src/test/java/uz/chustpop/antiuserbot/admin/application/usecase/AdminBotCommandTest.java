@@ -1331,4 +1331,264 @@ class AdminBotCommandTest {
                 .extracting(NoticeButton::text)
                 .containsExactly("🎭 Rol: OWNER ▾");
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void clientSuspectsPaginationNamesBackContextSearchSourcesAndPublicDemoWork() {
+        var monitoredChatPort =
+                mock(
+                        uz.chustpop.antiuserbot.monitoring.application.port.in.MonitoredChatPort
+                                .class);
+        var memberDir =
+                mock(
+                        uz.chustpop.antiuserbot.monitoring.application.port.in
+                                .MemberDirectoryQueryPort.class);
+        var chatAuth = mock(ChatAccessAuthorizationService.class);
+        var activeChat =
+                new uz.chustpop.antiuserbot.monitoring.domain.MonitoredChat(
+                        UUID.randomUUID(),
+                        -1001903454669L,
+                        "SUPERGROUP",
+                        "TEST GROUP",
+                        "test_group",
+                        uz.chustpop.antiuserbot.monitoring.domain.MonitoredChatStatus.ACTIVE,
+                        910000001L,
+                        "owner",
+                        "Owner",
+                        910000001L,
+                        now,
+                        null,
+                        910000001L,
+                        true,
+                        true,
+                        now,
+                        now,
+                        0L);
+        String cid = activeChat.id().toString().substring(0, 8);
+        when(monitoredChatPort.listAll()).thenReturn(List.of(activeChat));
+        when(monitoredChatPort.listByStatus(
+                        uz.chustpop.antiuserbot.monitoring.domain.MonitoredChatStatus.ACTIVE))
+                .thenReturn(List.of(activeChat));
+        when(monitoredChatPort.findById(activeChat.id())).thenReturn(Optional.of(activeChat));
+
+        List<SuspiciousMemberSummary> sixSuspects =
+                List.of(
+                        new SuspiciousMemberSummary(
+                                UUID.randomUUID(),
+                                101L,
+                                null,
+                                "Fazliddin",
+                                "MEMBER",
+                                "LOW",
+                                5,
+                                "s",
+                                now),
+                        new SuspiciousMemberSummary(
+                                UUID.randomUUID(),
+                                102L,
+                                null,
+                                "Javohir",
+                                "MEMBER",
+                                "LOW",
+                                5,
+                                "s",
+                                now),
+                        new SuspiciousMemberSummary(
+                                UUID.randomUUID(),
+                                103L,
+                                "user3",
+                                "U3",
+                                "MEMBER",
+                                "LOW",
+                                5,
+                                "s",
+                                now),
+                        new SuspiciousMemberSummary(
+                                UUID.randomUUID(),
+                                104L,
+                                "user4",
+                                "U4",
+                                "MEMBER",
+                                "LOW",
+                                5,
+                                "s",
+                                now),
+                        new SuspiciousMemberSummary(
+                                UUID.randomUUID(),
+                                105L,
+                                "user5",
+                                "U5",
+                                "MEMBER",
+                                "LOW",
+                                5,
+                                "s",
+                                now),
+                        new SuspiciousMemberSummary(
+                                UUID.randomUUID(),
+                                106L,
+                                "user6",
+                                "U6",
+                                "MEMBER",
+                                "LOW",
+                                5,
+                                "s",
+                                now));
+        when(detectionQueryPort.listSuspiciousMembersForChat(
+                        eq(activeChat.id()), eq(null), eq(null), eq(100)))
+                .thenReturn(new SuspiciousMemberPage(sixSuspects, null));
+
+        var fazSummary =
+                new uz.chustpop.antiuserbot.monitoring.application.port.in.MemberDirectoryQueryPort
+                        .ChatMemberSummary(
+                        UUID.randomUUID(),
+                        activeChat.id(),
+                        101L,
+                        null,
+                        "Fazliddin",
+                        "Aliyev",
+                        "Salom",
+                        true,
+                        "MEMBER",
+                        3,
+                        now.minusSeconds(3600),
+                        now,
+                        null,
+                        "LOW",
+                        5,
+                        "Profil tekshirildi",
+                        true);
+        when(memberDir.findMemberInChat(activeChat.id(), 101L)).thenReturn(Optional.of(fazSummary));
+        when(detectionQueryPort.getMemberDetailForChat(activeChat.id(), 101L))
+                .thenReturn(Optional.empty());
+        when(memberDir.listNotes(eq(activeChat.id()), eq(fazSummary.memberId()), eq(3)))
+                .thenReturn(List.of());
+
+        var tenantSrc =
+                new ExternalSourceView(
+                        UUID.randomUUID(),
+                        activeChat.id(),
+                        -100777888L,
+                        "comp_taxi",
+                        "Comp Taxi",
+                        "CHANNEL",
+                        "ACTIVE",
+                        null,
+                        now,
+                        now,
+                        1L);
+        when(externalSourcesUseCase.listForChat(activeChat.id())).thenReturn(List.of(tenantSrc));
+
+        Clock fixedClock = Clock.fixed(now, ZoneOffset.UTC);
+        ClientBotMenuService clientMenu =
+                new ClientBotMenuService(
+                        chatAuth,
+                        monitoredChatPort,
+                        memberDir,
+                        detectionQueryPort,
+                        externalSourcesUseCase,
+                        moderationUseCase,
+                        whitelistUseCase,
+                        publicChatLookupPort,
+                        authService,
+                        notificationPort,
+                        callbackTokens,
+                        props,
+                        fixedClock);
+
+        // 1. Suspects page 1 shows real name "Fazliddin" (not Nomsiz) AND "Keyingi" button
+        clientMenu.handleClientCallbackPreview(
+                new TelegramCallbackReceivedEvent(
+                        7001L, "cb-sus1", 910000001L, "owner", 910000001L, 30L, "x", now),
+                "sus:" + cid + ":ALL:0",
+                uz.chustpop.antiuserbot.admin.domain.ClientRoleType.CLIENT_ADMIN,
+                NoticeButton.callback("Rol", "dummy"));
+        ArgumentCaptor<String> susText = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<List<List<NoticeButton>>> susBtns = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort)
+                .editChatMessage(eq(910000001L), eq(30L), susText.capture(), susBtns.capture());
+        assertThat(susText.getValue())
+                .contains("Fazliddin")
+                .contains("Sahifa 1/2")
+                .doesNotContain("Nomsiz");
+        assertThat(susBtns.getValue().stream().flatMap(List::stream))
+                .extracting(NoticeButton::text)
+                .anyMatch(t -> t.contains("Keyingi"));
+
+        // 2. Detail opened from Suspects shows full metadata, whitelist-remove button, and back to
+        // Shubhali a'zolar
+        org.mockito.Mockito.clearInvocations(notificationPort);
+        clientMenu.handleClientCallbackPreview(
+                new TelegramCallbackReceivedEvent(
+                        7002L, "cb-det-s", 910000001L, "owner", 910000001L, 30L, "x", now),
+                "d:" + cid + ":101:s",
+                uz.chustpop.antiuserbot.admin.domain.ClientRoleType.CLIENT_ADMIN,
+                NoticeButton.callback("Rol", "dummy"));
+        ArgumentCaptor<String> detText = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<List<List<NoticeButton>>> detBtns = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort)
+                .editChatMessage(eq(910000001L), eq(30L), detText.capture(), detBtns.capture());
+        assertThat(detText.getValue())
+                .contains("Oxirgi faollik")
+                .contains("Profil rasmi: Bor")
+                .contains("Bio: Salom");
+        assertThat(detBtns.getValue().stream().flatMap(List::stream))
+                .extracting(NoticeButton::text)
+                .anyMatch(t -> t.contains("Shubhali a'zolar"))
+                .anyMatch(t -> t.contains("chiqarish"));
+
+        // 3. Tenant sources view shows pause/delete buttons
+        org.mockito.Mockito.clearInvocations(notificationPort);
+        clientMenu.handleClientCallbackPreview(
+                new TelegramCallbackReceivedEvent(
+                        7003L, "cb-src", 910000001L, "owner", 910000001L, 30L, "x", now),
+                "src:" + cid,
+                uz.chustpop.antiuserbot.admin.domain.ClientRoleType.CLIENT_ADMIN,
+                NoticeButton.callback("Rol", "dummy"));
+        ArgumentCaptor<List<List<NoticeButton>>> srcBtns = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort)
+                .editChatMessage(eq(910000001L), eq(30L), contains("Comp Taxi"), srcBtns.capture());
+        assertThat(srcBtns.getValue().stream().flatMap(List::stream))
+                .extracting(NoticeButton::text)
+                .anyMatch(t -> t.contains("Comp Taxi"))
+                .anyMatch(t -> t.contains("O'chirish"));
+
+        // 4. Member search prompt works and queries MemberDirectoryQueryPort
+        org.mockito.Mockito.clearInvocations(notificationPort);
+        when(memberDir.listMembers(any()))
+                .thenReturn(
+                        new uz.chustpop.antiuserbot.monitoring.application.port.in
+                                .MemberDirectoryQueryPort.ChatMemberPage(
+                                List.of(fazSummary),
+                                null,
+                                new uz.chustpop.antiuserbot.monitoring.application.port.in
+                                        .MemberDirectoryQueryPort.ChatMemberStats(
+                                        82, 39, 13, 2, 9, 34, 0, 1)));
+        clientMenu.handleClientCallbackPreview(
+                new TelegramCallbackReceivedEvent(
+                        7004L, "cb-qmem", 910000001L, "owner", 910000001L, 30L, "x", now),
+                "qmem:" + cid,
+                uz.chustpop.antiuserbot.admin.domain.ClientRoleType.CLIENT_VIEWER,
+                NoticeButton.callback("Rol", "dummy"));
+        assertThat(clientMenu.hasPendingPrompt(910000001L)).isTrue();
+        clientMenu.handlePendingInputPreview(
+                new AdminChatCommandEvent(910000001L, 910000001L, "Fazliddin", now),
+                uz.chustpop.antiuserbot.admin.domain.ClientRoleType.CLIENT_VIEWER,
+                NoticeButton.callback("Rol", "dummy"));
+        verify(notificationPort).sendToChat(eq(910000001L), contains("Fazliddin"), anyList());
+
+        // 5. Public welcome fixes channel URL (no restrict_members) & adds Demo alert
+        org.mockito.Mockito.clearInvocations(notificationPort);
+        service.handleCommand(new AdminChatCommandEvent(888001L, 888001L, "/start", now));
+        ArgumentCaptor<String> pubWelcome = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<List<List<NoticeButton>>> pubBtns = ArgumentCaptor.forClass(List.class);
+        verify(notificationPort).sendToChat(eq(888001L), pubWelcome.capture(), pubBtns.capture());
+        assertThat(pubWelcome.getValue()).doesNotContain("userbot");
+        List<NoticeButton> flatPub = pubBtns.getValue().stream().flatMap(List::stream).toList();
+        assertThat(flatPub)
+                .filteredOn(b -> b.text().contains("Kanalga qo'shish"))
+                .allSatisfy(b -> assertThat(b.url()).doesNotContain("restrict_members"));
+        assertThat(flatPub)
+                .extracting(NoticeButton::text)
+                .anyMatch(t -> t.contains("Namuna ogohlantirish"));
+    }
 }

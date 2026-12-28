@@ -103,6 +103,18 @@ public class AdminBotMenuService {
         }
     }
 
+    static final String DEMO_ALERT_TEXT =
+            "👁 Namuna ogohlantirish (mijozga shunday keladi)\n\n"
+                    + "🔴 Xavf darajasi: Juda xavfli (85/100)\n"
+                    + "👤 Akkaunt: @namuna_user (ID: 123456789)\n"
+                    + "📅 Qo'shilgan: 18 daqiqa oldin · Profil rasmi: Yo'q\n\n"
+                    + "🔎 Aniq dalillar:\n"
+                    + "• Guruhingizdagi e'lon 7 soniya ichida boshqa guruhga ko'chirildi\n"
+                    + "• Matn o'xshashligi: 96% (telefon raqam mos)\n"
+                    + "• Oxirgi 24 soatda shunga o'xshash 2-holat\n\n"
+                    + "⚖️ Qarorni o'zingiz qabul qilasiz:\n"
+                    + "[🚫 Bloklash]  [👁 Kuzatish]  [✅ Oq ro'yxat]";
+
     static final String FAQ_TEXT =
             "❓ Ko'p so'raladigan savollar (FAQ)\n\n"
                     + "1️⃣ Bot shubhali akkauntlarni qanday aniqlaydi?\n"
@@ -114,7 +126,7 @@ public class AdminBotMenuService {
                     + " bloklamaydi — faqat dalil bilan sizga xabar beradi, qarorni o'zingiz"
                     + " qabul qilasiz.\n\n"
                     + "3️⃣ Guruhda \"Nusxa olishni taqiqlash\" bor-ku, bot nega kerak?\n"
-                    + "Telegram himoyasi oddiy tugmalarni yopadi, lekin maxsus dastur (userbot)"
+                    + "Telegram himoyasi oddiy tugmalarni yopadi, lekin maxsus dasturli akkaunt"
                     + " baribir xabarni o'qishi mumkin. PosbonOnlineBot aynan shunday yashirin"
                     + " akkauntlarni aniqlashga yordam beradi.\n\n"
                     + "4️⃣ Guruhimiz ma'lumotlari xavfsizmi?\n"
@@ -461,6 +473,7 @@ public class AdminBotMenuService {
                 switch (payload) {
                     case "how" -> buildPublicHowItWorksView(userId);
                     case "faq" -> buildPublicFaqView(userId);
+                    case "demo" -> buildPublicDemoView(userId);
                     case "plans" -> buildPublicPricingView(userId);
                     default -> buildPublicWelcomeView(userId);
                 };
@@ -617,6 +630,8 @@ public class AdminBotMenuService {
 
         String workerLine = formatWorkerLine();
         int activeSources = externalSourcesUseCase.listActive().size();
+        int totalSources = externalSourcesUseCase.listAll().size();
+        int pausedSources = Math.max(0, totalSources - activeSources);
         OutboxSnapshot outbox = notificationPort.outboxSnapshot();
         Instant now = clock.instant();
         DetectionStats stats24h = detectionQueryPort.getStats(now.minus(Duration.ofHours(24)), now);
@@ -642,6 +657,7 @@ public class AdminBotMenuService {
                                 groupLine,
                                 workerLine,
                                 activeSources,
+                                pausedSources,
                                 outbox,
                                 stats24h,
                                 stats7d);
@@ -684,9 +700,14 @@ public class AdminBotMenuService {
             String groupLine,
             String workerLine,
             int activeSources,
+            int pausedSources,
             OutboxSnapshot outbox,
             DetectionStats stats24h,
             DetectionStats stats7d) {
+        String sourceSummary =
+                activeSources
+                        + " faol"
+                        + (pausedSources > 0 ? " (" + pausedSources + " to'xtatilgan)" : "");
         return "🛡 PosbonOnlineBot (Anti-Userbot) — Boshqaruv Markazi\n"
                 + "Admin ID: "
                 + actorId
@@ -694,10 +715,9 @@ public class AdminBotMenuService {
                 + (properties.telegram().pollingEnabled() ? "POLLING" : "WEBHOOK")
                 + "\n\n"
                 + groupLine
-                + "\n📡 Tashqi faol manbalar: "
-                + activeSources
-                + " ta\n"
-                + "🔌 "
+                + "\n📡 Tashqi manbalar: "
+                + sourceSummary
+                + "\n🔌 "
                 + workerLine
                 + "\n📬 Outbox navbat: "
                 + outbox.pending()
@@ -706,20 +726,20 @@ public class AdminBotMenuService {
                 + " xato (24 soat)\n\n"
                 + "📊 24 soat: "
                 + stats24h.alertsTotal()
-                + " alert ("
+                + " ogohlantirish ("
                 + stats24h.criticalAlerts()
-                + " CRIT, "
+                + " juda xavfli, "
                 + stats24h.highAlerts()
-                + " HIGH) · "
+                + " xavfli) · "
                 + stats24h.bansCount()
-                + " BAN\n"
+                + " blok\n"
                 + "📈 7 kun: "
                 + stats7d.alertsTotal()
-                + " alert · "
+                + " ogohlantirish · "
                 + stats7d.bansCount()
-                + " BAN · "
+                + " blok · "
                 + stats7d.falsePositivesCount()
-                + " Xato\n\n"
+                + " xato\n\n"
                 + "Bo'limni tanlang:";
     }
 
@@ -729,8 +749,8 @@ public class AdminBotMenuService {
         String text =
                 (ownerPreview ? "🧪 Ko'rish rejimi: Oddiy foydalanuvchi (PUBLIC)\n\n" : "")
                         + "🛡 PosbonOnlineBot — Guruh va Kanallar Himoyachisi\n\n"
-                        + "Guruh va kanalingizni e'lon o'g'rilari va userbotlardan 24/7 himoya"
-                        + " qilamiz.\n\n"
+                        + "Guruh va kanalingizni e'lon o'g'rilari va yashirin akkauntlardan"
+                        + " 24/7 himoya qilamiz.\n\n"
                         + "• Guruhga yozmaydi va xabar o'chirmaydi\n"
                         + "• Hech qachon avtomatik bloklamaydi — qarorni doim siz qabul qilasiz\n"
                         + "• Har bir shubhali holatda aniq dalil ko'rsatadi\n\n"
@@ -751,15 +771,16 @@ public class AdminBotMenuService {
                                 "➕ Kanalga qo'shish",
                                 "https://t.me/"
                                         + botUsername
-                                        + "?startchannel=true&admin=restrict_members")));
+                                        + "?startchannel=true&admin=post_messages+delete_messages+invite_users+manage_chat")));
         buttons.add(
                 List.of(
                         cb("ℹ️ Qanday ishlaydi?", PUBLIC_INFO, "how"),
                         cb("❓ Savol-javob (FAQ)", PUBLIC_INFO, "faq")));
         buttons.add(
                 List.of(
-                        cb("💎 Bepul va Premium", PUBLIC_INFO, "plans"),
-                        cb("📩 Buyurtma / Audit", PUBLIC_INFO, "lead:aud")));
+                        cb("👁 Namuna ogohlantirish", PUBLIC_INFO, "demo"),
+                        cb("💎 Bepul va Premium", PUBLIC_INFO, "plans")));
+        buttons.add(List.of(cb("📩 Buyurtma / Audit", PUBLIC_INFO, "lead:aud")));
         if (ownerPreview) {
             buttons.add(List.of(roleSwitchButton(actorId)));
         }
@@ -789,16 +810,41 @@ public class AdminBotMenuService {
                                 "➕ Guruhga qo'shish",
                                 "https://t.me/"
                                         + botUsername
-                                        + "?startgroup=true&admin=restrict_members")));
+                                        + "?startgroup=true&admin=restrict_members"),
+                        NoticeButton.link(
+                                "➕ Kanalga qo'shish",
+                                "https://t.me/"
+                                        + botUsername
+                                        + "?startchannel=true&admin=post_messages+delete_messages+invite_users+manage_chat")));
         buttons.add(
                 List.of(
                         cb("❓ Savol-javob", PUBLIC_INFO, "faq"),
-                        cb("💎 Tariflar", PUBLIC_INFO, "plans")));
-        buttons.add(List.of(cb("⬅️ Orqaga", PUBLIC_INFO, "back")));
+                        cb("👁 Namuna ogohlantirish", PUBLIC_INFO, "demo")));
+        buttons.add(
+                List.of(
+                        cb("💎 Bepul va Premium", PUBLIC_INFO, "plans"),
+                        cb("⬅️ Orqaga", PUBLIC_INFO, "back")));
         if (ownerPreview) {
             buttons.add(List.of(roleSwitchButton(actorId)));
         }
         return new View(text, buttons);
+    }
+
+    private View buildPublicDemoView(long actorId) {
+        boolean ownerPreview = isRealOwner(actorId) && previewRole(actorId) == PreviewRole.PUBLIC;
+        List<List<NoticeButton>> rows = new ArrayList<>();
+        rows.add(
+                List.of(
+                        cb("💎 Bepul va Premium", PUBLIC_INFO, "plans"),
+                        cb("📩 Buyurtma / Audit", PUBLIC_INFO, "lead:aud")));
+        rows.add(
+                List.of(
+                        cb("❓ Savol-javob", PUBLIC_INFO, "faq"),
+                        cb("⬅️ Orqaga", PUBLIC_INFO, "back")));
+        if (ownerPreview) {
+            rows.add(List.of(roleSwitchButton(actorId)));
+        }
+        return new View(DEMO_ALERT_TEXT, rows);
     }
 
     private View buildPublicFaqView(long actorId) {
@@ -806,7 +852,7 @@ public class AdminBotMenuService {
         List<List<NoticeButton>> rows = new ArrayList<>();
         rows.add(
                 List.of(
-                        cb("💎 Tariflar", PUBLIC_INFO, "plans"),
+                        cb("💎 Bepul va Premium", PUBLIC_INFO, "plans"),
                         cb("📩 Buyurtma / Audit", PUBLIC_INFO, "lead:aud")));
         rows.add(List.of(cb("⬅️ Orqaga", PUBLIC_INFO, "back")));
         if (ownerPreview) {
@@ -830,7 +876,10 @@ public class AdminBotMenuService {
                                     "https://t.me/"
                                             + properties.telegram().premiumContactUsername())));
         }
-        rows.add(List.of(cb("⬅️ Orqaga", PUBLIC_INFO, "back")));
+        rows.add(
+                List.of(
+                        cb("❓ Savol-javob", PUBLIC_INFO, "faq"),
+                        cb("⬅️ Orqaga", PUBLIC_INFO, "back")));
         if (ownerPreview) {
             rows.add(List.of(roleSwitchButton(actorId)));
         }
@@ -1852,10 +1901,52 @@ public class AdminBotMenuService {
             return;
         }
         if ("rev".equals(cmd) && seg.length >= 3 && clientRolesService != null) {
-            Optional<MonitoredChat> chatOpt =
-                    monitoredChatPort.listAll().stream()
-                            .filter(c -> c.id().toString().startsWith(seg[1]))
-                            .findFirst();
+            Optional<MonitoredChat> chatOpt = findChatByPrefix(seg[1]);
+            if (chatOpt.isPresent()) {
+                MonitoredChat chat = chatOpt.get();
+                Optional<ClientChatRole> roleOpt =
+                        clientRolesService.listByChat(chat.id()).stream()
+                                .filter(r -> r.id().toString().startsWith(seg[2]))
+                                .findFirst();
+                if (roleOpt.isPresent()) {
+                    ClientChatRole r = roleOpt.get();
+                    String who =
+                            r.telegramUsername() != null
+                                    ? "@" + r.telegramUsername()
+                                    : "ID " + r.telegramUserId();
+                    String cid = chat.id().toString().substring(0, 8);
+                    String rid = r.id().toString().substring(0, 8);
+                    notificationPort.answerCallback(event.callbackQueryId(), "", false);
+                    renderEdited(
+                            event,
+                            new View(
+                                    "⚠️ Ruxsatni bekor qilishni tasdiqlang\n\n"
+                                            + "Mijoz: "
+                                            + who
+                                            + (r.telegramUserId() != null
+                                                    ? " (ID: " + r.telegramUserId() + ")"
+                                                    : "")
+                                            + "\nGuruh: "
+                                            + chat.title()
+                                            + "\nRol: "
+                                            + r.role()
+                                            + "\n\nDarhol bot va Web Panel kirishi yopiladi.",
+                                    List.of(
+                                            List.of(
+                                                    cb(
+                                                            "✅ Ha, ruxsatni olish",
+                                                            MENU_TENANTS,
+                                                            "revok:" + cid + ":" + rid),
+                                                    cb(
+                                                            "❌ Bekor qilish",
+                                                            MENU_TENANTS,
+                                                            "cl:" + cid)))));
+                    return;
+                }
+            }
+        }
+        if ("revok".equals(cmd) && seg.length >= 3 && clientRolesService != null) {
+            Optional<MonitoredChat> chatOpt = findChatByPrefix(seg[1]);
             if (chatOpt.isPresent()) {
                 MonitoredChat chat = chatOpt.get();
                 clientRolesService.listByChat(chat.id()).stream()
@@ -1871,7 +1962,106 @@ public class AdminBotMenuService {
                                                 event.fromUsername(),
                                                 "OWNER"));
                 notificationPort.answerCallback(
-                        event.callbackQueryId(), "Mijoz ruxsati bekor qilindi (REVOKE)", false);
+                        event.callbackQueryId(), "Mijoz ruxsati bekor qilindi", false);
+                renderEdited(event, buildChatClientsView(chat));
+                return;
+            }
+        }
+        if ("rtog".equals(cmd) && seg.length >= 3 && clientRolesService != null) {
+            Optional<MonitoredChat> chatOpt = findChatByPrefix(seg[1]);
+            if (chatOpt.isPresent()) {
+                MonitoredChat chat = chatOpt.get();
+                clientRolesService.listByChat(chat.id()).stream()
+                        .filter(r -> r.id().toString().startsWith(seg[2]))
+                        .findFirst()
+                        .ifPresent(
+                                r -> {
+                                    uz.chustpop.antiuserbot.admin.domain.ClientRoleType nextRole =
+                                            r.role()
+                                                            == uz.chustpop.antiuserbot.admin.domain
+                                                                    .ClientRoleType.CLIENT_ADMIN
+                                                    ? uz.chustpop.antiuserbot.admin.domain
+                                                            .ClientRoleType.CLIENT_VIEWER
+                                                    : uz.chustpop.antiuserbot.admin.domain
+                                                            .ClientRoleType.CLIENT_ADMIN;
+                                    if (r.isPendingClaim() && r.telegramUsername() != null) {
+                                        clientRolesService.assignRoleByUsername(
+                                                chat.id(),
+                                                r.telegramUsername(),
+                                                r.displayName(),
+                                                nextRole,
+                                                event.fromTelegramUserId(),
+                                                event.fromUsername(),
+                                                "OWNER",
+                                                r.expiresAt());
+                                    } else if (r.telegramUserId() != null) {
+                                        clientRolesService.assignRole(
+                                                chat.id(),
+                                                r.telegramUserId(),
+                                                r.telegramUsername(),
+                                                r.displayName(),
+                                                nextRole,
+                                                event.fromTelegramUserId(),
+                                                event.fromUsername(),
+                                                "OWNER",
+                                                r.expiresAt());
+                                    }
+                                    notificationPort.answerCallback(
+                                            event.callbackQueryId(),
+                                            "Rol: " + ClientBotMenuService.roleUz(nextRole),
+                                            false);
+                                });
+                renderEdited(event, buildChatClientsView(chat));
+                return;
+            }
+        }
+        if ("exp".equals(cmd) && seg.length >= 4 && clientRolesService != null) {
+            Optional<MonitoredChat> chatOpt = findChatByPrefix(seg[1]);
+            int days = parseIntOrDefault(seg[3], 30);
+            if (chatOpt.isPresent()) {
+                MonitoredChat chat = chatOpt.get();
+                clientRolesService.listByChat(chat.id()).stream()
+                        .filter(r -> r.id().toString().startsWith(seg[2]))
+                        .findFirst()
+                        .ifPresent(
+                                r -> {
+                                    Instant base =
+                                            r.expiresAt() != null
+                                                            && r.expiresAt()
+                                                                    .isAfter(clock.instant())
+                                                    ? r.expiresAt()
+                                                    : clock.instant();
+                                    Instant nextExp =
+                                            days > 0 ? base.plus(Duration.ofDays(days)) : null;
+                                    if (r.isPendingClaim() && r.telegramUsername() != null) {
+                                        clientRolesService.assignRoleByUsername(
+                                                chat.id(),
+                                                r.telegramUsername(),
+                                                r.displayName(),
+                                                r.role(),
+                                                event.fromTelegramUserId(),
+                                                event.fromUsername(),
+                                                "OWNER",
+                                                nextExp);
+                                    } else if (r.telegramUserId() != null) {
+                                        clientRolesService.assignRole(
+                                                chat.id(),
+                                                r.telegramUserId(),
+                                                r.telegramUsername(),
+                                                r.displayName(),
+                                                r.role(),
+                                                event.fromTelegramUserId(),
+                                                event.fromUsername(),
+                                                "OWNER",
+                                                nextExp);
+                                    }
+                                    notificationPort.answerCallback(
+                                            event.callbackQueryId(),
+                                            nextExp != null
+                                                    ? "Muddat: +" + days + " kun"
+                                                    : "Muddat: Cheksiz",
+                                            false);
+                                });
                 renderEdited(event, buildChatClientsView(chat));
                 return;
             }
@@ -2035,33 +2225,55 @@ public class AdminBotMenuService {
                         r.telegramUsername() != null
                                 ? "@" + r.telegramUsername()
                                 : "ID " + r.telegramUserId();
+                String idLine =
+                        r.telegramUserId() != null
+                                ? " · ID: " + r.telegramUserId()
+                                : " · ID kutilmoqda";
+                String expLine =
+                        r.expiresAt() != null
+                                ? " · Muddati: " + SHORT_DT.format(r.expiresAt())
+                                : " · Cheksiz";
                 String statusBadge =
                         r.isPendingClaim() && r.status() == ClientRoleStatus.ACTIVE
-                                ? "⏳ KUTILMOQDA"
-                                : r.status().name();
+                                ? "⏳ Kutilmoqda"
+                                : (r.status() == ClientRoleStatus.ACTIVE ? "Faol" : "Bekor");
                 sb.append("• [")
                         .append(statusBadge)
                         .append("] ")
                         .append(who)
                         .append(" — ")
-                        .append(r.role())
+                        .append(ClientBotMenuService.roleUz(r.role()))
+                        .append(idLine)
+                        .append(expLine)
                         .append('\n');
                 if (r.status() == ClientRoleStatus.ACTIVE) {
                     if (r.isPendingClaim()) {
                         rows.add(
                                 List.of(
+                                        cb("🔄 Rol", MENU_TENANTS, "rtog:" + cid + ":" + rid),
                                         cb(
-                                                "🚫 REVOKE " + truncateLabel(who, 14),
+                                                "⏳ +30k",
                                                 MENU_TENANTS,
-                                                "rev:" + cid + ":" + rid)));
+                                                "exp:" + cid + ":" + rid + ":30"),
+                                        cb("🚫 Olish", MENU_TENANTS, "rev:" + cid + ":" + rid)));
                     } else {
                         rows.add(
                                 List.of(
                                         cb(
-                                                "🔑 Kod " + truncateLabel(who, 12),
+                                                "🔑 Kod " + truncateLabel(who, 10),
                                                 MENU_TENANTS,
                                                 "code:" + cid + ":" + rid),
-                                        cb("🚫 REVOKE", MENU_TENANTS, "rev:" + cid + ":" + rid)));
+                                        cb("🔄 Rol", MENU_TENANTS, "rtog:" + cid + ":" + rid)));
+                        rows.add(
+                                List.of(
+                                        cb(
+                                                "⏳ +30 kun",
+                                                MENU_TENANTS,
+                                                "exp:" + cid + ":" + rid + ":30"),
+                                        cb(
+                                                "🚫 Ruxsatni olish",
+                                                MENU_TENANTS,
+                                                "rev:" + cid + ":" + rid)));
                     }
                 }
             }

@@ -139,13 +139,17 @@ public class AdminBotCommandService {
             if (inAdminChat && configuredAdmin) {
                 try {
                     long actorId = event.actorTelegramUserId();
+                    PreviewRole preview = menuService.previewRole(actorId);
                     if (menuService.isRealOwner(actorId)
-                            && menuService.previewRole(actorId) == PreviewRole.CLIENT_ADMIN
+                            && (preview == PreviewRole.CLIENT_ADMIN
+                                    || preview == PreviewRole.CLIENT_VIEWER)
                             && clientMenuService != null
                             && clientMenuService.hasPendingPrompt(actorId)) {
                         clientMenuService.handlePendingInputPreview(
                                 event,
-                                ClientRoleType.CLIENT_ADMIN,
+                                preview == PreviewRole.CLIENT_ADMIN
+                                        ? ClientRoleType.CLIENT_ADMIN
+                                        : ClientRoleType.CLIENT_VIEWER,
                                 menuService.roleSwitchButton(actorId));
                         return;
                     }
