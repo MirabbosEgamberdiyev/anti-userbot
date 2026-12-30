@@ -678,12 +678,12 @@ public class AdminBotMenuService {
                         cb("📊 Statistika", MENU_STATS, "stats:7")));
         buttons.add(
                 List.of(
-                        cb("📋 24 soat Digest", MENU_STATS, "digest"),
-                        cb("✅ Oq ro'yxat", MENU_WHITELIST, "view:0")));
+                        cb("📋 Kunlik hisobot", MENU_STATS, "digest"),
+                        cb("✅ Oq ro‘yxat", MENU_WHITELIST, "view:0")));
         buttons.add(
                 List.of(
-                        cb("🔌 TDLib holati", MENU_TDLIB, "status"),
-                        cb("🌐 Web Admin Panel", MENU_PANEL, "menu")));
+                        cb("🔌 Kuzatuv xizmati", MENU_TDLIB, "status"),
+                        cb("🌐 Web boshqaruv paneli", MENU_PANEL, "menu")));
         buttons.add(
                 List.of(
                         cb("⚙️ Sozlamalar", MENU_SETTINGS, "view"),
@@ -708,18 +708,18 @@ public class AdminBotMenuService {
                 activeSources
                         + " faol"
                         + (pausedSources > 0 ? " (" + pausedSources + " to'xtatilgan)" : "");
-        return "🛡 PosbonOnlineBot (Anti-Userbot) — Boshqaruv Markazi\n"
-                + "Admin ID: "
+        return "🛡 PosbonOnlineBot — Boshqaruv Markazi\n"
+                + "Boshqaruvchi ID: "
                 + actorId
-                + " | Rejim: "
-                + (properties.telegram().pollingEnabled() ? "POLLING" : "WEBHOOK")
+                + " | Ulanish: "
+                + (properties.telegram().pollingEnabled() ? "Doimiy tekshiruv" : "Tezkor ulanish")
                 + "\n\n"
                 + groupLine
                 + "\n📡 Tashqi manbalar: "
                 + sourceSummary
                 + "\n🔌 "
                 + workerLine
-                + "\n📬 Outbox navbat: "
+                + "\n📬 Yuborilishi kutilayotgan xabarlar: "
                 + outbox.pending()
                 + " kutilmoqda · "
                 + outbox.failedLast24h()
@@ -728,19 +728,19 @@ public class AdminBotMenuService {
                 + stats24h.alertsTotal()
                 + " ogohlantirish ("
                 + stats24h.criticalAlerts()
-                + " juda xavfli, "
+                + " juda yuqori, "
                 + stats24h.highAlerts()
-                + " xavfli) · "
+                + " yuqori) · "
                 + stats24h.bansCount()
-                + " blok\n"
+                + " bloklash\n"
                 + "📈 7 kun: "
                 + stats7d.alertsTotal()
                 + " ogohlantirish · "
                 + stats7d.bansCount()
-                + " blok · "
+                + " bloklash · "
                 + stats7d.falsePositivesCount()
-                + " xato\n\n"
-                + "Bo'limni tanlang:";
+                + " noto‘g‘ri\n\n"
+                + "Bo‘limni tanlang:";
     }
 
     private View buildPublicWelcomeView(long actorId) {
@@ -1334,8 +1334,8 @@ public class AdminBotMenuService {
         StringBuilder sb = new StringBuilder();
         if (m.currentRisk() != null) {
             sb.append(riskBadge(m.currentRisk().riskLevel()))
-                    .append(" Risk: ")
-                    .append(m.currentRisk().riskLevel())
+                    .append(" ")
+                    .append(riskLabelUz(m.currentRisk().riskLevel()))
                     .append(" (")
                     .append(m.currentRisk().riskScore())
                     .append("/100)\n");
@@ -1395,17 +1395,13 @@ public class AdminBotMenuService {
         List<List<NoticeButton>> rows = new ArrayList<>();
         if (isBanned) {
             rows.add(
-                    List.of(
-                            cb(
-                                    "🔓 Bandan chiqarish (UNBAN)",
-                                    MENU_SUSPECTS,
-                                    "act:U:" + m.telegramUserId())));
+                    List.of(cb("🔓 Blokdan ochish", MENU_SUSPECTS, "act:U:" + m.telegramUserId())));
         } else {
             rows.add(
                     List.of(
-                            cb("🚫 BAN", MENU_SUSPECTS, "act:B:" + m.telegramUserId()),
-                            cb("👁 Kuzatish 7k", MENU_SUSPECTS, "act:W:" + m.telegramUserId()),
-                            cb("✅ Xato", MENU_SUSPECTS, "act:F:" + m.telegramUserId())));
+                            cb("🚫 Bloklash", MENU_SUSPECTS, "act:B:" + m.telegramUserId()),
+                            cb("👁 Kuzatish 7 kun", MENU_SUSPECTS, "act:W:" + m.telegramUserId()),
+                            cb("✅ Noto‘g‘ri", MENU_SUSPECTS, "act:F:" + m.telegramUserId())));
         }
         memberPanelUrl(m.telegramUserId())
                 .ifPresent(
@@ -1434,7 +1430,7 @@ public class AdminBotMenuService {
         String text =
                 notificationPort
                         .digestText()
-                        .orElse("📋 Oxirgi 24 soatda MEDIUM xavfli yangi holatlar yo'q.");
+                        .orElse("📋 Oxirgi 24 soatda o‘rtacha xavfli yangi holatlar yo‘q.");
         return new View(
                 text,
                 List.of(
@@ -1453,11 +1449,12 @@ public class AdminBotMenuService {
                 String.format(
                         Locale.ROOT,
                         "📊 %s statistika:\n\n"
-                                + "• Jami alertlar: %d\n"
-                                + "• 🔴 CRITICAL: %d | 🟠 HIGH: %d\n"
-                                + "• 🚫 BAN: %d | ✅ Xato (FP): %d (%.1f%%)\n"
+                                + "• Jami ogohlantirishlar: %d\n"
+                                + "• 🔴 Juda yuqori xavf: %d | 🟠 Yuqori xavf: %d\n"
+                                + "• 🚫 Bloklash: %d | ✅ Noto‘g‘ri ogohlantirish: %d (%.1f%%)\n"
                                 + "• 📡 Faol tashqi manbalar: %d ta\n"
-                                + "• 📬 Outbox: %d kutilmoqda · %d jarayonda · %d xato (24 soat)",
+                                + "• 📬 Yuborilishi kutilayotgan: %d kutilmoqda · %d jarayonda · %d"
+                                + " xato (24 soat)",
                         rangeLabel,
                         stats.alertsTotal(),
                         stats.criticalAlerts(),
@@ -1477,7 +1474,7 @@ public class AdminBotMenuService {
                                 cb(markActive("24 soat", days == 1), MENU_STATS, "stats:1"),
                                 cb(markActive("7 kun", days == 7), MENU_STATS, "stats:7"),
                                 cb(markActive("30 kun", days == 30), MENU_STATS, "stats:30")),
-                        List.of(cb("📋 24 soat Digest", MENU_STATS, "digest")),
+                        List.of(cb("📋 Kunlik hisobot", MENU_STATS, "digest")),
                         navFooter(MENU_STATS, "stats:" + days)));
     }
 
@@ -1649,22 +1646,24 @@ public class AdminBotMenuService {
         String body;
         if (!configured && dbOpt.isEmpty()) {
             body =
-                    "🔌 TDLib Passiv Kuzatuv Worker\n\n"
-                            + "TDLib worker o'chirilgan (TDLIB_ENABLED=false).\n"
-                            + "Tashqi guruh sizishlarini kuzatish uchun yoqilishi kerak.\n"
+                    "🔌 Tashqi manbalarni kuzatish xizmati\n\n"
+                            + "Tashqi manbalarni kuzatish xizmati hozircha o‘chirilgan.\n"
+                            + "Boshqa guruhlarga ko‘chirilgan e’lonlarni aniqlash uchun uni yoqish"
+                            + " kerak.\n"
                             + "Faol manbalar: "
                             + externalSourcesUseCase.listActive().size()
                             + " ta";
         } else {
             body =
-                    "🔌 TDLib Passiv Kuzatuv Worker\n\n"
+                    "🔌 Tashqi manbalarni kuzatish xizmati\n\n"
                             + formatWorkerLine()
                             + "\nFaol manbalar: "
                             + externalSourcesUseCase.listActive().size()
                             + " ta"
                             + (authRequired
-                                    ? "\n\nWorker avtorizatsiya kutyapti (AUTH_REQUIRED). Pastdagi"
-                                            + " tugmalar orqali OTP yoki 2FA parolni kiriting."
+                                    ? "\n\nKuzatish xizmati tasdiqlash kutyapti. Pastdagi tugmalar"
+                                            + " orqali bir martalik kod yoki qo‘shimcha parolni"
+                                            + " kiriting."
                                     : "");
             if (configured && authRequired) {
                 List<NoticeButton> authRow = new ArrayList<>();
@@ -2662,7 +2661,7 @@ public class AdminBotMenuService {
         Optional<WorkerControlStatus> liveOpt = workerControlPort.fetchStatus();
         if (liveOpt.isPresent()) {
             WorkerControlStatus s = liveOpt.get();
-            return "TDLib worker: "
+            return "Kuzatuv xizmati: "
                     + s.status()
                     + (s.authState() != null ? " (" + s.authState() + ")" : "")
                     + (s.detail() != null && !s.detail().isBlank() ? " — " + s.detail() : "");
@@ -2670,7 +2669,7 @@ public class AdminBotMenuService {
         Optional<WorkerStatusView> dbOpt = workerHeartbeatUseCase.latestStatus();
         if (dbOpt.isPresent()) {
             WorkerStatusView w = dbOpt.get();
-            return "TDLib worker ("
+            return "Kuzatuv xizmati ("
                     + w.workerId()
                     + "): "
                     + w.status()
@@ -2681,9 +2680,9 @@ public class AdminBotMenuService {
                     + "]";
         }
         if (!workerControlPort.isConfigured() && dbOpt.isEmpty()) {
-            return "TDLib worker o'chirilgan (TDLIB_ENABLED=false)";
+            return "Kuzatuv xizmati: hozircha o‘chirilgan";
         }
-        return "TDLib worker: signal hali kelmagan";
+        return "Kuzatuv xizmati: signal hali kelmagan";
     }
 
     private Optional<String> panelBaseUrl() {
@@ -2777,6 +2776,19 @@ public class AdminBotMenuService {
             case "HIGH" -> "🟠";
             case "MEDIUM" -> "🔵";
             default -> "⚪";
+        };
+    }
+
+    private static String riskLabelUz(String level) {
+        if (level == null) {
+            return "Noma’lum xavf";
+        }
+        return switch (level.toUpperCase(Locale.ROOT)) {
+            case "CRITICAL" -> "Juda yuqori xavf";
+            case "HIGH" -> "Yuqori xavf";
+            case "MEDIUM" -> "O‘rtacha xavf";
+            case "LOW" -> "Past xavf";
+            default -> level;
         };
     }
 

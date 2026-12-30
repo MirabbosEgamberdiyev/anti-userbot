@@ -480,11 +480,11 @@ public class MonitoredChatOnboardingService {
                 isLeft
                         ? "bot chatdan chiqarildi"
                         : (botIsAdmin
-                                ? "Admin, lekin \"Ban users\" huquqi yo'q"
-                                : "oddiy a'zo (Admin emas)");
+                                ? "Admin, lekin a’zolarni bloklash huquqi yo‘q"
+                                : "Oddiy a’zo (admin emas)");
         notificationPort.sendToChat(
                 properties.telegram().adminChatId(),
-                "ℹ️ Kutilayotgan chat holati yangilandi (WAITING_ADMIN):\n"
+                "ℹ️ Kutilayotgan chat holati yangilandi (admin huquqi kutilmoqda):\n"
                         + resolvedTitle
                         + " ("
                         + existing.telegramChatId()
@@ -537,9 +537,9 @@ public class MonitoredChatOnboardingService {
             String rightsLine =
                     botIsAdmin
                             ? (botCanBan
-                                    ? "✅ Admin (Ban users bor)"
-                                    : "⚠️ Admin, lekin Ban users YO'Q")
-                            : "⚠️ Oddiy a'zo (Admin emas)";
+                                    ? "✅ Admin (bloklash huquqi bor)"
+                                    : "⚠️ Admin, lekin bloklash huquqi yo‘q")
+                            : "⚠️ Oddiy a’zo (admin emas)";
             notificationPort.sendToChat(
                     properties.telegram().adminChatId(),
                     "ℹ️ Kutilayotgan so'rov yangilandi: "
@@ -579,11 +579,11 @@ public class MonitoredChatOnboardingService {
         String rightsLine =
                 pending.botIsAdmin()
                         ? (pending.botCanBan()
-                                ? "✅ Admin (Ban users bor)"
-                                : "⚠️ Admin, lekin Ban users YO'Q")
-                        : "⚠️ Oddiy a'zo (Admin emas)";
+                                ? "✅ Admin (bloklash huquqi bor)"
+                                : "⚠️ Admin, lekin bloklash huquqi yo‘q")
+                        : "⚠️ Oddiy a’zo (admin emas)";
         String text =
-                "📥 Yangi ulanish so'rovi (PENDING_APPROVAL)\n\n"
+                "📥 Yangi ulanish so‘rovi (tasdiqlash kutilmoqda)\n\n"
                         + "Chat: "
                         + pending.title()
                         + (pending.username() != null ? " (@" + pending.username() + ")" : "")
@@ -591,26 +591,26 @@ public class MonitoredChatOnboardingService {
                         + pending.chatType()
                         + " | ID: "
                         + pending.telegramChatId()
-                        + "\nQo'shgan: "
+                        + "\nQo‘shgan: "
                         + who
                         + "\nBot huquqi: "
                         + rightsLine
-                        + "\n\nℹ️ Tasdiqlanmaguncha bu chatdan hech qanday xabar/a'zo saqlanmaydi.";
+                        + "\n\nℹ️ Tasdiqlanmaguncha bu chatdan hech qanday xabar/a’zo saqlanmaydi.";
 
         List<List<NoticeButton>> buttons =
                 List.of(
                         List.of(
                                 NoticeButton.callback(
-                                        "✅ Tasdiqlash + CLIENT_ADMIN",
+                                        "✅ Tasdiqlash + Boshqaruvchi",
                                         callbackTokens.signAdminCallback(
                                                 APPROVE_ACTION, "A:" + shortId))),
                         List.of(
                                 NoticeButton.callback(
-                                        "👁 Tasdiqlash + VIEWER",
+                                        "👁 Tasdiqlash + Kuzatuvchi",
                                         callbackTokens.signAdminCallback(
                                                 APPROVE_ACTION, "V:" + shortId)),
                                 NoticeButton.callback(
-                                        "🛡 Faqat OWNER",
+                                        "🛡 Faqat platforma egasi",
                                         callbackTokens.signAdminCallback(
                                                 APPROVE_ACTION, "O:" + shortId))),
                         List.of(
@@ -630,8 +630,8 @@ public class MonitoredChatOnboardingService {
             String rightsHint =
                     pending.botCanBan()
                             ? ""
-                            : "\n\n⚠️ Eslatma: To'liq himoya uchun botga guruhda \"Bloklash\""
-                                    + " (Ban users) huquqini bering.";
+                            : "\n\n⚠️ Eslatma: To‘liq himoya uchun botga guruhda a’zolarni"
+                                    + " bloklash huquqini bering.";
             notificationPort.sendToChat(
                     pending.requestedByTelegramId(),
                     "⏳ So'rovingiz qabul qilindi!\n\n"

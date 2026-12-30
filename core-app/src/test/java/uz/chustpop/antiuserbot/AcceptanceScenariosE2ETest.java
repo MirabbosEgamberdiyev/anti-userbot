@@ -196,7 +196,7 @@ class AcceptanceScenariosE2ETest {
                                 matchingJsonPath(
                                         "$.text",
                                         com.github.tomakehurst.wiremock.client.WireMock.containing(
-                                                "Risk: HIGH")))
+                                                "Yuqori xavf")))
                         .withRequestBody(
                                 matchingJsonPath(
                                         "$.text",
@@ -239,7 +239,7 @@ class AcceptanceScenariosE2ETest {
                                 matchingJsonPath(
                                         "$.text",
                                         com.github.tomakehurst.wiremock.client.WireMock.containing(
-                                                "HIGH -> CRITICAL")))
+                                                "Yuqori xavf → Juda yuqori xavf")))
                         .withRequestBody(matchingJsonPath("$.reply_parameters.message_id")));
         TELEGRAM_MOCK.verify(
                 1,
@@ -248,7 +248,7 @@ class AcceptanceScenariosE2ETest {
                                 matchingJsonPath(
                                         "$.text",
                                         com.github.tomakehurst.wiremock.client.WireMock.containing(
-                                                "Risk: CRITICAL"))));
+                                                "Juda yuqori xavf"))));
     }
 
     @Test

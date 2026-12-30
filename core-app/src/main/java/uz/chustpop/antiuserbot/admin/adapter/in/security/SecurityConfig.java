@@ -59,7 +59,13 @@ public class SecurityConfig {
                                                         rp.policy(
                                                                 ReferrerPolicyHeaderWriter
                                                                         .ReferrerPolicy
-                                                                        .NO_REFERRER)))
+                                                                        .NO_REFERRER))
+                                        .permissionsPolicyHeader(
+                                                pp ->
+                                                        pp.policy(
+                                                                "geolocation=(), camera=(),"
+                                                                        + " microphone=(), payment=(),"
+                                                                        + " usb=()")))
                 .addFilterBefore(
                         new InternalSecretAuthFilter(properties.security().internalApiSecret()),
                         UsernamePasswordAuthenticationFilter.class)

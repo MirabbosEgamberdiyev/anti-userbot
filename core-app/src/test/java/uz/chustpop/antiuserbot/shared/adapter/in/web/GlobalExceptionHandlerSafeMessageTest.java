@@ -9,19 +9,19 @@ class GlobalExceptionHandlerSafeMessageTest {
     @Test
     void hidesInternalClassNamesEnumErrorsAndBlankMessages() {
         assertThat(GlobalExceptionHandler.safeMessage(new IllegalArgumentException((String) null)))
-                .isEqualTo("Invalid request");
+                .isEqualTo("Noto‘g‘ri so‘rov");
         assertThat(GlobalExceptionHandler.safeMessage(new IllegalArgumentException("  ")))
-                .isEqualTo("Invalid request");
+                .isEqualTo("Noto‘g‘ri so‘rov");
         assertThat(
                         GlobalExceptionHandler.safeMessage(
                                 new IllegalArgumentException(
                                         "No enum constant uz.chustpop.antiuserbot.X.Y")))
-                .isEqualTo("Invalid request");
+                .isEqualTo("Noto‘g‘ri so‘rov");
         assertThat(
                         GlobalExceptionHandler.safeMessage(
                                 new IllegalStateException(
                                         "Failed at uz.chustpop.antiuserbot.alerting.Foo.bar")))
-                .isEqualTo("Invalid request");
+                .isEqualTo("Noto‘g‘ri so‘rov");
     }
 
     @Test

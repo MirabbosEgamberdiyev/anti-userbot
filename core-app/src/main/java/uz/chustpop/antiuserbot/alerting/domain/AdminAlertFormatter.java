@@ -17,17 +17,13 @@ public final class AdminAlertFormatter {
 
     public static String formatAlert(AlertRenderModel model) {
         StringBuilder sb = new StringBuilder();
-        String icon = "CRITICAL".equals(model.riskLevel()) ? "[CRITICAL]" : "[HIGH]";
-        sb.append(icon)
-                .append(" Risk: ")
-                .append(model.riskLevel())
-                .append(" (ball: ")
-                .append(model.riskScore())
-                .append("/100)\n");
+        String icon =
+                "CRITICAL".equals(model.riskLevel()) ? "🔴 Juda yuqori xavf" : "🟠 Yuqori xavf";
+        sb.append(icon).append(" (ball: ").append(model.riskScore()).append("/100)\n");
 
         sb.append("Telegram ID: ").append(model.telegramUserId()).append('\n');
-        sb.append("Username: ")
-                .append(model.currentUsername() != null ? "@" + model.currentUsername() : "(yo'q)");
+        sb.append("Foydalanuvchi nomi: ")
+                .append(model.currentUsername() != null ? "@" + model.currentUsername() : "(yo‘q)");
         if (model.previousUsernames() != null && !model.previousUsernames().isEmpty()) {
             List<String> old =
                     model.previousUsernames().stream()
@@ -46,19 +42,17 @@ public final class AdminAlertFormatter {
                                 + " "
                                 + (model.lastName() != null ? model.lastName() : ""))
                         .trim();
-        sb.append("Ism: ").append(name.isEmpty() ? "(noma'lum)" : name).append('\n');
-        sb.append("Join sanasi: ")
-                .append(model.joinedAt() != null ? DT_FORMAT.format(model.joinedAt()) : "noma'lum")
+        sb.append("Ism: ").append(name.isEmpty() ? "(noma’lum)" : name).append('\n');
+        sb.append("Qo‘shilgan sana: ")
+                .append(model.joinedAt() != null ? DT_FORMAT.format(model.joinedAt()) : "noma’lum")
                 .append(" | Holat: ")
-                .append(model.membershipStatus())
+                .append(statusLabel(model.membershipStatus()))
                 .append('\n');
         sb.append("Oldingi ogohlantirishlar: ").append(model.previousAlertsCount()).append("\n\n");
 
         sb.append("Shubhali harakatlar:\n");
         for (EvidenceLine line : model.evidences()) {
-            sb.append("- [")
-                    .append(line.signalCode())
-                    .append("] ")
+            sb.append("- ")
                     .append(DT_FORMAT.format(line.occurredAt()))
                     .append(": ")
                     .append(line.summary());
@@ -68,6 +62,20 @@ public final class AdminAlertFormatter {
             sb.append('\n');
         }
         return sb.toString().trim();
+    }
+
+    private static String statusLabel(String status) {
+        if (status == null) {
+            return "Noma’lum";
+        }
+        return switch (status.toUpperCase(java.util.Locale.ROOT)) {
+            case "MEMBER" -> "Faol";
+            case "LEFT" -> "Chiqib ketgan";
+            case "RESTRICTED" -> "Cheklangan";
+            case "KICKED" -> "Bloklangan";
+            case "ADMINISTRATOR", "ADMIN", "CREATOR" -> "Admin";
+            default -> "Noma’lum";
+        };
     }
 
     public record AlertRenderModel(

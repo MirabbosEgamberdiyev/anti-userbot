@@ -146,7 +146,7 @@ class MonitoredGroupControlIT extends TelegramFlowTestSupport {
 
         leakFromTheNewGroup(7441L);
 
-        assertThat(lastMessage()).contains("Risk:").contains(String.valueOf(LEAKER));
+        assertThat(lastMessage()).contains("xavf").contains(String.valueOf(LEAKER));
     }
 
     @Test
@@ -164,7 +164,7 @@ class MonitoredGroupControlIT extends TelegramFlowTestSupport {
 
         leakFromTheNewGroup(7451L);
 
-        assertThat(lastMessage()).contains("Risk:").contains(String.valueOf(LEAKER));
+        assertThat(lastMessage()).contains("xavf").contains(String.valueOf(LEAKER));
     }
 
     @Test
@@ -228,7 +228,7 @@ class MonitoredGroupControlIT extends TelegramFlowTestSupport {
         drainOutbox();
         String approvalMsg =
                 sentMessages().stream()
-                        .filter(m -> m.contains("PENDING_APPROVAL"))
+                        .filter(m -> m.contains("tasdiqlash kutilmoqda"))
                         .findFirst()
                         .orElseThrow();
         assertThat(approvalMsg).contains(String.valueOf(strangerGroup));

@@ -19,7 +19,7 @@
         </span>
         <div class="brand-text">
           <h1>PosbonOnlineBot Admin</h1>
-          <p class="subtitle">CHUST TOSHKENT POP · Anti-Userbot boshqaruv paneli</p>
+          <p class="subtitle">CHUST TOSHKENT POP · Guruh va kanallar himoya paneli</p>
         </div>
       </div>
 
@@ -150,10 +150,10 @@
         </form>
 
         <details class="jwt-fallback" id="jwtDetails">
-          <summary>Yoki mavjud Bearer JWT token bilan kirish</summary>
+          <summary>Yoki mavjud xavfsiz kirish kaliti bilan kirish</summary>
           <form id="jwtLoginForm" class="stack jwt-form" novalidate>
             <div class="field">
-              <label for="jwtInput">Bearer JWT token</label>
+              <label for="jwtInput">Xavfsiz kirish kaliti</label>
               <textarea
                 id="jwtInput"
                 rows="3"
@@ -163,7 +163,7 @@
                 required></textarea>
             </div>
             <div class="jwt-preview" id="jwtPreview" hidden></div>
-            <button type="submit" class="btn btn-secondary" id="jwtLoginSubmitBtn">JWT bilan kirish</button>
+            <button type="submit" class="btn btn-secondary" id="jwtLoginSubmitBtn">Kalit bilan kirish</button>
           </form>
         </details>
       </div>
@@ -179,7 +179,7 @@
           <span class="overview-sub tabular-nums" id="ovGroupMeta">-</span>
         </div>
         <div class="overview-item" id="ovWorker">
-          <span class="overview-label">TDLib Worker</span>
+          <span class="overview-label">Tashqi kuzatuv xizmati</span>
           <strong class="overview-value" id="ovWorkerStatus">-</strong>
           <span class="overview-sub tabular-nums" id="ovWorkerMeta">-</span>
         </div>
@@ -189,7 +189,7 @@
           <span class="overview-sub" id="ovSourcesMeta">Passiv kuzatuv</span>
         </div>
         <div class="overview-item" id="ovOutbox">
-          <span class="overview-label">Telegram Outbox</span>
+          <span class="overview-label">Kutilayotgan xabarlar</span>
           <strong class="overview-value tabular-nums" id="ovOutboxPending">-</strong>
           <span class="overview-sub tabular-nums" id="ovOutboxMeta">-</span>
         </div>
@@ -231,7 +231,7 @@
 
           <article class="stat-card">
             <div class="stat-top">
-              <span class="stat-label">CRITICAL / HIGH</span>
+              <span class="stat-label">Juda yuqori / Yuqori xavf</span>
               <span class="stat-icon stat-icon-danger" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
@@ -248,7 +248,7 @@
                 <rect id="ratioHighBar" class="ratio-high" x="0" y="0" width="0" height="6" rx="3"></rect>
               </svg>
             </div>
-            <span class="stat-foot tabular-nums" id="statSeverityFoot">CRITICAL va HIGH nisbati</span>
+            <span class="stat-foot tabular-nums" id="statSeverityFoot">Yuqori xavf nisbati</span>
           </article>
 
           <article class="stat-card">
@@ -485,7 +485,7 @@
         <div class="panel-head">
           <div>
             <h2>Tashqi kuzatiladigan manbalar</h2>
-            <p class="muted">TDLib worker ushbu public guruh va kanallarni faqat passiv rejimda kuzatadi.</p>
+            <p class="muted">Tashqi kuzatuv xizmati ushbu ochiq guruh va kanallarni faqat jim kuzatadi.</p>
           </div>
           <div class="search-box search-box-compact">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -642,7 +642,7 @@
 
         <form id="settingsForm" class="settings-grid" novalidate>
           <div class="setting-item">
-            <label for="setSimhash">SimHash minimal o'xshashlik</label>
+            <label for="setSimhash">Matn o‘xshashligi chegarasi</label>
             <input id="setSimhash" type="number" step="0.01" min="0.50" max="1.00" required class="tabular-nums">
             <p class="field-hint">Matn barmoq izi o'xshashlik chegarasi (0.50–1.00). Yuqoriroq qiymat false-positive'ni kamaytiradi. Tavsiya: 0.85.</p>
           </div>
@@ -813,7 +813,7 @@
 
       <div class="field" id="confirmReasonWrap" hidden>
         <label for="confirmReasonInput">Sabab (ixtiyoriy)</label>
-        <input id="confirmReasonInput" type="text" maxlength="200" placeholder="Masalan: Tasdiqlangan userbot e'lon o'g'irlashi">
+        <input id="confirmReasonInput" type="text" maxlength="200" placeholder="Masalan: Tasdiqlangan nusxa ko‘chiruvchi akkaunt">
       </div>
 
       <div class="confirm-actions">

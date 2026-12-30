@@ -116,7 +116,7 @@ public class AdminSuspiciousMembersController {
 
         Long actorTelegramId = extractTelegramUserIdClaim(jwt);
         String actorName = jwt != null && jwt.getSubject() != null ? jwt.getSubject() : "api-admin";
-        String actorRole = JwtPrincipalClaims.highestRole(jwt, "ADMIN");
+        String actorRole = JwtPrincipalClaims.highestRole(jwt, "VIEWER");
         boolean verifyTgAdmin =
                 actorTelegramId != null && authorizationService.isGlobalRole(actorRole);
 

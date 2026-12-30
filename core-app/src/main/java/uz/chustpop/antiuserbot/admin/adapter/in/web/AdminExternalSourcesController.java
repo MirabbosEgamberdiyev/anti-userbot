@@ -76,7 +76,13 @@ public class AdminExternalSourcesController {
         if (accessible.isEmpty()) {
             throw new AccessDeniedException("No active chat access");
         }
-        return manageSourcesUseCase.listForChat(accessible.getFirst().chat().id());
+        if (accessible.size() == 1) {
+            return manageSourcesUseCase.listForChat(accessible.getFirst().chat().id());
+        }
+        return accessible.stream()
+                .flatMap(ac -> manageSourcesUseCase.listForChat(ac.chat().id()).stream())
+                .distinct()
+                .toList();
     }
 
     @PostMapping
@@ -84,7 +90,7 @@ public class AdminExternalSourcesController {
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody CreateExternalSourceRequest request) {
-        String role = JwtPrincipalClaims.highestRole(jwt, "ADMIN");
+        String role = JwtPrincipalClaims.highestRole(jwt, "VIEWER");
         Long tgId = JwtPrincipalClaims.telegramUserId(jwt);
         UUID targetChatId = request.monitoredChatId();
         if (!authorizationService.isGlobalRole(role)) {
@@ -198,7 +204,7 @@ public class AdminExternalSourcesController {
                 new AdminAction(
                         JwtPrincipalClaims.telegramUserId(jwt),
                         JwtPrincipalClaims.actorName(jwt, "api-admin"),
-                        JwtPrincipalClaims.highestRole(jwt, "ADMIN"),
+                        JwtPrincipalClaims.highestRole(jwt, "VIEWER"),
                         action,
                         null,
                         details));

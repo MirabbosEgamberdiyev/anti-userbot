@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Negative;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -132,7 +133,7 @@ public class AdminChatsController {
             @PathVariable UUID chatId,
             @RequestHeader(value = "If-Match", required = false) String ifMatch,
             @AuthenticationPrincipal Jwt jwt,
-            @RequestBody(required = false) ApproveChatRequest request) {
+            @Valid @RequestBody(required = false) ApproveChatRequest request) {
         requireOwner(jwt);
         Long ownerId = Optional.ofNullable(JwtPrincipalClaims.telegramUserId(jwt)).orElse(0L);
         String ownerName = JwtPrincipalClaims.actorName(jwt, "owner");
@@ -385,21 +386,23 @@ public class AdminChatsController {
 
     public record CreateChatRequest(
             @NotNull @Negative Long telegramChatId,
-            @NotBlank String chatType,
-            @NotBlank String title) {}
+            @NotBlank @Size(max = 32) String chatType,
+            @NotBlank @Size(max = 200) String title) {}
 
-    public record UpdateChatRequest(String title, String status, Long alertChatId) {}
+    public record UpdateChatRequest(
+            @Size(max = 200) String title, @Size(max = 32) String status, Long alertChatId) {}
 
-    public record ApproveChatRequest(String requesterRole, Long alertChatId) {}
+    public record ApproveChatRequest(@Size(max = 32) String requesterRole, Long alertChatId) {}
 
     public record AssignClientRoleRequest(
             Long telegramUserId,
-            String telegramUsername,
-            String displayName,
-            @NotBlank String role,
+            @Size(max = 64) String telegramUsername,
+            @Size(max = 128) String displayName,
+            @NotBlank @Size(max = 32) String role,
             Instant expiresAt) {}
 
-    public record UpdateClientRoleRequest(String role, String status, Instant expiresAt) {}
+    public record UpdateClientRoleRequest(
+            @Size(max = 32) String role, @Size(max = 32) String status, Instant expiresAt) {}
 
     public record IssuedLoginCodeResponse(
             String code, String role, long telegramUserId, Instant expiresAt) {}

@@ -66,7 +66,7 @@ public class AdminSettingsController {
                 new AdminAction(
                         JwtPrincipalClaims.telegramUserId(jwt),
                         JwtPrincipalClaims.actorName(jwt, "api-admin"),
-                        JwtPrincipalClaims.highestRole(jwt, "ADMIN"),
+                        JwtPrincipalClaims.highestRole(jwt, "VIEWER"),
                         "SETTINGS_UPDATED",
                         null,
                         details));

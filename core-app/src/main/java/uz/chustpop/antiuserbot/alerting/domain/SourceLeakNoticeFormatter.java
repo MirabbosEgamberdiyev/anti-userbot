@@ -31,7 +31,7 @@ public final class SourceLeakNoticeFormatter {
         if (hasText(model.messageLink())) {
             sb.append("\nHavola: ").append(model.messageLink());
         }
-        sb.append("\n\nMuallif guruh a'zosi emas, BAN tugmasi yo'q. Shu manba haqida")
+        sb.append("\n\nMuallif guruh a’zosi emas, bloklash tugmasi yo‘q. Shu manba haqida")
                 .append(" takroriy xabar ")
                 .append(model.quietHours())
                 .append(" soat davomida yuborilmaydi.");

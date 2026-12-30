@@ -253,7 +253,8 @@ class AdminBotCommandTest {
                 ArgumentCaptor.forClass(List.class);
         verify(notificationPort).sendToAdminChat(textCaptor.capture(), buttonsCaptor.capture());
         assertThat(textCaptor.getValue())
-                .contains("PosbonOnlineBot (Anti-Userbot)")
+                .contains("PosbonOnlineBot — Boshqaruv Markazi")
+                .doesNotContain("Anti-Userbot")
                 .contains("910000001")
                 .contains("ULANMAGAN")
                 .contains("WAIT_CODE");
@@ -733,7 +734,7 @@ class AdminBotCommandTest {
         assertThat(texts.getAllValues().get(1)).contains("Tashqi kuzatiladigan manbalar");
         assertThat(texts.getAllValues().get(2)).contains("Shubhali a'zolar");
         assertThat(texts.getAllValues().get(3)).contains("statistika");
-        assertThat(texts.getAllValues().get(4)).contains("24 soatda MEDIUM");
+        assertThat(texts.getAllValues().get(4)).contains("o‘rtacha xavfli yangi holatlar");
 
         for (List<List<NoticeButton>> rows : keyboards.getAllValues()) {
             List<NoticeButton> flat = rows.stream().flatMap(List::stream).toList();
@@ -773,13 +774,17 @@ class AdminBotCommandTest {
                 .doesNotContain("B/C signallari")
                 .doesNotContain("A1/A3");
         assertThat(texts.getAllValues().get(1))
-                .contains("TDLIB_ENABLED=false")
-                .doesNotContain("`AUTH_REQUIRED`")
+                .contains("hozircha o‘chirilgan")
+                .doesNotContain("TDLib")
+                .doesNotContain("TDLIB_ENABLED")
+                .doesNotContain("AUTH_REQUIRED")
                 .doesNotContain("signal hali kelmagan");
         assertThat(keyboards.getAllValues().get(1).stream().flatMap(List::stream))
                 .extracting(NoticeButton::text)
                 .noneMatch(t -> t.contains("OTP") || t.contains("2FA"));
-        assertThat(texts.getAllValues().get(2)).contains("TDLIB_ENABLED=false");
+        assertThat(texts.getAllValues().get(2))
+                .contains("hozircha o‘chirilgan")
+                .doesNotContain("TDLib");
         assertThat(texts.getAllValues().get(3)).contains("Boshqaruv Markazi").contains("24 soat");
         assertThat(texts.getAllValues().get(4))
                 .contains("Web Admin Panel")

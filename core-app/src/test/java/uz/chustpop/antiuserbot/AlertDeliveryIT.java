@@ -40,7 +40,7 @@ class AlertDeliveryIT extends TelegramFlowTestSupport {
         List<String> sent = sentMessages();
         assertThat(sent).hasSize(2);
         assertThat(sent.get(1))
-                .contains("CRITICAL")
+                .contains("Juda yuqori xavf")
                 .contains("66002")
                 .contains("\"message_id\":" + ALERT_MESSAGE_ID);
         TELEGRAM_MOCK.verify(1, postRequestedFor(urlPathEqualTo(API + "/editMessageText")));
@@ -91,7 +91,7 @@ class AlertDeliveryIT extends TelegramFlowTestSupport {
 
         assertThat(sentMessages())
                 .anySatisfy(
-                        body -> assertThat(body).contains("Risk: CRITICAL").contains("callback"));
+                        body -> assertThat(body).contains("Juda yuqori xavf").contains("callback"));
         assertThat(
                         jdbcTemplate.queryForObject(
                                 "SELECT telegram_message_id FROM admin_alerts WHERE id = ?",
@@ -146,7 +146,7 @@ class AlertDeliveryIT extends TelegramFlowTestSupport {
         drainOutbox();
 
         assertThat(sentMessages())
-                .filteredOn(body -> body.contains("Risk: "))
+                .filteredOn(body -> body.contains("Yuqori xavf"))
                 .singleElement()
                 .asString()
                 .contains("Bandan chiqarish")
@@ -168,7 +168,7 @@ class AlertDeliveryIT extends TelegramFlowTestSupport {
         makeWaitingTasksDue();
         drainOutbox();
 
-        assertThat(sentMessages()).anySatisfy(body -> assertThat(body).contains("Risk: "));
+        assertThat(sentMessages()).anySatisfy(body -> assertThat(body).contains("Yuqori xavf"));
     }
 
     @Test
@@ -304,7 +304,7 @@ class AlertDeliveryIT extends TelegramFlowTestSupport {
         drainOutbox();
 
         assertThat(sentMessages())
-                .anySatisfy(body -> assertThat(body).contains("Risk: CRITICAL"))
+                .anySatisfy(body -> assertThat(body).contains("Juda yuqori xavf"))
                 .noneSatisfy(body -> assertThat(body).contains("\"chat_id\":-42"));
         TELEGRAM_MOCK.verify(0, postRequestedFor(urlPathEqualTo(API + "/editMessageText")));
         postCallback(1696L, "cb-moved", 100001L, 7999L, ban(alertId));

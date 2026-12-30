@@ -36,7 +36,7 @@ docker exec "${CONTAINER}" \
 
 # Integrity check: the archive must be readable and carry the data of the core tables.
 TOC="$(docker exec -i "${CONTAINER}" pg_restore --list < "${TMP_FILE}")"
-for table in members admin_alerts evidence admin_audit_log flyway_schema_history; do
+for table in monitored_chats client_chat_roles member_notes members admin_alerts evidence admin_audit_log flyway_schema_history; do
   if ! grep -q "TABLE DATA public ${table} " <<<"${TOC}"; then
     echo "Backup verification failed: table ${table} missing from archive" >&2
     exit 1

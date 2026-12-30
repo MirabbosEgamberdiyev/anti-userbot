@@ -224,10 +224,11 @@ class DomainEdgeCasesTest {
                                 1L,
                                 List.of(new EvidenceLine("A1", NOW, "Copied", null))));
         assertThat(formatted)
-                .contains("[CRITICAL]")
-                .contains("(yo'q)")
+                .contains("Juda yuqori xavf")
+                .contains("(yo‘q)")
                 .contains("@old_name")
-                .contains("(noma'lum)");
+                .contains("(noma’lum)")
+                .doesNotContain("[CRITICAL]");
 
         assertThat(new ExternalSourceNotFoundException(UUID.randomUUID()))
                 .hasMessageContaining("not found");

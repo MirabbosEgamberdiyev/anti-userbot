@@ -51,9 +51,10 @@ public class GlobalExceptionHandler {
             MethodArgumentNotValidException ex, HttpServletRequest request) {
         ProblemDetail detail =
                 ProblemDetail.forStatusAndDetail(
-                        HttpStatus.BAD_REQUEST, "Request validation failed");
+                        HttpStatus.BAD_REQUEST,
+                        "Yuborilgan ma’lumotlar noto‘g‘ri. Maydonlarni tekshirib qayta urinib ko‘ring.");
         detail.setType(URI.create("https://anti-userbot.local/problems/validation-error"));
-        detail.setTitle("Validation Error");
+        detail.setTitle("Noto‘g‘ri ma’lumot");
         detail.setInstance(URI.create(request.getRequestURI()));
         detail.setProperty("traceId", currentTraceId());
         detail.setProperty(
@@ -71,7 +72,7 @@ public class GlobalExceptionHandler {
         ProblemDetail detail =
                 ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, safeMessage(ex));
         detail.setType(URI.create("https://anti-userbot.local/problems/bad-request"));
-        detail.setTitle("Bad Request");
+        detail.setTitle("Noto‘g‘ri so‘rov");
         detail.setInstance(URI.create(request.getRequestURI()));
         detail.setProperty("traceId", currentTraceId());
         return ResponseEntity.badRequest().body(detail);
@@ -81,9 +82,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ProblemDetail> handleAccessDenied(
             AccessDeniedException ex, HttpServletRequest request) {
         ProblemDetail detail =
-                ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, "Access denied");
+                ProblemDetail.forStatusAndDetail(
+                        HttpStatus.FORBIDDEN,
+                        "Sizda bu amalni bajarish uchun ruxsat yo‘q. Guruh boshqaruvchisiga murojaat qiling.");
         detail.setType(URI.create("https://anti-userbot.local/problems/forbidden"));
-        detail.setTitle("Forbidden");
+        detail.setTitle("Ruxsat yo‘q");
         detail.setInstance(URI.create(request.getRequestURI()));
         detail.setProperty("traceId", currentTraceId());
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(detail);
@@ -97,9 +100,10 @@ public class GlobalExceptionHandler {
             Exception ex, HttpServletRequest request) {
         ProblemDetail detail =
                 ProblemDetail.forStatusAndDetail(
-                        HttpStatus.BAD_REQUEST, "Malformed request body or parameter");
+                        HttpStatus.BAD_REQUEST,
+                        "So‘rov shakli noto‘g‘ri. Ma’lumotlarni tekshirib qayta urinib ko‘ring.");
         detail.setType(URI.create("https://anti-userbot.local/problems/bad-request"));
-        detail.setTitle("Bad Request");
+        detail.setTitle("Noto‘g‘ri so‘rov");
         detail.setInstance(URI.create(request.getRequestURI()));
         detail.setProperty("traceId", currentTraceId());
         return ResponseEntity.badRequest().body(detail);
@@ -124,9 +128,10 @@ public class GlobalExceptionHandler {
         log.error("Unhandled exception traceId={}", traceId, ex);
         ProblemDetail detail =
                 ProblemDetail.forStatusAndDetail(
-                        HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error");
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        "Kechirasiz, so‘rovingizni bajarishda muammo yuz berdi. Birozdan keyin qayta urinib ko‘ring.");
         detail.setType(URI.create("https://anti-userbot.local/problems/internal-error"));
-        detail.setTitle("Internal Server Error");
+        detail.setTitle("Ichki xatolik");
         detail.setInstance(URI.create(request.getRequestURI()));
         detail.setProperty("traceId", traceId);
         return ResponseEntity.internalServerError().body(detail);
@@ -142,7 +147,7 @@ public class GlobalExceptionHandler {
                 || message.isBlank()
                 || message.contains("No enum constant")
                 || INTERNAL_NAME.matcher(message).find()) {
-            return "Invalid request";
+            return "Noto‘g‘ri so‘rov";
         }
         return LogSanitizer.sanitize(message.length() > 200 ? message.substring(0, 200) : message);
     }

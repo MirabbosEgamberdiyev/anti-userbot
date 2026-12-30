@@ -834,7 +834,7 @@ class MultiTenantPlatformIT extends TelegramFlowTestSupport {
                                 CLIENT_A_ID));
         drainOutbox();
         long cardsAfterMember =
-                sentMessages().stream().filter(m -> m.contains("PENDING_APPROVAL")).count();
+                sentMessages().stream().filter(m -> m.contains("tasdiqlash kutilmoqda")).count();
         assertThat(cardsAfterMember).isEqualTo(1);
 
         // Second: stranger promotes bot to admin -> NO duplicate approval card!
@@ -851,7 +851,7 @@ class MultiTenantPlatformIT extends TelegramFlowTestSupport {
         sendBotAdded(strangerTg, "Begona Guruh", "supergroup", CLIENT_A_ID, "stranger", "Stranger");
         drainOutbox();
         long cardsAfterAdmin =
-                sentMessages().stream().filter(m -> m.contains("PENDING_APPROVAL")).count();
+                sentMessages().stream().filter(m -> m.contains("tasdiqlash kutilmoqda")).count();
         assertThat(cardsAfterAdmin).isEqualTo(1);
         assertThat(
                         jdbcTemplate.queryForObject(

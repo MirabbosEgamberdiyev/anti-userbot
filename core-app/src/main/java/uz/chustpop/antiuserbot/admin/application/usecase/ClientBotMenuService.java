@@ -1733,7 +1733,7 @@ public class ClientBotMenuService {
 
     private static View withPreviewBanner(
             View view, ClientRoleType role, NoticeButton roleSwitchButton) {
-        String banner = "🧪 Ko'rish rejimi: " + roleUz(role) + " (" + role.name() + ")\n\n";
+        String banner = "🧪 Ko‘rish rejimi: " + roleUz(role) + "\n\n";
         return withRoleSwitch(new View(banner + view.text(), view.buttons()), roleSwitchButton);
     }
 

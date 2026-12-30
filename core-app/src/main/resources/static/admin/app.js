@@ -873,17 +873,17 @@
     const jwt = el("jwtInput").value.trim();
     const parsed = parseJwtPayload(jwt);
     if (!parsed) {
-      showLoginError("JWT token formati noto'g'ri.");
+      showLoginError("Kirish kaliti formati noto‘g‘ri.");
       return;
     }
     if (parsed.exp && parsed.exp <= Math.floor(Date.now() / 1000)) {
-      showLoginError("Ushbu JWT token muddati tugagan.");
+      showLoginError("Ushbu kirish kalitining muddati tugagan.");
       return;
     }
     setSession(jwt, parsed.role, parsed.sub, null);
     el("jwtInput").value = "";
     el("jwtPreview").hidden = true;
-    showToast("JWT token qo'llandi (" + parsed.role + ").", "success");
+    showToast("Kirish kaliti qo‘llandi (" + (ROLE_LABELS[parsed.role] || parsed.role) + ").", "success");
     renderAuthState();
   }
 
@@ -1052,7 +1052,10 @@
         el("ovGroupTitle").textContent =
           data.monitoredGroup.title || "ID " + data.monitoredGroup.chatId;
         el("ovGroupMeta").textContent =
-          "ID " + data.monitoredGroup.chatId + " · " + (data.mode || "WEBHOOK");
+          "ID " +
+          data.monitoredGroup.chatId +
+          " · " +
+          (data.mode === "POLLING" ? "Doimiy tekshiruv" : "Tezkor ulanish");
       } else {
         ovGroup.classList.add("is-warn");
         el("ovGroupTitle").textContent = "Guruh ulanmagan";

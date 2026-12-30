@@ -52,6 +52,7 @@ jobs:
             sed -i "s|^${key}=.*|${key}=ci-placeholder|" ../.env
           done
           docker compose --env-file ../.env config --quiet
+          docker compose --env-file ../.env -f docker-compose.prod-lite.yml config --quiet
       - name: Validate Prometheus and Alertmanager configuration
         run: |
           docker run --rm -v "$PWD/deploy/prometheus:/etc/prometheus:ro" --entrypoint promtool \
