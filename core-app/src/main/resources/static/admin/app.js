@@ -6,6 +6,7 @@
   const SUB_KEY = "anti_userbot_sub";
   const EXP_KEY = "anti_userbot_exp";
   const THEME_KEY = "anti_userbot_theme";
+  const SIDEBAR_KEY = "posbon_sidebar_collapsed";
   const AUTO_REFRESH_MS = 30_000;
   const SUSPECTS_PAGE_SIZE = 30;
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -134,8 +135,15 @@
 
   const el = (id) => document.getElementById(id);
 
+  function i18nT(key, fallback) {
+    return window.PosbonI18n ? window.PosbonI18n.t(key, fallback) : (fallback || key);
+  }
+
   const state = {
-    activeTab: "members",
+    activeTab: "overview",
+    analyticsDays: 7,
+    analyticsData: null,
+    digestData: null,
     chats: [],
     activeChatId: null,
     activeChatRole: null,
@@ -915,6 +923,12 @@
     el("tabBtn-tenants").hidden = !owner;
     el("tabBtn-settings").hidden = !globalAdmin;
     el("tabBtn-audit").hidden = !globalAdmin;
+    if (el("navPlatformGroup")) {
+      el("navPlatformGroup").hidden = !owner && !globalAdmin;
+    }
+    if (el("exportMembersCsvBtn")) {
+      el("exportMembersCsvBtn").hidden = !writable;
+    }
     el("auditLockBadge").hidden = owner;
     el("auditLockedBox").hidden = owner;
     el("auditContentWrap").hidden = !owner;
@@ -935,6 +949,28 @@
       state.selectedMemberIds.clear();
       updateBulkBar();
     }
+    updateRoleDashboardHero();
+  }
+
+  function updateRoleDashboardHero() {
+    const titleEl = el("roleDashTitle");
+    const subEl = el("roleDashSub");
+    const badgeEl = el("roleDashBadge");
+    if (!titleEl || !subEl || !badgeEl) {
+      return;
+    }
+    const role = effectiveRole();
+    const map = {
+      OWNER: ["roleDashOwnerTitle", "roleDashOwnerSub"],
+      ADMIN: ["roleDashAdminTitle", "roleDashAdminSub"],
+      CLIENT_ADMIN: ["roleDashClientAdminTitle", "roleDashClientAdminSub"],
+      CLIENT_VIEWER: ["roleDashClientViewerTitle", "roleDashClientViewerSub"],
+      VIEWER: ["roleDashClientViewerTitle", "roleDashClientViewerSub"],
+    };
+    const keys = map[role] || map.CLIENT_VIEWER;
+    titleEl.textContent = i18nT(keys[0]);
+    subEl.textContent = i18nT(keys[1]);
+    badgeEl.textContent = roleText(role) || role;
   }
 
   function renderAuthState() {
@@ -942,6 +978,12 @@
     el("loginView").hidden = loggedIn;
     el("dashboardView").hidden = !loggedIn;
     el("sessionBar").hidden = !loggedIn;
+    if (el("mobileSidebarBtn")) {
+      el("mobileSidebarBtn").hidden = !loggedIn;
+    }
+    if (el("headerTdlibChip")) {
+      el("headerTdlibChip").hidden = !loggedIn;
+    }
 
     const deepLinkId = parseDeepLinkMemberId();
     const notice = el("deepLinkNotice");
@@ -956,11 +998,13 @@
     if (loggedIn) {
       const role = getRole();
       const sub = sessionStorage.getItem(SUB_KEY) || "admin";
-      el("principalBadge").textContent = sub + " · " + role;
+      el("principalBadge").textContent = sub + " · " + roleText(role);
       applyRolePermissions();
       startSessionTimer();
+      syncLanguageFromServer();
       loadAll().then(() => openLinkedMember());
     } else {
+      closeMobileSidebar();
       stopSessionTimer();
       stopAutoRefresh();
       if (el("memberDialog").open) {
@@ -970,6 +1014,63 @@
         el("confirmDialog").close();
       }
     }
+  }
+
+  async function syncLanguageFromServer() {
+    if (!window.PosbonI18n || !getToken()) {
+      return;
+    }
+    try {
+      const res = await apiFetch("/api/v1/preferences/language");
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.languageCode) {
+          window.PosbonI18n.setLang(data.languageCode);
+          updateRoleDashboardHero();
+        }
+      }
+    } catch (ignored) {
+      // keep local language
+    }
+  }
+
+  async function handleLanguageSelect(lang) {
+    if (!window.PosbonI18n) {
+      return;
+    }
+    window.PosbonI18n.setLang(lang);
+    updateRoleDashboardHero();
+    if (state.analyticsData) {
+      renderAnalyticsViews(state.analyticsData);
+    }
+    if (getToken()) {
+      try {
+        await apiFetch("/api/v1/preferences/language", {
+          method: "PUT",
+          body: JSON.stringify({ languageCode: lang }),
+        });
+      } catch (ignored) {
+        // local preference already applied
+      }
+      loadOverview();
+    }
+  }
+
+  async function handleLogout() {
+    const token = getToken();
+    if (token) {
+      try {
+        await fetch("/api/v1/auth/logout", {
+          method: "POST",
+          headers: { Authorization: "Bearer " + token },
+        });
+      } catch (ignored) {
+        // clear local session regardless of network failure
+      }
+    }
+    clearSession();
+    renderAuthState();
+    showToast(i18nT("logoutSuccess", "Sessiya serverda yakunlandi."), "info");
   }
 
   // =========================================================================
@@ -1062,23 +1163,33 @@
         el("ovGroupMeta").textContent = "/set_group buyrug'i bilan ulang";
       }
 
-      // Worker tile
+      // Worker tile (Canonical 7-state TDLib status)
       const ovWorker = el("ovWorker");
       ovWorker.classList.remove("is-ok", "is-warn", "is-danger");
       const w = data.worker || {};
-      const wStatus = w.status || "UNKNOWN";
-      el("ovWorkerStatus").textContent =
-        wStatus + (w.authState ? " (" + w.authState + ")" : "");
-      if (w.healthy && wStatus === "UP") {
-        ovWorker.classList.add("is-ok");
-      } else if (wStatus === "AUTH_REQUIRED" || wStatus === "DEGRADED" || wStatus === "STARTING") {
-        ovWorker.classList.add("is-warn");
-      } else {
-        ovWorker.classList.add("is-danger");
+      const wStatus = String(w.status || "DISABLED").toUpperCase();
+      const wLabel = window.PosbonI18n ? window.PosbonI18n.tdlibStateLabel(wStatus) : wStatus;
+      el("ovWorkerStatus").textContent = wLabel;
+      let workerTone = "is-danger";
+      if (wStatus === "CONNECTED" || (w.healthy && wStatus === "UP")) {
+        workerTone = "is-ok";
+      } else if (wStatus === "CONNECTING" || wStatus === "AWAITING_OTP" || wStatus === "AWAITING_2FA") {
+        workerTone = "is-warn";
+      } else if (wStatus === "DISABLED") {
+        workerTone = "is-muted";
+      }
+      if (workerTone !== "is-muted") {
+        ovWorker.classList.add(workerTone);
+      }
+      const headerChip = el("headerTdlibChip");
+      if (headerChip) {
+        headerChip.classList.remove("is-ok", "is-warn", "is-danger", "is-muted");
+        headerChip.classList.add(workerTone);
+        el("headerTdlibValue").textContent = "TDLib: " + wLabel;
       }
       el("ovWorkerMeta").textContent = w.lastHeartbeatAt
-        ? "Heartbeat: " + formatRelativeTime(w.lastHeartbeatAt) + (w.detail ? " · " + w.detail : "")
-        : w.detail || "Heartbeat hali kelmagan";
+        ? "So‘nggi signal: " + formatRelativeTime(w.lastHeartbeatAt) + (w.detail ? " · " + w.detail : "")
+        : w.detail || (wStatus === "DISABLED" ? "Passiv tashqi kuzatuv yoqilmagan" : "Aloqa signali kutilmoqda");
 
       // Active sources tile
       const ovSources = el("ovSources");
@@ -3496,6 +3607,8 @@
       const jobs = [
         loadOverview(),
         loadStats(),
+        loadAnalytics(state.analyticsDays),
+        loadDigest(),
         loadMembers(false),
         loadSuspects(false),
         loadSources(),
@@ -3559,6 +3672,7 @@
 
   function switchTab(tabName) {
     state.activeTab = tabName;
+    closeMobileSidebar();
     const tabs = Array.from(document.querySelectorAll("#mainTablist .tab"));
     for (const btn of tabs) {
       const active = btn.dataset.tab === tabName;
@@ -3574,6 +3688,228 @@
     }
     if (tabName === "antiscraper") {
       loadAntiScraper();
+    }
+    if (tabName === "analytics" && !state.analyticsData) {
+      loadAnalytics(state.analyticsDays);
+    }
+    if (tabName === "digest" && !state.digestData) {
+      loadDigest();
+    }
+  }
+
+  function initSidebarState() {
+    const shell = el("dashboardView");
+    if (shell && safeLocalGet(SIDEBAR_KEY) === "1") {
+      shell.classList.add("sidebar-collapsed");
+    }
+  }
+
+  function toggleSidebarCollapse() {
+    const shell = el("dashboardView");
+    if (!shell) return;
+    const collapsed = shell.classList.toggle("sidebar-collapsed");
+    safeLocalSet(SIDEBAR_KEY, collapsed ? "1" : "0");
+  }
+
+  function openMobileSidebar() {
+    const sb = el("appSidebar");
+    const bd = el("sidebarBackdrop");
+    const btn = el("mobileSidebarBtn");
+    if (sb) sb.classList.add("is-mobile-open");
+    if (bd) bd.hidden = false;
+    if (btn) btn.setAttribute("aria-expanded", "true");
+  }
+
+  function closeMobileSidebar() {
+    const sb = el("appSidebar");
+    const bd = el("sidebarBackdrop");
+    const btn = el("mobileSidebarBtn");
+    if (sb) sb.classList.remove("is-mobile-open");
+    if (bd) bd.hidden = true;
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
+
+  async function apiJson(path, options) {
+    const res = await apiFetch(path, options);
+    if (!res.ok) {
+      throw new Error(await errorReason(res));
+    }
+    if (res.status === 204) {
+      return null;
+    }
+    return res.json();
+  }
+
+  async function loadAnalytics(days) {
+    const d = Number(days) || 7;
+    state.analyticsDays = d;
+    try {
+      const qs =
+        "?days=" +
+        encodeURIComponent(String(d)) +
+        (state.activeChatId ? "&chatId=" + encodeURIComponent(state.activeChatId) : "");
+      const data = await apiJson("/api/v1/stats/analytics" + qs);
+      state.analyticsData = data;
+      renderAnalyticsViews(data);
+    } catch (err) {
+      // non-fatal on background load
+    }
+  }
+
+  function renderAnalyticsViews(data) {
+    if (!data || !window.PosbonCharts) {
+      return;
+    }
+    const emptyText = i18nT("noData", "Tanlangan davrda ma’lumot topilmadi.");
+    const riskLabels = {
+      title: i18nT("chartRiskDist"),
+      critical: i18nT("riskCritical"),
+      high: i18nT("riskHigh"),
+      medium: i18nT("riskMedium"),
+      low: i18nT("riskLow"),
+      totalLabel: "Jami",
+    };
+    const trendLabels = {
+      title: i18nT("chartDailyTrend"),
+      alerts: i18nT("kpiAlerts"),
+      moderations: i18nT("recentModeration"),
+    };
+
+    window.PosbonCharts.renderRiskDonut(el("overviewRiskChart"), data.riskDistribution, riskLabels, emptyText);
+    window.PosbonCharts.renderDailyTrendBars(el("overviewTrendChart"), data.dailyTrends, trendLabels, emptyText);
+    window.PosbonCharts.renderRiskDonut(el("analyticsRiskChart"), data.riskDistribution, riskLabels, emptyText);
+    window.PosbonCharts.renderDailyTrendBars(el("analyticsTrendChart"), data.dailyTrends, trendLabels, emptyText);
+
+    const mb = data.decisionBreakdown || {};
+    const decisionRows = [
+      { label: "Bloklash (BAN)", value: Number(mb.BAN) || 0, barClass: "hbar-fill-danger" },
+      { label: "Yozishni cheklash (MUTE)", value: Number(mb.MUTE) || 0, barClass: "hbar-fill-gold" },
+      { label: "Chiqarib yuborish (KICK)", value: Number(mb.KICK) || 0, barClass: "hbar-fill-danger" },
+      { label: "Jim kuzatish (WATCH)", value: Number(mb.WATCH) || 0, barClass: "hbar-fill-info" },
+      { label: "Oq ro‘yxat (FP)", value: Number(mb.FALSE_POSITIVE) || 0, barClass: "hbar-fill-ok" },
+      { label: "Tiklash (UNBAN / UNMUTE)", value: (Number(mb.UNBAN) || 0) + (Number(mb.UNMUTE) || 0), barClass: "hbar-fill-ok" },
+    ];
+    window.PosbonCharts.renderHorizontalBars(el("analyticsDecisionsChart"), decisionRows, emptyText);
+
+    const srcRows = (data.topExternalSources || []).map((s) => ({
+      label: s.title || (s.username ? "@" + s.username : "Manba"),
+      value: Number(s.leakMatches) || 0,
+      barClass: "hbar-fill-gold",
+    }));
+    window.PosbonCharts.renderHorizontalBars(el("analyticsTopSourcesChart"), srcRows, emptyText);
+
+    renderRecentModerationFeed(el("overviewRecentModeration"), (data.recentModeration || []).slice(0, 6), emptyText);
+    renderRecentModerationFeed(el("analyticsRecentList"), data.recentModeration || [], emptyText);
+  }
+
+  function renderRecentModerationFeed(container, items, emptyText) {
+    if (!container) return;
+    asClear(container);
+    if (!Array.isArray(items) || items.length === 0) {
+      container.appendChild(asNode("p", "muted", emptyText));
+      return;
+    }
+    for (const item of items) {
+      const row = asNode("div", "activity-row");
+      const main = asNode("div", "activity-main");
+      main.appendChild(makePill(item.decisionType, item.decisionType));
+      const who = item.username ? "@" + item.username : (item.displayName || "ID " + item.telegramUserId);
+      main.appendChild(asNode("strong", "tabular-nums", who));
+      if (item.reason) {
+        main.appendChild(asNode("span", "muted", "— " + item.reason));
+      }
+      row.appendChild(main);
+      const right = asNode(
+        "span",
+        "activity-meta tabular-nums",
+        (item.actor || "Admin") + " · " + formatRelativeTime(item.decidedAt)
+      );
+      row.appendChild(right);
+      container.appendChild(row);
+    }
+  }
+
+  async function loadDigest() {
+    try {
+      const qs = state.activeChatId ? "?chatId=" + encodeURIComponent(state.activeChatId) : "";
+      const data = await apiJson("/api/v1/reports/digest" + qs);
+      state.digestData = data;
+      renderDigestView(data);
+    } catch (err) {
+      // non-fatal
+    }
+  }
+
+  function renderDigestView(data) {
+    if (!data) return;
+    const setTxt = (id, val) => {
+      const node = el(id);
+      if (node) node.textContent = String(val);
+    };
+    const s24 = data.stats24h || {};
+    const rd = data.riskDistribution || {};
+    const dec = data.decisions24h || {};
+    const ms = data.memberStats || {};
+    setTxt("dgAlerts", Number(s24.alertsTotal || 0));
+    setTxt("dgHighCrit", Number(s24.criticalAlerts || 0) + " / " + Number(s24.highAlerts || 0));
+    setTxt("dgMedLow", Number(rd.medium || 0) + " / " + Number(rd.low || 0));
+    const totalDec = Object.values(dec).reduce((acc, v) => acc + (Number(v) || 0), 0);
+    setTxt("dgDecisions", totalDec);
+    setTxt("dgMatches", Number(data.leakMatches24h || 0));
+    setTxt("dgNewMembers", ms && ms.joinedLast24h !== undefined ? Number(ms.joinedLast24h) : "-");
+
+    const list = el("digestSuspectsList");
+    if (!list) return;
+    asClear(list);
+    const suspects = Array.isArray(data.recentSuspects) ? data.recentSuspects : [];
+    if (suspects.length === 0) {
+      list.appendChild(asNode("p", "muted", i18nT("digestEmpty")));
+      return;
+    }
+    for (const s of suspects) {
+      const row = asNode("div", "activity-row");
+      const main = asNode("div", "activity-main");
+      main.appendChild(makePill(riskText(s.riskLevel), s.riskLevel));
+      const label = s.username ? "@" + s.username : (s.displayName || "ID " + s.telegramUserId);
+      main.appendChild(asNode("strong", "tabular-nums", label + " (" + s.riskScore + ")"));
+      if (s.explanation) {
+        main.appendChild(asNode("span", "muted", s.explanation));
+      }
+      row.appendChild(main);
+      const openBtn = makeButton("Tafsilot", "btn-secondary btn-sm", () => openMemberDetail(s.telegramUserId));
+      row.appendChild(openBtn);
+      list.appendChild(row);
+    }
+  }
+
+  async function exportMembersCsv() {
+    if (!state.activeChatId) {
+      showToast("Avval guruh yoki kanalni tanlang.", "warn");
+      return;
+    }
+    const btn = el("exportMembersCsvBtn");
+    setButtonBusy(btn, true, "Yuklanmoqda...");
+    try {
+      const res = await apiFetch(
+        "/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/members/export"
+      );
+      if (!res.ok) {
+        throw new Error(await errorReason(res));
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "posbon-members-" + state.activeChatId.slice(0, 8) + ".csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      showToast(i18nT("exportSuccess", "CSV fayl yuklab olindi."), "success");
+    } catch (err) {
+      showToast(err.message || "Eksport amalga oshmadi.", "error");
+    } finally {
+      setButtonBusy(btn, false);
     }
   }
 
@@ -3599,7 +3935,7 @@
     if (!chatId) {
       return;
     }
-    const writeAllowed = canWriteCurrentChat();
+    const writeAllowed = canWrite();
     const inspectCard = el("asInspectCard");
     if (inspectCard) {
       el("asInspectBtn").disabled = !writeAllowed;
@@ -3612,9 +3948,9 @@
     }
     try {
       const [canaries, suspects, watchlist] = await Promise.all([
-        apiFetch("/api/v1/chats/" + encodeURIComponent(chatId) + "/anti-scraper/canaries"),
-        apiFetch("/api/v1/chats/" + encodeURIComponent(chatId) + "/anti-scraper/suspects?minHits=1&limit=30"),
-        apiFetch("/api/v1/chats/" + encodeURIComponent(chatId) + "/anti-scraper/watchlist"),
+        apiJson("/api/v1/chats/" + encodeURIComponent(chatId) + "/anti-scraper/canaries"),
+        apiJson("/api/v1/chats/" + encodeURIComponent(chatId) + "/anti-scraper/suspects?minHits=1&limit=30"),
+        apiJson("/api/v1/chats/" + encodeURIComponent(chatId) + "/anti-scraper/watchlist"),
       ]);
       renderCanaryList(Array.isArray(canaries) ? canaries : []);
       renderLeakSuspectsList(suspects && Array.isArray(suspects.items) ? suspects.items : [], suspects && suspects.disclaimer);
@@ -3643,12 +3979,12 @@
       if (t.leakDelaySeconds !== null && t.leakDelaySeconds !== undefined) {
         row.appendChild(asNode("p", "muted tabular-nums", "O‘g‘irlanish vaqti: " + t.leakDelaySeconds + " soniya"));
       }
-      if (t.status === "ACTIVE" && canWriteCurrentChat()) {
+      if (t.status === "ACTIVE" && canWrite()) {
         const expBtn = asNode("button", "btn btn-secondary btn-sm", "Muddatini tugatish");
         expBtn.type = "button";
         expBtn.addEventListener("click", async () => {
           try {
-            await apiFetch("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/canaries/" + encodeURIComponent(t.id) + "/expire", { method: "POST" });
+            await apiJson("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/canaries/" + encodeURIComponent(t.id) + "/expire", { method: "POST" });
             showToast("Tuzoq e’lon tugatildi.", "success");
             loadAntiScraper();
           } catch (err) {
@@ -3703,14 +4039,14 @@
       top.appendChild(asNode("span", "pill " + (w.active ? "pill-ok" : "pill-muted"), w.active ? "Faol" : "To‘xtatilgan"));
       row.appendChild(top);
       row.appendChild(asNode("p", "as-item-body", w.label || ""));
-      const canModify = isOwner() || (canWriteCurrentChat() && w.monitoredChatId);
+      const canModify = isOwner() || (canWrite() && w.monitoredChatId);
       if (canModify) {
         const actions = asNode("div", "as-actions");
         const toggleBtn = asNode("button", "btn btn-secondary btn-sm", w.active ? "To‘xtatish" : "Yoqish");
         toggleBtn.type = "button";
         toggleBtn.addEventListener("click", async () => {
           try {
-            await apiFetch("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/watchlist/" + encodeURIComponent(w.id), {
+            await apiJson("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/watchlist/" + encodeURIComponent(w.id), {
               method: "PATCH",
               body: JSON.stringify({ active: !w.active }),
             });
@@ -3723,7 +4059,7 @@
         delBtn.type = "button";
         delBtn.addEventListener("click", async () => {
           try {
-            await apiFetch("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/watchlist/" + encodeURIComponent(w.id), { method: "DELETE" });
+            await apiJson("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/watchlist/" + encodeURIComponent(w.id), { method: "DELETE" });
             showToast("Qoida o‘chirildi.", "success");
             loadAntiScraper();
           } catch (err) {
@@ -3748,7 +4084,7 @@
     const btn = el("asInspectBtn");
     btn.disabled = true;
     try {
-      const res = await apiFetch("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/inspect", {
+      const res = await apiJson("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/inspect", {
         method: "POST",
         body: JSON.stringify({ text }),
       });
@@ -3775,7 +4111,7 @@
     const messageText = el("asCanaryBody").value.trim();
     const phoneNumber = el("asCanaryPhone").value.trim();
     try {
-      const created = await apiFetch("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/canaries", {
+      const created = await apiJson("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/canaries", {
         method: "POST",
         body: JSON.stringify({ messageText: messageText || null, phoneNumber: phoneNumber || null }),
       });
@@ -3799,7 +4135,7 @@
       return;
     }
     try {
-      await apiFetch("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/watchlist", {
+      await apiJson("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/watchlist", {
         method: "POST",
         body: JSON.stringify({ patternType, patternValue, label: label || null, severity, global: isOwner() }),
       });
@@ -3821,7 +4157,7 @@
       return;
     }
     try {
-      const res = await apiFetch("/api/v1/owner/cross-group-suspects?chatIds=" + encodeURIComponent(activeChats.join(",")));
+      const res = await apiJson("/api/v1/owner/cross-group-suspects?chatIds=" + encodeURIComponent(activeChats.join(",")));
       const items = res && Array.isArray(res.items) ? res.items : [];
       if (items.length === 0) {
         box.appendChild(asNode("p", "muted", "Bir nechta faol guruhda bir vaqtda jim o‘tirgan akkaunt topilmadi."));
@@ -3907,8 +4243,59 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     initTheme();
+    initSidebarState();
+    if (window.PosbonI18n) {
+      window.PosbonI18n.applyDomTranslations();
+    }
     setupTabs();
     setupKeyboardShortcuts();
+
+    if (el("sidebarCollapseBtn")) {
+      el("sidebarCollapseBtn").addEventListener("click", toggleSidebarCollapse);
+    }
+    if (el("mobileSidebarBtn")) {
+      el("mobileSidebarBtn").addEventListener("click", () => {
+        const sb = el("appSidebar");
+        if (sb && sb.classList.contains("is-mobile-open")) {
+          closeMobileSidebar();
+        } else {
+          openMobileSidebar();
+        }
+      });
+    }
+    if (el("sidebarBackdrop")) {
+      el("sidebarBackdrop").addEventListener("click", closeMobileSidebar);
+    }
+    for (const lbtn of document.querySelectorAll("[data-lang-choice]")) {
+      lbtn.addEventListener("click", () => handleLanguageSelect(lbtn.getAttribute("data-lang-choice")));
+    }
+    if (el("globalQuickSearch")) {
+      el("globalQuickSearch").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          const q = el("globalQuickSearch").value.trim();
+          if (q) {
+            switchTab("members");
+            el("membersSearch").value = q;
+            loadMembers(false);
+          }
+        }
+      });
+    }
+    for (const btn of document.querySelectorAll("#analyticsPeriodGroup .seg-btn")) {
+      btn.addEventListener("click", () => {
+        for (const b of document.querySelectorAll("#analyticsPeriodGroup .seg-btn")) {
+          b.classList.remove("is-active");
+        }
+        btn.classList.add("is-active");
+        loadAnalytics(Number(btn.dataset.adims) || 7);
+      });
+    }
+    if (el("refreshDigestBtn")) {
+      el("refreshDigestBtn").addEventListener("click", loadDigest);
+    }
+    if (el("exportMembersCsvBtn")) {
+      el("exportMembersCsvBtn").addEventListener("click", exportMembersCsv);
+    }
 
     el("themeToggleBtn").addEventListener("click", toggleTheme);
     el("loginCodeInput").addEventListener("input", formatLoginCodeInput);
@@ -3916,11 +4303,7 @@
     el("jwtInput").addEventListener("input", updateJwtPreview);
     el("jwtLoginForm").addEventListener("submit", handleJwtLogin);
 
-    el("logoutBtn").addEventListener("click", () => {
-      clearSession();
-      renderAuthState();
-      showToast("Tizimdan chiqdingiz.", "info");
-    });
+    el("logoutBtn").addEventListener("click", handleLogout);
 
     el("refreshAllBtn").addEventListener("click", () => loadAll(false));
     el("autoRefreshBtn").addEventListener("click", toggleAutoRefresh);
@@ -3931,11 +4314,13 @@
       const found = state.chats.find((c) => c.id === state.activeChatId);
       state.activeChatRole = found ? found.effectiveRole : null;
       const sub = sessionStorage.getItem(SUB_KEY) || "admin";
-      el("principalBadge").textContent = sub + " · " + effectiveRole();
+      el("principalBadge").textContent = sub + " · " + roleText(effectiveRole());
       applyRolePermissions();
       Promise.allSettled([
         loadOverview(),
         loadStats(),
+        loadAnalytics(state.analyticsDays),
+        loadDigest(),
         loadMembers(false),
         loadSuspects(false),
         loadSources(),

@@ -4,35 +4,58 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
-  <title>PosbonOnlineBot Admin — Monitoring va Moderatsiya</title>
+  <title>PosbonOnlineBot Admin — Xavfsizlik Monitoring va Moderatsiya Platformasi</title>
   <link rel="icon" type="image/svg+xml" href="/admin/favicon.svg">
   <link rel="stylesheet" href="/admin/app.css">
 </head>
 <body>
-  <a class="skip-link" href="#mainContent">Asosiy kontentga o'tish</a>
+  <a class="skip-link" href="#mainContent" data-i18n="skipLink">Asosiy kontentga o‘tish</a>
 
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <img class="brand-avatar" src="/admin/favicon.svg" alt="" width="38" height="38">
-        </span>
-        <div class="brand-text">
-          <h1>PosbonOnlineBot Admin</h1>
-          <p class="subtitle">CHUST TOSHKENT POP · Guruh va kanallar himoya paneli</p>
+      <div class="topbar-left">
+        <button type="button" class="btn btn-icon mobile-menu-btn" id="mobileSidebarBtn" aria-label="Menyuni ochish" aria-expanded="false" hidden>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="18" x2="21" y2="18"></line>
+          </svg>
+        </button>
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <img class="brand-avatar" src="/admin/favicon.svg" alt="" width="38" height="38">
+          </span>
+          <div class="brand-text">
+            <h1 data-i18n="brandTitle">PosbonOnline</h1>
+            <p class="subtitle" data-i18n="brandSub">Xavfsizlik monitoring va moderatsiya platformasi</p>
+          </div>
         </div>
       </div>
 
       <div class="topbar-controls">
         <div class="topbar-session" id="sessionBar" hidden>
+          <div class="global-search-wrap" id="globalSearchWrap">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <label for="globalQuickSearch" class="sr-only">Tezkor qidiruv</label>
+            <input id="globalQuickSearch" type="search" data-i18n-placeholder="globalSearchPlaceholder" placeholder="A’zo ID, @username yoki ism qidirish (/)..." autocomplete="off">
+          </div>
+
           <div class="chat-switcher-wrap" id="chatSwitcherWrap" hidden>
             <label for="chatSwitcherSelect" class="sr-only">Kuzatilayotgan guruh yoki kanal</label>
             <select id="chatSwitcherSelect" class="select-compact chat-select" title="Guruh yoki kanalni tanlash"></select>
           </div>
 
+          <span class="status-chip tdlib-chip" id="headerTdlibChip" title="Tashqi kuzatuv xizmati (TDLib) holati" hidden>
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="headerTdlibValue">TDLib</span>
+          </span>
+
           <span class="status-chip" id="connectionChip" title="Server aloqasi holati">
             <span class="status-dot" aria-hidden="true"></span>
-            <span id="connectionLabel">Ulangan</span>
+            <span id="connectionLabel" data-i18n="connected">Ulangan</span>
           </span>
 
           <span class="meta-chip" id="principalBadge" title="Joriy foydalanuvchi va roli"></span>
@@ -54,7 +77,7 @@
               <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path>
               <path d="M21 3v5h-5"></path>
             </svg>
-            <span id="autoRefreshLabel">Avto 30s</span>
+            <span id="autoRefreshLabel" data-i18n="autoRefresh">Avto 30s</span>
           </button>
 
           <button type="button" class="btn btn-secondary btn-sm" id="refreshAllBtn" title="Yangilash (R)">
@@ -63,17 +86,23 @@
               <polyline points="1 20 1 14 7 14"></polyline>
               <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
             </svg>
-            <span>Yangilash</span>
+            <span data-i18n="refresh">Yangilash</span>
           </button>
 
-          <button type="button" class="btn btn-danger-outline btn-sm" id="logoutBtn" title="Sessiyani yakunlash">
+          <button type="button" class="btn btn-danger-outline btn-sm" id="logoutBtn" title="Sessiyani serverda yakunlash">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
               <polyline points="16 17 21 12 16 7"></polyline>
               <line x1="21" y1="12" x2="9" y2="12"></line>
             </svg>
-            <span>Chiqish</span>
+            <span data-i18n="logout">Chiqish</span>
           </button>
+        </div>
+
+        <div class="lang-switcher" id="langSwitcher" role="group" aria-label="Interfeys tili">
+          <button type="button" class="lang-btn is-active" data-lang-choice="uzl" aria-pressed="true" title="O‘zbek (Lotin)">UZ</button>
+          <button type="button" class="lang-btn" data-lang-choice="uzc" aria-pressed="false" title="Ўзбек (Кирилл)">ЎЗ</button>
+          <button type="button" class="lang-btn" data-lang-choice="ru" aria-pressed="false" title="Русский">RU</button>
         </div>
 
         <button type="button" class="btn btn-icon" id="themeToggleBtn" aria-label="Temani almashtirish" title="Yorug' / Qorong'i tema">
@@ -108,8 +137,8 @@
             </svg>
           </div>
           <div>
-            <h2>Admin panelga kirish</h2>
-            <p class="muted">Vakolatli adminlar uchun himoyalangan kirish</p>
+            <h2 data-i18n="loginTitle">Boshqaruv paneliga kirish</h2>
+            <p class="muted" data-i18n="loginSubtitle">Vakolatli adminlar va mijozlar uchun himoyalangan kirish</p>
           </div>
         </div>
 
@@ -119,17 +148,17 @@
         <ol class="login-steps">
           <li>
             <span class="step-num">1</span>
-            <span>Telegramda <strong>@PosbonOnlineBot</strong> admin chatiga <code>/web_login</code> (yoki audit log uchun <code>/web_login owner</code>) yuboring.</span>
+            <span data-i18n="loginStep1">Telegramda @PosbonOnlineBot chatiga /web_login (yoki audit uchun /web_login owner) yuboring.</span>
           </li>
           <li>
             <span class="step-num">2</span>
-            <span>Olingan 10 belgili bir martalik kodni quyida kiriting (5 daqiqa amal qiladi).</span>
+            <span data-i18n="loginStep2">Olingan 10 belgili bir martalik kodni quyida kiriting (5 daqiqa amal qiladi).</span>
           </li>
         </ol>
 
         <form id="codeLoginForm" class="stack" novalidate>
           <div class="field">
-            <label for="loginCodeInput">Bir martalik kirish kodi</label>
+            <label for="loginCodeInput" data-i18n="loginCodeLabel">Bir martalik kirish kodi</label>
             <input
               id="loginCodeInput"
               name="code"
@@ -142,18 +171,18 @@
               required
               minlength="4"
               maxlength="32">
-            <span class="field-hint">Tireli yoki tiresiz yozishingiz mumkin — avtomatik formatlanadi.</span>
+            <span class="field-hint" data-i18n="loginCodeHint">Tireli yoki tiresiz yozishingiz mumkin — avtomatik formatlanadi.</span>
           </div>
           <button type="submit" class="btn btn-primary btn-lg" id="codeLoginSubmitBtn">
-            <span class="btn-label">Kod bilan kirish</span>
+            <span class="btn-label" data-i18n="loginSubmit">Kod bilan kirish</span>
           </button>
         </form>
 
         <details class="jwt-fallback" id="jwtDetails">
-          <summary>Yoki mavjud xavfsiz kirish kaliti bilan kirish</summary>
+          <summary data-i18n="loginKeyToggle">Yoki mavjud xavfsiz kirish kaliti bilan kirish</summary>
           <form id="jwtLoginForm" class="stack jwt-form" novalidate>
             <div class="field">
-              <label for="jwtInput">Xavfsiz kirish kaliti</label>
+              <label for="jwtInput" data-i18n="loginKeyLabel">Xavfsiz kirish kaliti</label>
               <textarea
                 id="jwtInput"
                 rows="3"
@@ -163,198 +192,349 @@
                 required></textarea>
             </div>
             <div class="jwt-preview" id="jwtPreview" hidden></div>
-            <button type="submit" class="btn btn-secondary" id="jwtLoginSubmitBtn">Kalit bilan kirish</button>
+            <button type="submit" class="btn btn-secondary" id="jwtLoginSubmitBtn" data-i18n="loginKeySubmit">Kalit bilan kirish</button>
           </form>
         </details>
       </div>
     </section>
 
-    <!-- DASHBOARD VIEW -->
-    <section id="dashboardView" hidden>
-      <!-- System Overview Strip -->
-      <section class="overview-strip" id="systemOverviewSection" aria-label="Tizim holati">
-        <div class="overview-item" id="ovGroup">
-          <span class="overview-label">Kuzatilayotgan guruh</span>
-          <strong class="overview-value" id="ovGroupTitle">Yuklanmoqda...</strong>
-          <span class="overview-sub tabular-nums" id="ovGroupMeta">-</span>
-        </div>
-        <div class="overview-item" id="ovWorker">
-          <span class="overview-label">Tashqi kuzatuv xizmati</span>
-          <strong class="overview-value" id="ovWorkerStatus">-</strong>
-          <span class="overview-sub tabular-nums" id="ovWorkerMeta">-</span>
-        </div>
-        <div class="overview-item" id="ovSources">
-          <span class="overview-label">Faol tashqi manbalar</span>
-          <strong class="overview-value tabular-nums" id="ovSourcesCount">-</strong>
-          <span class="overview-sub" id="ovSourcesMeta">Passiv kuzatuv</span>
-        </div>
-        <div class="overview-item" id="ovOutbox">
-          <span class="overview-label">Kutilayotgan xabarlar</span>
-          <strong class="overview-value tabular-nums" id="ovOutboxPending">-</strong>
-          <span class="overview-sub tabular-nums" id="ovOutboxMeta">-</span>
-        </div>
-      </section>
+    <!-- DASHBOARD VIEW (ENTERPRISE SHELL: SIDEBAR + WORKSPACE) -->
+    <section id="dashboardView" class="app-shell" hidden>
+      <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
 
-      <!-- Viewer Read-only Banner -->
-      <div class="alert-box alert-info" id="viewerModeBanner" hidden>
-        Siz faqat ko'rish (VIEWER) rolida kirdingiz. Qaror qabul qilish, manba boshqarish va sozlama o'zgartirish amallari cheklangan.
-      </div>
-
-      <!-- Statistics Header & KPIs -->
-      <section class="stats-section" aria-label="Aniqlash statistikasi">
-        <div class="section-bar">
-          <div class="section-bar-title">
-            <h2>Ko'rsatkichlar</h2>
-            <span class="muted" id="statsRangeLabel">Oxirgi 7 kun</span>
-          </div>
-          <div class="segmented" id="statsPeriodGroup" role="group" aria-label="Statistika davri">
-            <button type="button" class="seg-btn" data-days="1">24 soat</button>
-            <button type="button" class="seg-btn is-active" data-days="7">7 kun</button>
-            <button type="button" class="seg-btn" data-days="30">30 kun</button>
-          </div>
+      <aside id="appSidebar" class="app-sidebar" aria-label="Boshqaruv navigatsiyasi">
+        <div class="sidebar-head">
+          <span class="sidebar-section-label" data-i18n="navGroupOverview">Boshqaruv</span>
+          <button type="button" class="btn btn-icon btn-sm sidebar-collapse-btn" id="sidebarCollapseBtn" aria-label="Menyuni yig‘ish" title="Menyuni yig‘ish / kengaytirish">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
         </div>
 
-        <div class="stats-grid" id="statsGrid">
-          <article class="stat-card">
-            <div class="stat-top">
-              <span class="stat-label">Jami alertlar</span>
-              <span class="stat-icon stat-icon-info" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-                  <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-                </svg>
-              </span>
-            </div>
-            <strong class="stat-value tabular-nums" id="statAlertsTotal">-</strong>
-            <span class="stat-foot" id="statAlertsFoot">Tanlangan davrda yaratilgan</span>
-          </article>
+        <nav class="sidebar-nav" role="tablist" aria-label="Boshqaruv bo'limlari" id="mainTablist">
+          <button type="button" class="tab nav-item is-active" id="tabBtn-overview" role="tab" aria-selected="true" aria-controls="tab-overview" data-tab="overview">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+              <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+            </svg>
+            <span class="nav-label" data-i18n="navOverview">Dashboard</span>
+          </button>
 
-          <article class="stat-card">
-            <div class="stat-top">
-              <span class="stat-label">Juda yuqori / Yuqori xavf</span>
-              <span class="stat-icon stat-icon-danger" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-                  <line x1="12" y1="9" x2="12" y2="13"></line>
-                  <line x1="12" y1="17" x2="12.01" y2="17"></line>
-                </svg>
-              </span>
-            </div>
-            <strong class="stat-value tabular-nums" id="statHighCritical">-</strong>
-            <div class="ratio-bar-wrap" aria-hidden="true">
-              <svg id="severitySplitSvg" class="ratio-svg" viewBox="0 0 100 6" preserveAspectRatio="none">
-                <rect class="ratio-track" x="0" y="0" width="100" height="6" rx="3"></rect>
-                <rect id="ratioCriticalBar" class="ratio-critical" x="0" y="0" width="0" height="6" rx="3"></rect>
-                <rect id="ratioHighBar" class="ratio-high" x="0" y="0" width="0" height="6" rx="3"></rect>
-              </svg>
-            </div>
-            <span class="stat-foot tabular-nums" id="statSeverityFoot">Yuqori xavf nisbati</span>
-          </article>
+          <button type="button" class="tab nav-item" id="tabBtn-analytics" role="tab" aria-selected="false" aria-controls="tab-analytics" data-tab="analytics" tabindex="-1">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <line x1="18" y1="20" x2="18" y2="10"></line>
+              <line x1="12" y1="20" x2="12" y2="4"></line>
+              <line x1="6" y1="20" x2="6" y2="14"></line>
+            </svg>
+            <span class="nav-label" data-i18n="navAnalytics">Statistika</span>
+          </button>
 
-          <article class="stat-card">
-            <div class="stat-top">
-              <span class="stat-label">BAN qilinganlar</span>
-              <span class="stat-icon stat-icon-ok" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
-                </svg>
-              </span>
-            </div>
-            <strong class="stat-value tabular-nums" id="statBans">-</strong>
-            <span class="stat-foot">Admin tasdig'i bilan bajarilgan</span>
-          </article>
+          <button type="button" class="tab nav-item" id="tabBtn-digest" role="tab" aria-selected="false" aria-controls="tab-digest" data-tab="digest" tabindex="-1">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="8" y1="13" x2="16" y2="13"></line>
+              <line x1="8" y1="17" x2="13" y2="17"></line>
+            </svg>
+            <span class="nav-label" data-i18n="navDigest">Kunlik hisobot</span>
+          </button>
 
-          <article class="stat-card">
-            <div class="stat-top">
-              <span class="stat-label">Xato (False Positive)</span>
-              <span class="stat-icon stat-icon-warn" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
-                  <polyline points="22 4 12 14.01 9 11.01"></polyline>
-                </svg>
-              </span>
-            </div>
-            <strong class="stat-value tabular-nums" id="statFp">-</strong>
-            <progress id="fpProgress" class="kpi-progress" value="0" max="100"></progress>
-            <span class="stat-foot">Oq ro'yxatga olingan xato signallar</span>
-          </article>
-        </div>
-      </section>
+          <span class="sidebar-group-title" data-i18n="navGroupMonitoring">Monitoring</span>
 
-      <!-- Tabs Navigation -->
-      <nav class="tabs" role="tablist" aria-label="Boshqaruv bo'limlari" id="mainTablist">
-        <button type="button" class="tab is-active" id="tabBtn-members" role="tab" aria-selected="true" aria-controls="tab-members" data-tab="members">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-            <circle cx="9" cy="7" r="4"></circle>
-            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
-            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
-          </svg>
-          <span>Barcha a'zolar</span>
-          <span class="tab-count tabular-nums" id="membersCountBadge" hidden>0</span>
-        </button>
+          <button type="button" class="tab nav-item" id="tabBtn-members" role="tab" aria-selected="false" aria-controls="tab-members" data-tab="members" tabindex="-1">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+              <circle cx="9" cy="7" r="4"></circle>
+              <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
+            <span class="nav-label" data-i18n="navMembers">Barcha a’zolar</span>
+            <span class="tab-count tabular-nums" id="membersCountBadge" hidden>0</span>
+          </button>
 
-        <button type="button" class="tab" id="tabBtn-suspects" role="tab" aria-selected="false" aria-controls="tab-suspects" data-tab="suspects" tabindex="-1">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-            <line x1="12" y1="9" x2="12" y2="13"></line>
-            <line x1="12" y1="17" x2="12.01" y2="17"></line>
-          </svg>
-          <span>Shubhali a'zolar</span>
-          <span class="tab-count tabular-nums" id="suspectsCountBadge" hidden>0</span>
-        </button>
+          <button type="button" class="tab nav-item" id="tabBtn-suspects" role="tab" aria-selected="false" aria-controls="tab-suspects" data-tab="suspects" tabindex="-1">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+              <line x1="12" y1="9" x2="12" y2="13"></line>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+            <span class="nav-label" data-i18n="navSuspects">Shubhali a’zolar</span>
+            <span class="tab-count tabular-nums" id="suspectsCountBadge" hidden>0</span>
+          </button>
 
-        <button type="button" class="tab" id="tabBtn-sources" role="tab" aria-selected="false" aria-controls="tab-sources" data-tab="sources" tabindex="-1">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <circle cx="12" cy="12" r="2"></circle>
-            <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"></path>
-          </svg>
-          <span>Tashqi manbalar</span>
-          <span class="tab-count tabular-nums" id="sourcesCountBadge" hidden>0</span>
-        </button>
+          <button type="button" class="tab nav-item" id="tabBtn-sources" role="tab" aria-selected="false" aria-controls="tab-sources" data-tab="sources" tabindex="-1">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="12" cy="12" r="2"></circle>
+              <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"></path>
+            </svg>
+            <span class="nav-label" data-i18n="navSources">Tashqi manbalar</span>
+            <span class="tab-count tabular-nums" id="sourcesCountBadge" hidden>0</span>
+          </button>
 
-        <button type="button" class="tab" id="tabBtn-antiscraper" role="tab" aria-selected="false" aria-controls="tab-antiscraper" data-tab="antiscraper" tabindex="-1">
+          <button type="button" class="tab nav-item" id="tabBtn-antiscraper" role="tab" aria-selected="false" aria-controls="tab-antiscraper" data-tab="antiscraper" tabindex="-1">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              <circle cx="12" cy="11" r="3"></circle>
+            </svg>
+            <span class="nav-label" data-i18n="navAntiScraper">O‘g‘irlanishga qarshi</span>
+          </button>
+
+          <span class="sidebar-group-title" id="navPlatformGroup" data-i18n="navGroupPlatform">Platforma</span>
+
+          <button type="button" class="tab nav-item" id="tabBtn-tenants" role="tab" aria-selected="false" aria-controls="tab-tenants" data-tab="tenants" tabindex="-1" hidden>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+              <circle cx="8.5" cy="7" r="4"></circle>
+              <polyline points="17 11 19 13 23 9"></polyline>
+            </svg>
+            <span class="nav-label" data-i18n="navTenants">So‘rovlar va Mijozlar</span>
+            <span class="tab-count tab-count-warn tabular-nums" id="pendingChatsBadge" hidden>0</span>
+          </button>
+
+          <button type="button" class="tab nav-item" id="tabBtn-settings" role="tab" aria-selected="false" aria-controls="tab-settings" data-tab="settings" tabindex="-1">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+            <span class="nav-label" data-i18n="navSettings">Sozlamalar</span>
+            <span class="unsaved-dot" id="settingsDirtyDot" hidden aria-label="Saqlanmagan o'zgarishlar"></span>
+          </button>
+
+          <button type="button" class="tab nav-item" id="tabBtn-audit" role="tab" aria-selected="false" aria-controls="tab-audit" data-tab="audit" tabindex="-1">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              <polyline points="9 12 11 14 15 10"></polyline>
+            </svg>
+            <span class="nav-label" data-i18n="navAudit">Audit jurnali</span>
+            <span class="tab-lock" id="auditLockBadge" hidden title="Faqat OWNER roli uchun">OWNER</span>
+          </button>
+        </nav>
+      </aside>
+
+      <div class="app-main">
+        <!-- Human-in-the-loop reassurance banner -->
+        <div class="trust-strip" id="humanInLoopBanner">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-            <circle cx="12" cy="11" r="3"></circle>
+            <polyline points="9 12 11 14 15 10"></polyline>
           </svg>
-          <span>O‘g‘irlanishga qarshi</span>
-        </button>
+          <span data-i18n="humanInLoopBanner">PosbonOnline hech qachon avtomatik bloklamaydi — barcha choralar faqat aniq dalil va inson tasdig‘i bilan bajariladi.</span>
+        </div>
 
-        <button type="button" class="tab" id="tabBtn-tenants" role="tab" aria-selected="false" aria-controls="tab-tenants" data-tab="tenants" tabindex="-1" hidden>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-            <circle cx="8.5" cy="7" r="4"></circle>
-            <polyline points="17 11 19 13 23 9"></polyline>
-          </svg>
-          <span>So'rovlar va Mijozlar</span>
-          <span class="tab-count tab-count-warn tabular-nums" id="pendingChatsBadge" hidden>0</span>
-        </button>
+        <!-- Viewer Read-only Banner -->
+        <div class="alert-box alert-info" id="viewerModeBanner" hidden>
+          Siz faqat ko'rish (Kuzatuvchi) rolida kirdingiz. Qaror qabul qilish, manba boshqarish, eksport va sozlama o'zgartirish amallari cheklangan.
+        </div>
 
-        <button type="button" class="tab" id="tabBtn-settings" role="tab" aria-selected="false" aria-controls="tab-settings" data-tab="settings" tabindex="-1">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-          </svg>
-          <span>Sozlamalar</span>
-          <span class="unsaved-dot" id="settingsDirtyDot" hidden aria-label="Saqlanmagan o'zgarishlar"></span>
-        </button>
+        <!-- TAB: ROLE-SPECIFIC ENTERPRISE DASHBOARD -->
+        <section id="tab-overview" class="tab-panel" role="tabpanel" aria-labelledby="tabBtn-overview">
+          <div class="role-hero">
+            <div>
+              <h2 id="roleDashTitle" data-i18n="roleDashOwnerTitle">Platforma boshqaruv markazi</h2>
+              <p class="muted" id="roleDashSub" data-i18n="roleDashOwnerSub">Barcha mijozlar, faol guruhlar, xavf tahlili va tizim salomatligi</p>
+            </div>
+            <span class="pill pill-gold" id="roleDashBadge">OWNER</span>
+          </div>
 
-        <button type="button" class="tab" id="tabBtn-audit" role="tab" aria-selected="false" aria-controls="tab-audit" data-tab="audit" tabindex="-1">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-            <polyline points="14 2 14 8 20 8"></polyline>
-            <line x1="16" y1="13" x2="8" y2="13"></line>
-            <line x1="16" y1="17" x2="8" y2="17"></line>
-          </svg>
-          <span>Audit log</span>
-          <span class="tab-lock" id="auditLockBadge" hidden title="Faqat OWNER roli uchun">OWNER</span>
-        </button>
-      </nav>
+          <!-- System Overview Strip -->
+          <section class="overview-strip" id="systemOverviewSection" aria-label="Tizim holati">
+            <div class="overview-item" id="ovGroup">
+              <span class="overview-label" data-i18n="ovGroup">Kuzatilayotgan guruh</span>
+              <strong class="overview-value" id="ovGroupTitle">Yuklanmoqda...</strong>
+              <span class="overview-sub tabular-nums" id="ovGroupMeta">-</span>
+            </div>
+            <div class="overview-item" id="ovWorker">
+              <span class="overview-label" data-i18n="ovWorker">Tashqi kuzatuv (TDLib)</span>
+              <strong class="overview-value" id="ovWorkerStatus">-</strong>
+              <span class="overview-sub tabular-nums" id="ovWorkerMeta">-</span>
+            </div>
+            <div class="overview-item" id="ovSources">
+              <span class="overview-label" data-i18n="ovSources">Faol tashqi manbalar</span>
+              <strong class="overview-value tabular-nums" id="ovSourcesCount">-</strong>
+              <span class="overview-sub" id="ovSourcesMeta">Passiv kuzatuv</span>
+            </div>
+            <div class="overview-item" id="ovOutbox">
+              <span class="overview-label" data-i18n="ovOutbox">Kutilayotgan xabarlar</span>
+              <strong class="overview-value tabular-nums" id="ovOutboxPending">-</strong>
+              <span class="overview-sub tabular-nums" id="ovOutboxMeta">-</span>
+            </div>
+          </section>
 
-      <!-- TAB 0: ALL MEMBERS DIRECTORY -->
-      <section id="tab-members" class="card tab-panel" role="tabpanel" aria-labelledby="tabBtn-members">
+          <!-- Statistics Header & KPIs -->
+          <section class="stats-section" aria-label="Aniqlash statistikasi">
+            <div class="section-bar">
+              <div class="section-bar-title">
+                <h3 data-i18n="navAnalytics">Ko‘rsatkichlar</h3>
+                <span class="muted" id="statsRangeLabel">Oxirgi 7 kun</span>
+              </div>
+              <div class="segmented" id="statsPeriodGroup" role="group" aria-label="Statistika davri">
+                <button type="button" class="seg-btn" data-days="1" data-i18n="period24h">24 soat</button>
+                <button type="button" class="seg-btn is-active" data-days="7" data-i18n="period7d">7 kun</button>
+                <button type="button" class="seg-btn" data-days="30" data-i18n="period30d">30 kun</button>
+              </div>
+            </div>
+
+            <div class="stats-grid" id="statsGrid">
+              <article class="stat-card">
+                <div class="stat-top">
+                  <span class="stat-label" data-i18n="kpiAlerts">Jami ogohlantirishlar</span>
+                  <span class="stat-icon stat-icon-info" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                      <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                    </svg>
+                  </span>
+                </div>
+                <strong class="stat-value tabular-nums" id="statAlertsTotal">-</strong>
+                <span class="stat-foot" id="statAlertsFoot">Tanlangan davrda yaratilgan</span>
+              </article>
+
+              <article class="stat-card">
+                <div class="stat-top">
+                  <span class="stat-label" data-i18n="kpiHighCrit">Juda yuqori / Yuqori xavf</span>
+                  <span class="stat-icon stat-icon-danger" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                      <line x1="12" y1="9" x2="12" y2="13"></line>
+                      <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                    </svg>
+                  </span>
+                </div>
+                <strong class="stat-value tabular-nums" id="statHighCritical">-</strong>
+                <div class="ratio-bar-wrap" aria-hidden="true">
+                  <svg id="severitySplitSvg" class="ratio-svg" viewBox="0 0 100 6" preserveAspectRatio="none">
+                    <rect class="ratio-track" x="0" y="0" width="100" height="6" rx="3"></rect>
+                    <rect id="ratioCriticalBar" class="ratio-critical" x="0" y="0" width="0" height="6" rx="3"></rect>
+                    <rect id="ratioHighBar" class="ratio-high" x="0" y="0" width="0" height="6" rx="3"></rect>
+                  </svg>
+                </div>
+                <span class="stat-foot tabular-nums" id="statSeverityFoot">Yuqori xavf nisbati</span>
+              </article>
+
+              <article class="stat-card">
+                <div class="stat-top">
+                  <span class="stat-label" data-i18n="kpiBans">Bloklanganlar (tasdiqli)</span>
+                  <span class="stat-icon stat-icon-ok" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="12" cy="12" r="10"></circle>
+                      <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
+                    </svg>
+                  </span>
+                </div>
+                <strong class="stat-value tabular-nums" id="statBans">-</strong>
+                <span class="stat-foot">Admin tasdig'i bilan bajarilgan</span>
+              </article>
+
+              <article class="stat-card">
+                <div class="stat-top">
+                  <span class="stat-label" data-i18n="kpiFp">Noto‘g‘ri signal (FP)</span>
+                  <span class="stat-icon stat-icon-warn" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                      <polyline points="22 4 12 14.01 9 11.01"></polyline>
+                    </svg>
+                  </span>
+                </div>
+                <strong class="stat-value tabular-nums" id="statFp">-</strong>
+                <progress id="fpProgress" class="kpi-progress" value="0" max="100"></progress>
+                <span class="stat-foot">Oq ro'yxatga olingan xato signallar</span>
+              </article>
+            </div>
+          </section>
+
+          <!-- Real Charts Preview Grid -->
+          <div class="charts-grid">
+            <article class="card chart-card">
+              <div class="chart-card-head">
+                <h3 data-i18n="chartRiskDist">Xavf darajasi taqsimoti</h3>
+              </div>
+              <div id="overviewRiskChart" class="chart-body"></div>
+            </article>
+            <article class="card chart-card">
+              <div class="chart-card-head">
+                <h3 data-i18n="chartDailyTrend">Kunlik ogohlantirish va moderatsiya trendi</h3>
+              </div>
+              <div id="overviewTrendChart" class="chart-body"></div>
+            </article>
+          </div>
+
+          <article class="card chart-card">
+            <div class="chart-card-head">
+              <h3 data-i18n="recentModeration">So‘nggi moderatsiya amallari</h3>
+            </div>
+            <div id="overviewRecentModeration" class="activity-feed"></div>
+          </article>
+        </section>
+
+        <!-- TAB: ANALYTICS -->
+        <section id="tab-analytics" class="card tab-panel" role="tabpanel" aria-labelledby="tabBtn-analytics" hidden>
+          <div class="panel-head">
+            <div>
+              <h2 data-i18n="navAnalytics">Statistika</h2>
+              <p class="muted" id="analyticsSubtitle">Real ma’lumotlar bazasi asosida chuqur tahlil</p>
+            </div>
+            <div class="segmented" id="analyticsPeriodGroup" role="group" aria-label="Tahlil davri">
+              <button type="button" class="seg-btn is-active" data-adims="7" data-i18n="period7d">7 kun</button>
+              <button type="button" class="seg-btn" data-adims="14" data-i18n="period14d">14 kun</button>
+              <button type="button" class="seg-btn" data-adims="30" data-i18n="period30d">30 kun</button>
+            </div>
+          </div>
+
+          <div class="charts-grid">
+            <article class="chart-subcard">
+              <h3 data-i18n="chartRiskDist">Xavf darajasi taqsimoti</h3>
+              <div id="analyticsRiskChart" class="chart-body"></div>
+            </article>
+            <article class="chart-subcard">
+              <h3 data-i18n="chartDailyTrend">Kunlik ogohlantirish va moderatsiya trendi</h3>
+              <div id="analyticsTrendChart" class="chart-body"></div>
+            </article>
+            <article class="chart-subcard">
+              <h3 data-i18n="chartDecisions">Moderatsiya qarorlari tarkibi</h3>
+              <div id="analyticsDecisionsChart" class="chart-body"></div>
+            </article>
+            <article class="chart-subcard">
+              <h3 data-i18n="chartTopSources">Tashqi manbalar bo‘yicha sizishlar</h3>
+              <div id="analyticsTopSourcesChart" class="chart-body"></div>
+            </article>
+          </div>
+
+          <div class="chart-subcard">
+            <h3 data-i18n="recentModeration">So‘nggi moderatsiya amallari</h3>
+            <div id="analyticsRecentList" class="activity-feed"></div>
+          </div>
+        </section>
+
+        <!-- TAB: DAILY DIGEST (24H) -->
+        <section id="tab-digest" class="card tab-panel" role="tabpanel" aria-labelledby="tabBtn-digest" hidden>
+          <div class="panel-head">
+            <div>
+              <h2 data-i18n="digestTitle">24 soatlik kunlik hisobot</h2>
+              <p class="muted" id="digestWindowLine" data-i18n="digestSub">Oxirgi 24 soat ichidagi xavfli holatlar, qarorlar va tashqi mosliklar</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="refreshDigestBtn" data-i18n="refresh">Yangilash</button>
+          </div>
+
+          <div class="members-kpi-strip" id="digestKpiStrip">
+            <div class="mini-kpi"><span>24 soat ogohlantirishlar</span><strong id="dgAlerts" class="tabular-nums">-</strong></div>
+            <div class="mini-kpi"><span>Juda yuqori / Yuqori</span><strong id="dgHighCrit" class="tabular-nums">-</strong></div>
+            <div class="mini-kpi"><span>O‘rtacha / Past</span><strong id="dgMedLow" class="tabular-nums">-</strong></div>
+            <div class="mini-kpi"><span>Moderatsiya qarorlari</span><strong id="dgDecisions" class="tabular-nums">-</strong></div>
+            <div class="mini-kpi"><span>Tashqi manba mosliklari</span><strong id="dgMatches" class="tabular-nums">-</strong></div>
+            <div class="mini-kpi"><span>Yangi a’zolar (24s)</span><strong id="dgNewMembers" class="tabular-nums">-</strong></div>
+          </div>
+
+          <div class="chart-subcard">
+            <h3 data-i18n="digestSuspectsTitle">Oxirgi 24 soatdagi shubhali profillar</h3>
+            <div id="digestSuspectsList" class="activity-feed"></div>
+          </div>
+        </section>
+
+        <!-- TAB 0: ALL MEMBERS DIRECTORY -->
+        <section id="tab-members" class="card tab-panel" role="tabpanel" aria-labelledby="tabBtn-members" hidden>
         <div class="panel-head">
           <div>
             <h2>Barcha a'zolar</h2>
@@ -391,6 +571,14 @@
             <label for="membersSearch" class="sr-only">A'zo qidirish</label>
             <input id="membersSearch" type="search" placeholder="Telegram ID, @username, ism yoki bio bo'yicha qidirish... ( / )" autocomplete="off">
           </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="exportMembersCsvBtn" title="A’zolar ro‘yxatini Excel/CSV ko‘rinishida yuklab olish">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span data-i18n="exportCsv">CSV eksport</span>
+          </button>
         </div>
 
         <div id="membersErrorBox" class="state-box state-error" hidden></div>
@@ -863,6 +1051,7 @@
           <div id="auditCards" class="cards-list mobile-only"></div>
         </div>
       </section>
+      </div>
     </section>
   </main>
 
@@ -937,6 +1126,8 @@
   <!-- TOAST NOTIFICATIONS -->
   <div id="toastContainer" class="toast-container" role="region" aria-label="Bildirishnomalar" aria-live="polite"></div>
 
+  <script src="/admin/i18n.js" defer></script>
+  <script src="/admin/charts.js" defer></script>
   <script src="/admin/app.js" defer></script>
 </body>
 </html>
