@@ -1123,7 +1123,9 @@ class AdminBotCommandTest {
         ArgumentCaptor<List<List<NoticeButton>>> ownerBtns = ArgumentCaptor.forClass(List.class);
         verify(notificationPort).sendToAdminChat(any(), ownerBtns.capture());
         List<NoticeButton> lastOwnerRow = ownerBtns.getValue().getLast();
-        assertThat(lastOwnerRow).extracting(NoticeButton::text).containsExactly("🎭 Rol: OWNER ▾");
+        assertThat(lastOwnerRow)
+                .extracting(NoticeButton::text)
+                .containsExactly("🌐 Til: O‘zbek", "🎭 Rol: OWNER ▾");
 
         // 2. Regular ADMIN does NOT see the role switch button and cannot trigger ROLE_SWITCH.
         org.mockito.Mockito.clearInvocations(notificationPort);
@@ -1217,7 +1219,7 @@ class AdminBotCommandTest {
                 .noneMatch(t -> t.contains("Guruhlar va Mijozlar"));
         assertThat(admViewBtns.getValue().getLast())
                 .extracting(NoticeButton::text)
-                .containsExactly("🎭 Rol: ADMIN ▾");
+                .containsExactly("🌐 Til: O‘zbek", "🎭 Rol: ADMIN ▾");
 
         // 5. Switch to CLIENT_ADMIN -> real Client hub with write controls + switch button.
         org.mockito.Mockito.clearInvocations(notificationPort);
@@ -1336,7 +1338,7 @@ class AdminBotCommandTest {
                 .anyMatch(t -> t.contains("Guruhlar va Mijozlar"));
         assertThat(restoredBtns.getValue().getLast())
                 .extracting(NoticeButton::text)
-                .containsExactly("🎭 Rol: OWNER ▾");
+                .containsExactly("🌐 Til: O‘zbek", "🎭 Rol: OWNER ▾");
     }
 
     @Test

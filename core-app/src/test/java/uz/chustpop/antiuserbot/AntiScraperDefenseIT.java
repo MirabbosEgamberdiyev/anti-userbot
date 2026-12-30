@@ -53,7 +53,7 @@ class AntiScraperDefenseIT extends TelegramFlowTestSupport {
                         String.class);
         assertThat(createdResp.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         JsonNode created = objectMapper.readTree(createdResp.getBody());
-        String canaryCode = created.get("canaryCode").asText();
+        String canaryCode = created.get("canaryCode").asString();
         assertThat(canaryCode).startsWith("PB");
 
         // Stored DB row never keeps plaintext phone number.
@@ -82,7 +82,7 @@ class AntiScraperDefenseIT extends TelegramFlowTestSupport {
         assertThat(inspectResp.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode inspect = objectMapper.readTree(inspectResp.getBody());
         assertThat(inspect.get("matched").asBoolean()).isTrue();
-        assertThat(inspect.get("matchReason").asText()).isEqualTo("CANARY_TRAP");
+        assertThat(inspect.get("matchReason").asString()).isEqualTo("CANARY_TRAP");
         assertThat(inspect.get("silentJoinersAtLeak").size()).isGreaterThanOrEqualTo(1);
 
         String dbStatus =
@@ -149,7 +149,7 @@ class AntiScraperDefenseIT extends TelegramFlowTestSupport {
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode json = objectMapper.readTree(resp.getBody());
         assertThat(json.get("matched").asBoolean()).isTrue();
-        assertThat(json.get("matchReason").asText()).isEqualTo("BACKLINK_MSG_ID");
+        assertThat(json.get("matchReason").asString()).isEqualTo("BACKLINK_MSG_ID");
         assertThat(json.get("originalTelegramMessageId").asLong()).isEqualTo(555001L);
     }
 
