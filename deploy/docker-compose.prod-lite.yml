@@ -94,11 +94,11 @@ services:
     ports:
       - "${CORE_APP_BIND_IP:-127.0.0.1}:${CORE_APP_PORT:-18080}:8080"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8090/actuator/health/readiness || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8090/actuator/health/readiness | grep -q UP || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 60s
+      start_period: 45s
     security_opt:
       - no-new-privileges:true
     cap_drop:
