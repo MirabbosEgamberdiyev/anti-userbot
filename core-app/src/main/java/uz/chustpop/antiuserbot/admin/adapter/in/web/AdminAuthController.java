@@ -15,10 +15,13 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import uz.chustpop.antiuserbot.admin.adapter.in.security.JwtPrincipalClaims;
 import uz.chustpop.antiuserbot.admin.application.usecase.AdminAuthService;
 import uz.chustpop.antiuserbot.admin.application.usecase.AdminAuthService.TokenGrant;
 import uz.chustpop.antiuserbot.moderation.application.port.in.RecordAdminActionUseCase;
@@ -89,6 +92,36 @@ public class AdminAuthController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .body(tokenOpt.get());
+    }
+
+    /**
+     * Server-side idempotent logout: records the current JWT's {@code jti} in {@code
+     * revoked_jwt_tokens} so subsequent requests with the same token immediately fail with 401.
+     */
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(@AuthenticationPrincipal Jwt jwt) {
+        if (jwt != null) {
+            String jti = jwt.getId();
+            String subject = jwt.getSubject();
+            authService.revokeSession(jti, subject, jwt.getExpiresAt());
+            Long telegramUserId = JwtPrincipalClaims.telegramUserId(jwt);
+            String role = JwtPrincipalClaims.highestRole(jwt, "VIEWER");
+            auditUseCase.record(
+                    new AdminAction(
+                            telegramUserId,
+                            subject,
+                            role,
+                            "ADMIN_WEB_LOGOUT",
+                            null,
+                            Map.of(
+                                    "hasJti",
+                                    jti != null && !jti.isBlank(),
+                                    "expiresAt",
+                                    jwt.getExpiresAt() != null
+                                            ? jwt.getExpiresAt().toString()
+                                            : "unknown")));
+        }
+        return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
     }
 
     private static Long telegramUserIdOf(String subject) {

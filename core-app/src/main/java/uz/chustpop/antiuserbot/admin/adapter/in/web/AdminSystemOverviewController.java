@@ -25,6 +25,7 @@ import uz.chustpop.antiuserbot.monitoring.domain.MonitoredChatStatus;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
 import uz.chustpop.antiuserbot.shared.domain.MonitoredGroupProvider;
 import uz.chustpop.antiuserbot.shared.domain.MonitoredGroupProvider.LinkedGroup;
+import uz.chustpop.antiuserbot.shared.domain.TdlibConnectionState;
 
 /** Read-only operational snapshot for the Web Admin UI header and status strip. */
 @RestController
@@ -108,12 +109,22 @@ public class AdminSystemOverviewController {
             activeSources = externalSourcesUseCase.listActive().size();
         }
 
+        boolean workerConfigured =
+                properties.ops().monitorWorkerBaseUrl() != null
+                        && !properties.ops().monitorWorkerBaseUrl().isBlank();
         boolean workerHealthy = workerHeartbeatUseCase.isWorkerHealthy();
         WorkerSummary worker =
                 workerHeartbeatUseCase
                         .latestStatus()
-                        .map(s -> toWorkerSummary(s, workerHealthy))
-                        .orElse(new WorkerSummary(false, null, "UNKNOWN", null, null, null, 0));
+                        .map(s -> toWorkerSummary(s, workerConfigured, workerHealthy))
+                        .orElseGet(
+                                () -> {
+                                    TdlibConnectionState state =
+                                            TdlibConnectionState.resolve(
+                                                    workerConfigured, false, false, null, null);
+                                    return new WorkerSummary(
+                                            false, null, state.name(), null, null, null, 0);
+                                });
 
         OutboxSnapshot outbox = notificationPort.outboxSnapshot();
         String mode = properties.telegram().pollingEnabled() ? "POLLING" : "WEBHOOK";
@@ -142,11 +153,15 @@ public class AdminSystemOverviewController {
         return new MonitoredGroupSummary(true, g.chatId(), g.title(), g.source(), g.since());
     }
 
-    private static WorkerSummary toWorkerSummary(WorkerStatusView status, boolean healthy) {
+    private static WorkerSummary toWorkerSummary(
+            WorkerStatusView status, boolean workerConfigured, boolean healthy) {
+        TdlibConnectionState canonical =
+                TdlibConnectionState.resolve(
+                        workerConfigured, true, healthy, status.status(), status.authState());
         return new WorkerSummary(
                 healthy,
                 status.workerId(),
-                status.status(),
+                canonical.name(),
                 status.authState(),
                 status.detail(),
                 status.lastHeartbeatAt(),

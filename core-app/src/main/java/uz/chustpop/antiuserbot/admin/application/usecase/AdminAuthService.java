@@ -18,7 +18,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.chustpop.antiuserbot.admin.application.port.out.AdminLoginCodeRepository;
 import uz.chustpop.antiuserbot.admin.application.port.out.AdminLoginCodeRepository.VerifiedLoginCode;
+import uz.chustpop.antiuserbot.admin.application.port.out.RevokedJwtTokenRepository;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
+import uz.chustpop.antiuserbot.shared.domain.UuidV7;
 
 /**
  * Issues single-use login codes in Telegram admin chat and exchanges them for short-lived HS256 JWT
@@ -31,6 +33,7 @@ public class AdminAuthService {
     private static final char[] CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".toCharArray();
 
     private final AdminLoginCodeRepository codeRepository;
+    private final RevokedJwtTokenRepository revokedTokenRepository;
     private final JwtEncoder jwtEncoder;
     private final AntiUserbotProperties properties;
     private final Clock clock;
@@ -41,10 +44,33 @@ public class AdminAuthService {
             JwtEncoder jwtEncoder,
             AntiUserbotProperties properties,
             Clock clock) {
+        this(codeRepository, null, jwtEncoder, properties, clock);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AdminAuthService(
+            AdminLoginCodeRepository codeRepository,
+            RevokedJwtTokenRepository revokedTokenRepository,
+            JwtEncoder jwtEncoder,
+            AntiUserbotProperties properties,
+            Clock clock) {
         this.codeRepository = codeRepository;
+        this.revokedTokenRepository = revokedTokenRepository;
         this.jwtEncoder = jwtEncoder;
         this.properties = properties;
         this.clock = clock;
+    }
+
+    @Transactional
+    public void revokeSession(String jti, String subject, Instant expiresAt) {
+        if (revokedTokenRepository == null || jti == null || jti.isBlank() || expiresAt == null) {
+            return;
+        }
+        Instant now = clock.instant();
+        if (!expiresAt.isAfter(now)) {
+            return;
+        }
+        revokedTokenRepository.revokeIfAbsent(jti, subject, expiresAt, now);
     }
 
     @Transactional
@@ -98,6 +124,7 @@ public class AdminAuthService {
         String subject = "tg:" + verified.telegramUserId();
         JwtClaimsSet claims =
                 JwtClaimsSet.builder()
+                        .id(UuidV7.generate(clock).toString())
                         .issuer(SELF_ISSUER)
                         .subject(subject)
                         .issuedAt(now)

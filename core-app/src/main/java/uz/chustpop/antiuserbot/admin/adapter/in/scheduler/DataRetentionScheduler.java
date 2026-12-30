@@ -131,6 +131,11 @@ public class DataRetentionScheduler {
                 "admin_login_codes",
                 jdbcTemplate.update(
                         "DELETE FROM admin_login_codes WHERE expires_at < ?", loginCodeCutoff));
+        deleted.put(
+                "revoked_jwt_tokens",
+                jdbcTemplate.update(
+                        "DELETE FROM revoked_jwt_tokens WHERE expires_at < ?",
+                        Timestamp.from(now)));
         // Old usernames are personal data too: closed history intervals go with the evidence.
         deleted.put(
                 "member_username_history",

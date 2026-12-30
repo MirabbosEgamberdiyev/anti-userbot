@@ -19,6 +19,10 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -31,6 +35,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import uz.chustpop.antiuserbot.admin.application.port.out.RevokedJwtTokenRepository;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
 import uz.chustpop.antiuserbot.shared.domain.SecretKeyMaterial;
 
@@ -89,8 +94,15 @@ public class SecurityConfig {
                                         .permitAll()
                                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/token")
                                         .permitAll()
+                                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout")
+                                        .authenticated()
+                                        .requestMatchers("/api/v1/preferences/**")
+                                        .authenticated()
                                         .requestMatchers("/api/v1/audit-log/**", "/api/v1/owner/**")
                                         .hasRole("OWNER")
+                                        .requestMatchers(
+                                                HttpMethod.GET, "/api/v1/chats/*/members/export")
+                                        .hasAnyRole("OWNER", "ADMIN", "CLIENT_ADMIN")
                                         .requestMatchers(HttpMethod.GET, "/api/v1/settings/**")
                                         .hasAnyRole("OWNER", "ADMIN", "VIEWER")
                                         .requestMatchers("/api/v1/settings/**")
@@ -123,27 +135,47 @@ public class SecurityConfig {
     @ConditionalOnMissingBean(JwtDecoder.class)
     JwtDecoder jwtDecoder(
             AntiUserbotProperties properties,
+            RevokedJwtTokenRepository revokedJwtTokenRepository,
             @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri:}") String jwkSetUri,
             @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri:}") String issuerUri) {
+        OAuth2TokenValidator<Jwt> revocationValidator =
+                jwt -> {
+                    String jti = jwt.getId();
+                    if (jti != null && !jti.isBlank() && revokedJwtTokenRepository.isRevoked(jti)) {
+                        return OAuth2TokenValidatorResult.failure(
+                                new OAuth2Error("invalid_token", "Session has been revoked", null));
+                    }
+                    return OAuth2TokenValidatorResult.success();
+                };
         boolean hasIssuer = issuerUri != null && !issuerUri.isBlank();
         if (jwkSetUri != null && !jwkSetUri.isBlank()) {
             NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
-            decoder.setJwtValidator(
+            OAuth2TokenValidator<Jwt> base =
                     hasIssuer
                             ? JwtValidators.createDefaultWithIssuer(issuerUri)
-                            : JwtValidators.createDefault());
+                            : JwtValidators.createDefault();
+            decoder.setJwtValidator(
+                    new DelegatingOAuth2TokenValidator<>(base, revocationValidator));
             return decoder;
         }
         if (hasIssuer) {
-            return JwtDecoders.fromIssuerLocation(issuerUri);
+            JwtDecoder raw = JwtDecoders.fromIssuerLocation(issuerUri);
+            if (raw instanceof NimbusJwtDecoder nimbus) {
+                nimbus.setJwtValidator(
+                        new DelegatingOAuth2TokenValidator<>(
+                                JwtValidators.createDefaultWithIssuer(issuerUri),
+                                revocationValidator));
+            }
+            return raw;
         }
         NimbusJwtDecoder decoder =
                 NimbusJwtDecoder.withSecretKey(hmacKey(properties))
                         .macAlgorithm(MacAlgorithm.HS256)
                         .build();
-        // Self-issued tokens must carry our issuer: a token signed with the shared key but minted
-        // elsewhere (no or another iss) is rejected.
-        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(SELF_ISSUER));
+        // Self-issued tokens must carry our issuer and must not be revoked.
+        decoder.setJwtValidator(
+                new DelegatingOAuth2TokenValidator<>(
+                        JwtValidators.createDefaultWithIssuer(SELF_ISSUER), revocationValidator));
         return decoder;
     }
 

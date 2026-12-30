@@ -5,11 +5,15 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -22,12 +26,15 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import uz.chustpop.antiuserbot.admin.adapter.in.security.JwtPrincipalClaims;
 import uz.chustpop.antiuserbot.admin.adapter.out.persistence.ApiIdempotencyPersistenceAdapter;
 import uz.chustpop.antiuserbot.admin.adapter.out.persistence.ApiIdempotencyPersistenceAdapter.Reservation;
 import uz.chustpop.antiuserbot.admin.adapter.out.persistence.ApiIdempotencyPersistenceAdapter.State;
+import uz.chustpop.antiuserbot.admin.application.port.out.AnalyticsQueryRepository.ExportableMemberRow;
+import uz.chustpop.antiuserbot.admin.application.usecase.AnalyticsAndReportsService;
 import uz.chustpop.antiuserbot.admin.application.usecase.ChatAccessAuthorizationService;
 import uz.chustpop.antiuserbot.admin.application.usecase.ChatAccessAuthorizationService.AuthorizedChat;
 import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort;
@@ -39,6 +46,8 @@ import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationD
 import uz.chustpop.antiuserbot.moderation.application.port.in.ManageWhitelistUseCase;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ModerationHistoryQueryPort;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ModerationHistoryQueryPort.ModerationDecisionView;
+import uz.chustpop.antiuserbot.moderation.application.port.in.RecordAdminActionUseCase;
+import uz.chustpop.antiuserbot.moderation.application.port.in.RecordAdminActionUseCase.AdminAction;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberDirectoryQueryPort;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberDirectoryQueryPort.ChatMemberPage;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberDirectoryQueryPort.ChatMemberSummary;
@@ -60,6 +69,8 @@ public class ChatMembersController {
     private final ExecuteModerationDecisionUseCase moderationUseCase;
     private final ManageWhitelistUseCase whitelistUseCase;
     private final ApiIdempotencyPersistenceAdapter idempotencyStore;
+    private final AnalyticsAndReportsService analyticsService;
+    private final RecordAdminActionUseCase auditUseCase;
     private final ObjectMapper objectMapper;
 
     public ChatMembersController(
@@ -70,6 +81,8 @@ public class ChatMembersController {
             ExecuteModerationDecisionUseCase moderationUseCase,
             ManageWhitelistUseCase whitelistUseCase,
             ApiIdempotencyPersistenceAdapter idempotencyStore,
+            AnalyticsAndReportsService analyticsService,
+            RecordAdminActionUseCase auditUseCase,
             ObjectMapper objectMapper) {
         this.authorizationService = authorizationService;
         this.memberDirectoryPort = memberDirectoryPort;
@@ -78,7 +91,83 @@ public class ChatMembersController {
         this.moderationUseCase = moderationUseCase;
         this.whitelistUseCase = whitelistUseCase;
         this.idempotencyStore = idempotencyStore;
+        this.analyticsService = analyticsService;
+        this.auditUseCase = auditUseCase;
         this.objectMapper = objectMapper;
+    }
+
+    /**
+     * Streams a UTF-8 (Excel BOM) CSV export of minimized member metadata for authorized writers
+     * ({@code OWNER}, {@code ADMIN}, {@code CLIENT_ADMIN}). Formula injection is neutralized and
+     * every export is recorded in the append-only audit log.
+     */
+    @GetMapping(value = "/export", produces = "text/csv; charset=UTF-8")
+    public ResponseEntity<StreamingResponseBody> exportMembersCsv(
+            @PathVariable UUID chatId, @AuthenticationPrincipal Jwt jwt) {
+        AuthorizedChat auth =
+                authorizationService.requireWriteAccess(
+                        chatId,
+                        JwtPrincipalClaims.highestRole(jwt, "VIEWER"),
+                        JwtPrincipalClaims.telegramUserId(jwt));
+        List<ExportableMemberRow> rows = analyticsService.loadMembersForCsvExport(auth.chat().id());
+        auditUseCase.record(
+                new AdminAction(
+                        JwtPrincipalClaims.telegramUserId(jwt),
+                        jwt != null ? jwt.getSubject() : null,
+                        auth.effectiveRole(),
+                        "MEMBERS_CSV_EXPORTED",
+                        null,
+                        Map.of(
+                                "monitoredChatId",
+                                auth.chat().id().toString(),
+                                "exportedRows",
+                                rows.size())));
+
+        StreamingResponseBody body =
+                output -> {
+                    // UTF-8 BOM so Microsoft Excel opens Cyrillic/Uzbek characters cleanly.
+                    output.write(new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF});
+                    String header =
+                            "telegram_user_id,username,display_name,membership_status,risk_level,"
+                                    + "risk_score,message_count,whitelisted,joined_at,last_seen_at\r\n";
+                    output.write(header.getBytes(StandardCharsets.UTF_8));
+                    for (ExportableMemberRow row : rows) {
+                        String line =
+                                row.telegramUserId()
+                                        + ","
+                                        + AnalyticsAndReportsService.escapeCsvCell(row.username())
+                                        + ","
+                                        + AnalyticsAndReportsService.escapeCsvCell(
+                                                row.displayName())
+                                        + ","
+                                        + AnalyticsAndReportsService.escapeCsvCell(
+                                                row.membershipStatus())
+                                        + ","
+                                        + AnalyticsAndReportsService.escapeCsvCell(row.riskLevel())
+                                        + ","
+                                        + (row.riskScore() != null ? row.riskScore() : "")
+                                        + ","
+                                        + row.messageCount()
+                                        + ","
+                                        + row.whitelisted()
+                                        + ","
+                                        + (row.joinedAt() != null ? row.joinedAt() : "")
+                                        + ","
+                                        + (row.lastSeenAt() != null ? row.lastSeenAt() : "")
+                                        + "\r\n";
+                        output.write(line.getBytes(StandardCharsets.UTF_8));
+                    }
+                    output.flush();
+                };
+
+        String filename = "posbon-members-" + auth.chat().id().toString().substring(0, 8) + ".csv";
+        return ResponseEntity.ok()
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"" + filename + "\"")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
+                .body(body);
     }
 
     @GetMapping
