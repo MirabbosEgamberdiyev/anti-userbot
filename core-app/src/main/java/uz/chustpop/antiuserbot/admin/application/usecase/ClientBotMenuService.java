@@ -18,7 +18,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import uz.chustpop.antiuserbot.admin.application.port.out.TelegramPublicChatLookupPort;
 import uz.chustpop.antiuserbot.admin.application.port.out.TelegramPublicChatLookupPort.PublicChatInfo;
+import uz.chustpop.antiuserbot.admin.application.port.out.UserPreferenceRepository;
 import uz.chustpop.antiuserbot.admin.application.usecase.AdminAuthService.IssuedCode;
+import uz.chustpop.antiuserbot.admin.domain.BotTextCatalog;
 import uz.chustpop.antiuserbot.admin.domain.ClientChatRole;
 import uz.chustpop.antiuserbot.admin.domain.ClientRoleType;
 import uz.chustpop.antiuserbot.alerting.application.port.in.AdminNotificationPort;
@@ -48,6 +50,7 @@ import uz.chustpop.antiuserbot.monitoring.domain.MonitoredChat;
 import uz.chustpop.antiuserbot.monitoring.domain.event.AdminChatCommandEvent;
 import uz.chustpop.antiuserbot.monitoring.domain.event.TelegramCallbackReceivedEvent;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
+import uz.chustpop.antiuserbot.shared.domain.BotLanguage;
 import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService;
 import uz.chustpop.antiuserbot.shared.domain.LogSanitizer;
 
@@ -81,6 +84,7 @@ public class ClientBotMenuService {
     private final AntiUserbotProperties properties;
     private final Clock clock;
     private final AntiScraperService antiScraperService;
+    private final UserPreferenceRepository userPreferenceRepository;
 
     private final Map<Long, ClientPrompt> prompts = new ConcurrentHashMap<>();
     private final uz.chustpop.antiuserbot.shared.domain.SlidingWindowRateLimiter leadLimiter;
@@ -113,6 +117,40 @@ public class ClientBotMenuService {
                 callbackTokens,
                 properties,
                 clock,
+                null,
+                null);
+    }
+
+    public ClientBotMenuService(
+            ChatAccessAuthorizationService authorizationService,
+            MonitoredChatPort monitoredChatPort,
+            MemberDirectoryQueryPort memberDirectoryPort,
+            DetectionQueryPort detectionQueryPort,
+            ManageExternalSourcesUseCase externalSourcesUseCase,
+            ExecuteModerationDecisionUseCase moderationUseCase,
+            ManageWhitelistUseCase whitelistUseCase,
+            TelegramPublicChatLookupPort publicChatLookupPort,
+            AdminAuthService authService,
+            AdminNotificationPort notificationPort,
+            CallbackTokenService callbackTokens,
+            AntiUserbotProperties properties,
+            Clock clock,
+            AntiScraperService antiScraperService) {
+        this(
+                authorizationService,
+                monitoredChatPort,
+                memberDirectoryPort,
+                detectionQueryPort,
+                externalSourcesUseCase,
+                moderationUseCase,
+                whitelistUseCase,
+                publicChatLookupPort,
+                authService,
+                notificationPort,
+                callbackTokens,
+                properties,
+                clock,
+                antiScraperService,
                 null);
     }
 
@@ -131,8 +169,10 @@ public class ClientBotMenuService {
             CallbackTokenService callbackTokens,
             AntiUserbotProperties properties,
             Clock clock,
-            AntiScraperService antiScraperService) {
+            AntiScraperService antiScraperService,
+            UserPreferenceRepository userPreferenceRepository) {
         this.antiScraperService = antiScraperService;
+        this.userPreferenceRepository = userPreferenceRepository;
         this.authorizationService = authorizationService;
         this.monitoredChatPort = monitoredChatPort;
         this.memberDirectoryPort = memberDirectoryPort;
@@ -184,10 +224,12 @@ public class ClientBotMenuService {
         MonitoredChat primary = activeChats.getFirst();
         ClientChatRole syntheticRole = syntheticPreviewRole(primary.id(), ownerUserId, previewRole);
         View view =
-                withPreviewBanner(
-                        buildHubView(primary, syntheticRole, activeChats.size() > 1),
-                        previewRole,
-                        roleSwitchButton);
+                localizeView(
+                        ownerUserId,
+                        withPreviewBanner(
+                                buildHubView(primary, syntheticRole, activeChats.size() > 1),
+                                previewRole,
+                                roleSwitchButton));
         notificationPort.sendToChat(ownerUserId, view.text(), view.buttons());
     }
 
@@ -273,10 +315,26 @@ public class ClientBotMenuService {
                 .findById(primary.monitoredChatId())
                 .ifPresent(
                         chat -> {
-                            View view = buildHubView(chat, primary, roles.size() > 1);
+                            View view =
+                                    localizeView(
+                                            telegramUserId,
+                                            buildHubView(chat, primary, roles.size() > 1));
                             notificationPort.sendToChat(
                                     telegramUserId, view.text(), view.buttons());
                         });
+    }
+
+    /** Renders the client hub into an existing callback message (used after language change). */
+    public void renderClientHubIntoMessage(TelegramCallbackReceivedEvent event) {
+        long telegramUserId = event.fromTelegramUserId();
+        List<ClientChatRole> roles = authorizationService.findActiveClientRoles(telegramUserId);
+        if (roles.isEmpty()) {
+            return;
+        }
+        ClientChatRole primary = roles.getFirst();
+        monitoredChatPort
+                .findById(primary.monitoredChatId())
+                .ifPresent(chat -> render(event, buildHubView(chat, primary, roles.size() > 1)));
     }
 
     public void sendClientWebLoginCode(long telegramUserId) {
@@ -1410,7 +1468,18 @@ public class ClientBotMenuService {
                 List.of(
                         cb("❓ Savol-javob", "faq:" + cid),
                         cb("💎 Bepul va Premium", "plans:" + cid)));
-        rows.add(List.of(cb("🔄 Yangilash", "h:" + cid)));
+        rows.add(
+                List.of(
+                        NoticeButton.callback(
+                                BotTextCatalog.t(
+                                        "lang.button",
+                                        languageOf(
+                                                role.telegramUserId() != null
+                                                        ? role.telegramUserId()
+                                                        : 0L)),
+                                callbackTokens.signAdminCallback(
+                                        AdminBotMenuService.LANG_SWITCH, "menu")),
+                        cb("🔄 Yangilash", "h:" + cid)));
         return new View(text, rows);
     }
 
@@ -1985,9 +2054,39 @@ public class ClientBotMenuService {
         return new View(view.text(), rows);
     }
 
+    private BotLanguage languageOf(long userId) {
+        if (userPreferenceRepository == null || userId <= 0L) {
+            return BotLanguage.UZL;
+        }
+        return userPreferenceRepository.findLanguage(userId).orElse(BotLanguage.UZL);
+    }
+
+    private View localizeView(long userId, View view) {
+        BotLanguage lang = languageOf(userId);
+        if (lang == BotLanguage.UZL || view == null) {
+            return view;
+        }
+        String locText = BotTextCatalog.localizeText(view.text(), lang);
+        List<List<NoticeButton>> locRows = new ArrayList<>(view.buttons().size());
+        for (List<NoticeButton> row : view.buttons()) {
+            List<NoticeButton> locRow = new ArrayList<>(row.size());
+            for (NoticeButton b : row) {
+                String label = BotTextCatalog.localizeButton(b.text(), lang);
+                if (b.url() != null) {
+                    locRow.add(NoticeButton.link(label, b.url()));
+                } else {
+                    locRow.add(NoticeButton.callback(label, b.callbackData()));
+                }
+            }
+            locRows.add(locRow);
+        }
+        return new View(locText, locRows);
+    }
+
     private void render(TelegramCallbackReceivedEvent event, View view) {
+        View localized = localizeView(event.fromTelegramUserId(), view);
         notificationPort.editChatMessage(
-                event.chatId(), event.messageId(), view.text(), view.buttons());
+                event.chatId(), event.messageId(), localized.text(), localized.buttons());
     }
 
     private NoticeButton cb(String label, String payload) {

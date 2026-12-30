@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import uz.chustpop.antiuserbot.admin.application.usecase.AdminAuthService.IssuedCode;
 import uz.chustpop.antiuserbot.admin.application.usecase.AdminBotMenuService.PreviewRole;
+import uz.chustpop.antiuserbot.admin.domain.BotTextCatalog;
 import uz.chustpop.antiuserbot.admin.domain.ClientRoleType;
 import uz.chustpop.antiuserbot.alerting.application.port.in.AdminNotificationPort;
 import uz.chustpop.antiuserbot.alerting.application.port.in.AdminNotificationPort.OutboxSnapshot;
@@ -29,6 +30,7 @@ import uz.chustpop.antiuserbot.monitoring.domain.event.AdminChatCommandEvent;
 import uz.chustpop.antiuserbot.monitoring.domain.event.BotMembershipUpdatedEvent;
 import uz.chustpop.antiuserbot.monitoring.domain.event.TelegramCallbackReceivedEvent;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
+import uz.chustpop.antiuserbot.shared.domain.BotLanguage;
 import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService;
 import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService.AdminCallback;
 import uz.chustpop.antiuserbot.shared.domain.DetectionSettingsProvider;
@@ -352,6 +354,21 @@ public class AdminBotCommandService {
             return;
         }
         AdminCallback cb = verifiedOpt.get();
+        if (cb.action() == AdminBotMenuService.LANG_SWITCH) {
+            long userId = event.fromTelegramUserId();
+            boolean allowedChat =
+                    event.chatId() == userId
+                            || (event.chatId() == properties.telegram().adminChatId()
+                                    && settingsProvider
+                                            .configuredAdminTelegramIds()
+                                            .contains(userId));
+            if (!allowedChat) {
+                notificationPort.answerCallback(event.callbackQueryId(), "Ruxsat yo'q", true);
+                return;
+            }
+            handleLanguageSwitchCallback(event, cb.payload());
+            return;
+        }
         if (cb.action() == AdminBotMenuService.ROLE_SWITCH) {
             long userId = event.fromTelegramUserId();
             boolean allowedChat =
@@ -474,6 +491,45 @@ public class AdminBotCommandService {
             return;
         }
         menuService.sendAdminHub(actorId);
+    }
+
+    private void handleLanguageSwitchCallback(TelegramCallbackReceivedEvent event, String payload) {
+        long userId = event.fromTelegramUserId();
+        String cmd = payload != null ? payload : "menu";
+        if ("menu".equals(cmd)) {
+            notificationPort.answerCallback(event.callbackQueryId(), "", false);
+            menuService.renderLanguageMenuIntoMessage(event);
+            return;
+        }
+        if (cmd.startsWith("set:")) {
+            BotLanguage chosen = BotLanguage.fromCode(cmd.substring(4));
+            menuService.saveLanguage(userId, chosen);
+            notificationPort.answerCallback(
+                    event.callbackQueryId(), BotTextCatalog.t("lang.saved", chosen), false);
+            renderHomeForActorIntoMessage(event);
+            return;
+        }
+        notificationPort.answerCallback(event.callbackQueryId(), "", false);
+        renderHomeForActorIntoMessage(event);
+    }
+
+    private void renderHomeForActorIntoMessage(TelegramCallbackReceivedEvent event) {
+        long userId = event.fromTelegramUserId();
+        boolean inAdminChat = Objects.equals(event.chatId(), properties.telegram().adminChatId());
+        boolean configuredAdmin = settingsProvider.configuredAdminTelegramIds().contains(userId);
+        if (inAdminChat && configuredAdmin) {
+            if (menuService.isRealOwner(userId)) {
+                renderPreviewHome(event, menuService.previewRole(userId));
+            } else {
+                menuService.renderHomeIntoMessage(event);
+            }
+            return;
+        }
+        if (clientMenuService != null && clientMenuService.hasActiveAccess(userId)) {
+            clientMenuService.renderClientHubIntoMessage(event);
+            return;
+        }
+        menuService.renderPublicWelcomeIntoMessage(event);
     }
 
     private void handleRoleSwitchCallback(TelegramCallbackReceivedEvent event, String payload) {

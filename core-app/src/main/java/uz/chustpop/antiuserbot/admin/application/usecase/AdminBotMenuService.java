@@ -21,10 +21,12 @@ import uz.chustpop.antiuserbot.admin.application.port.in.ManageDetectionSettings
 import uz.chustpop.antiuserbot.admin.application.port.out.GroupAccessPort;
 import uz.chustpop.antiuserbot.admin.application.port.out.TelegramPublicChatLookupPort;
 import uz.chustpop.antiuserbot.admin.application.port.out.TelegramPublicChatLookupPort.PublicChatInfo;
+import uz.chustpop.antiuserbot.admin.application.port.out.UserPreferenceRepository;
 import uz.chustpop.antiuserbot.admin.application.port.out.WorkerControlPort;
 import uz.chustpop.antiuserbot.admin.application.port.out.WorkerControlPort.AuthRelayResult;
 import uz.chustpop.antiuserbot.admin.application.port.out.WorkerControlPort.WorkerControlStatus;
 import uz.chustpop.antiuserbot.admin.application.usecase.AdminAuthService.IssuedCode;
+import uz.chustpop.antiuserbot.admin.domain.BotTextCatalog;
 import uz.chustpop.antiuserbot.admin.domain.ClientChatRole;
 import uz.chustpop.antiuserbot.admin.domain.ClientRoleStatus;
 import uz.chustpop.antiuserbot.alerting.application.port.in.AdminNotificationPort;
@@ -58,6 +60,7 @@ import uz.chustpop.antiuserbot.monitoring.domain.MonitoredChatStatus;
 import uz.chustpop.antiuserbot.monitoring.domain.event.AdminChatCommandEvent;
 import uz.chustpop.antiuserbot.monitoring.domain.event.TelegramCallbackReceivedEvent;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
+import uz.chustpop.antiuserbot.shared.domain.BotLanguage;
 import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService;
 import uz.chustpop.antiuserbot.shared.domain.CallbackTokenService.AdminCallback;
 import uz.chustpop.antiuserbot.shared.domain.DetectionSettingsProvider;
@@ -65,6 +68,7 @@ import uz.chustpop.antiuserbot.shared.domain.DetectionSettingsProvider.Detection
 import uz.chustpop.antiuserbot.shared.domain.LogSanitizer;
 import uz.chustpop.antiuserbot.shared.domain.MonitoredGroupProvider;
 import uz.chustpop.antiuserbot.shared.domain.MonitoredGroupProvider.LinkedGroup;
+import uz.chustpop.antiuserbot.shared.domain.TdlibConnectionState;
 
 /**
  * Interactive button-driven Telegram Bot UI (Hub, submenus, in-place message editing, onboarding,
@@ -88,6 +92,7 @@ public class AdminBotMenuService {
     static final char PUBLIC_INFO = 'I';
     static final char PROMPT_CANCEL = 'Q';
     static final char ROLE_SWITCH = 'V';
+    static final char LANG_SWITCH = 'Y';
 
     enum PreviewRole {
         OWNER("OWNER", "👑 Platforma egasi"),
@@ -188,6 +193,7 @@ public class AdminBotMenuService {
     private final AntiUserbotProperties properties;
     private final Clock clock;
     private final AntiScraperService antiScraperService;
+    private final UserPreferenceRepository userPreferenceRepository;
 
     private final Map<PromptKey, PendingPrompt> pendingPrompts = new ConcurrentHashMap<>();
     private final Map<Long, PreviewRole> previewRoles = new ConcurrentHashMap<>();
@@ -239,6 +245,58 @@ public class AdminBotMenuService {
                 auditUseCase,
                 properties,
                 clock,
+                null,
+                null);
+    }
+
+    public AdminBotMenuService(
+            AdminNotificationPort notificationPort,
+            ManageExternalSourcesUseCase externalSourcesUseCase,
+            MonitorWorkerHeartbeatUseCase workerHeartbeatUseCase,
+            DetectionQueryPort detectionQueryPort,
+            ManageWhitelistUseCase whitelistUseCase,
+            MemberQueryPort memberQueryPort,
+            MonitoredGroupControlService groupControl,
+            MonitoredGroupProvider monitoredGroupProvider,
+            MonitoredChatPort monitoredChatPort,
+            ManageClientRolesService clientRolesService,
+            DetectionSettingsProvider settingsProvider,
+            TelegramPublicChatLookupPort publicChatLookupPort,
+            WorkerControlPort workerControlPort,
+            AdminAuthService authService,
+            ExecuteModerationDecisionUseCase moderationUseCase,
+            ModerationHistoryQueryPort moderationHistoryQueryPort,
+            ManageDetectionSettingsUseCase detectionSettingsUseCase,
+            GroupAccessPort groupAccessPort,
+            CallbackTokenService callbackTokens,
+            RecordAdminActionUseCase auditUseCase,
+            AntiUserbotProperties properties,
+            Clock clock,
+            AntiScraperService antiScraperService) {
+        this(
+                notificationPort,
+                externalSourcesUseCase,
+                workerHeartbeatUseCase,
+                detectionQueryPort,
+                whitelistUseCase,
+                memberQueryPort,
+                groupControl,
+                monitoredGroupProvider,
+                monitoredChatPort,
+                clientRolesService,
+                settingsProvider,
+                publicChatLookupPort,
+                workerControlPort,
+                authService,
+                moderationUseCase,
+                moderationHistoryQueryPort,
+                detectionSettingsUseCase,
+                groupAccessPort,
+                callbackTokens,
+                auditUseCase,
+                properties,
+                clock,
+                antiScraperService,
                 null);
     }
 
@@ -266,8 +324,10 @@ public class AdminBotMenuService {
             RecordAdminActionUseCase auditUseCase,
             AntiUserbotProperties properties,
             Clock clock,
-            AntiScraperService antiScraperService) {
+            AntiScraperService antiScraperService,
+            UserPreferenceRepository userPreferenceRepository) {
         this.antiScraperService = antiScraperService;
+        this.userPreferenceRepository = userPreferenceRepository;
         this.notificationPort = notificationPort;
         this.externalSourcesUseCase = externalSourcesUseCase;
         this.workerHeartbeatUseCase = workerHeartbeatUseCase;
@@ -297,8 +357,64 @@ public class AdminBotMenuService {
 
     /** Sends the main Admin Hub card with inline navigation buttons. */
     public void sendAdminHub(long actorId) {
-        View view = buildAdminHubView(actorId);
+        View view = localizeView(actorId, buildAdminHubView(actorId));
         notificationPort.sendToAdminChat(view.text(), view.buttons());
+    }
+
+    /** Returns the user's persisted interface language (defaults to Uzbek Latin). */
+    public BotLanguage languageOf(long telegramUserId) {
+        if (userPreferenceRepository == null) {
+            return BotLanguage.UZL;
+        }
+        return userPreferenceRepository.findLanguage(telegramUserId).orElse(BotLanguage.UZL);
+    }
+
+    /** Saves the user's preferred language in PostgreSQL (shared with Web Panel). */
+    public BotLanguage saveLanguage(long telegramUserId, BotLanguage language) {
+        BotLanguage resolved = language != null ? language : BotLanguage.UZL;
+        if (userPreferenceRepository != null) {
+            userPreferenceRepository.saveLanguage(telegramUserId, resolved, clock.instant());
+        }
+        return resolved;
+    }
+
+    /** Builds the inline language switcher button for any role. */
+    public NoticeButton languageSwitchButton(long telegramUserId) {
+        BotLanguage lang = languageOf(telegramUserId);
+        return cb(BotTextCatalog.t("lang.button", lang), LANG_SWITCH, "menu");
+    }
+
+    /** Renders the 3-language selector screen into the current message. */
+    public void renderLanguageMenuIntoMessage(TelegramCallbackReceivedEvent event) {
+        long userId = event.fromTelegramUserId();
+        clearPrompt(event.chatId(), userId);
+        BotLanguage current = languageOf(userId);
+        String title = BotTextCatalog.t("lang.menu.title", current);
+        List<List<NoticeButton>> rows =
+                List.of(
+                        List.of(
+                                cb(
+                                        markActive(
+                                                BotTextCatalog.t("lang.btn.uzl", current),
+                                                current == BotLanguage.UZL),
+                                        LANG_SWITCH,
+                                        "set:uzl")),
+                        List.of(
+                                cb(
+                                        markActive(
+                                                BotTextCatalog.t("lang.btn.uzc", current),
+                                                current == BotLanguage.UZC),
+                                        LANG_SWITCH,
+                                        "set:uzc")),
+                        List.of(
+                                cb(
+                                        markActive(
+                                                BotTextCatalog.t("lang.btn.ru", current),
+                                                current == BotLanguage.RU),
+                                        LANG_SWITCH,
+                                        "set:ru")),
+                        List.of(cb(BotTextCatalog.t("lang.back", current), LANG_SWITCH, "back")));
+        notificationPort.editChatMessage(event.chatId(), event.messageId(), title, rows);
     }
 
     /**
@@ -466,7 +582,7 @@ public class AdminBotMenuService {
 
     /** Sends the public welcome & onboarding card for non-admin users in private chat. */
     public void sendPublicWelcome(long chatId) {
-        View view = buildPublicWelcomeView(chatId);
+        View view = localizeView(chatId, buildPublicWelcomeView(chatId));
         notificationPort.sendToChat(chatId, view.text(), view.buttons());
     }
 
@@ -532,8 +648,7 @@ public class AdminBotMenuService {
                     case "plans" -> buildPublicPricingView(userId);
                     default -> buildPublicWelcomeView(userId);
                 };
-        notificationPort.editChatMessage(
-                event.chatId(), event.messageId(), view.text(), view.buttons());
+        renderEdited(event, view);
         return true;
     }
 
@@ -760,7 +875,9 @@ public class AdminBotMenuService {
                         cb("❓ Yo'riqnoma", MENU_HELP, "admin"),
                         cb("🔄 Yangilash", MENU_HOME, "home")));
         if (realOwner) {
-            buttons.add(List.of(roleSwitchButton(actorId)));
+            buttons.add(List.of(languageSwitchButton(actorId), roleSwitchButton(actorId)));
+        } else {
+            buttons.add(List.of(languageSwitchButton(actorId)));
         }
         return new View(text, buttons);
     }
@@ -850,7 +967,10 @@ public class AdminBotMenuService {
                 List.of(
                         cb("👁 Namuna ogohlantirish", PUBLIC_INFO, "demo"),
                         cb("💎 Bepul va Premium", PUBLIC_INFO, "plans")));
-        buttons.add(List.of(cb("📩 Buyurtma / Audit", PUBLIC_INFO, "lead:aud")));
+        buttons.add(
+                List.of(
+                        cb("📩 Buyurtma / Audit", PUBLIC_INFO, "lead:aud"),
+                        languageSwitchButton(actorId)));
         if (ownerPreview) {
             buttons.add(List.of(roleSwitchButton(actorId)));
         }
@@ -1721,10 +1841,14 @@ public class AdminBotMenuService {
                 awaitingCode || awaitingPass || "AUTH_REQUIRED".equalsIgnoreCase(authState);
 
         List<List<NoticeButton>> rows = new ArrayList<>();
+        TdlibConnectionState canonicalState = resolveTdlibState(configured, liveOpt, dbOpt);
         String body;
-        if (!configured && dbOpt.isEmpty()) {
+        if (canonicalState == TdlibConnectionState.DISABLED) {
             body =
                     "🔌 Tashqi manbalarni kuzatish xizmati\n\n"
+                            + "Holat: "
+                            + BotTextCatalog.tdlibLabel(canonicalState, BotLanguage.UZL)
+                            + " (DISABLED)\n"
                             + "Tashqi manbalarni kuzatish xizmati hozircha o‘chirilgan.\n"
                             + "Boshqa guruhlarga ko‘chirilgan e’lonlarni avtomatik ushlash uchun"
                             + " qo‘llanmaga muvofiq alohida kuzatuvchi akkaunt ulanadi.\n\n"
@@ -2685,8 +2809,31 @@ public class AdminBotMenuService {
     // =========================================================================
 
     private void renderEdited(TelegramCallbackReceivedEvent event, View view) {
+        View localized = localizeView(event.fromTelegramUserId(), view);
         notificationPort.editChatMessage(
-                event.chatId(), event.messageId(), view.text(), view.buttons());
+                event.chatId(), event.messageId(), localized.text(), localized.buttons());
+    }
+
+    private View localizeView(long userId, View view) {
+        BotLanguage lang = languageOf(userId);
+        if (lang == BotLanguage.UZL || view == null) {
+            return view;
+        }
+        String locText = BotTextCatalog.localizeText(view.text(), lang);
+        List<List<NoticeButton>> locRows = new ArrayList<>(view.buttons().size());
+        for (List<NoticeButton> row : view.buttons()) {
+            List<NoticeButton> locRow = new ArrayList<>(row.size());
+            for (NoticeButton b : row) {
+                String label = BotTextCatalog.localizeButton(b.text(), lang);
+                if (b.url() != null) {
+                    locRow.add(NoticeButton.link(label, b.url()));
+                } else {
+                    locRow.add(NoticeButton.callback(label, b.callbackData()));
+                }
+            }
+            locRows.add(locRow);
+        }
+        return new View(locText, locRows);
     }
 
     private NoticeButton cb(String text, char action, String payload) {
@@ -2740,32 +2887,60 @@ public class AdminBotMenuService {
         return memberQueryPort.findByUsername(arg).map(MemberSnapshot::telegramUserId);
     }
 
+    private TdlibConnectionState resolveTdlibState(
+            boolean configured,
+            Optional<WorkerControlStatus> liveOpt,
+            Optional<WorkerStatusView> dbOpt) {
+        if (liveOpt.isPresent()) {
+            WorkerControlStatus s = liveOpt.get();
+            String rawAuth =
+                    s.awaitingPassword() ? "PASSWORD" : (s.awaitingCode() ? "CODE" : s.authState());
+            boolean healthy = "UP".equalsIgnoreCase(s.status());
+            return TdlibConnectionState.resolve(configured, true, healthy, s.status(), rawAuth);
+        }
+        if (dbOpt.isPresent()) {
+            WorkerStatusView w = dbOpt.get();
+            return TdlibConnectionState.resolve(
+                    configured,
+                    true,
+                    workerHeartbeatUseCase.isWorkerHealthy(),
+                    w.status(),
+                    w.authState());
+        }
+        return TdlibConnectionState.resolve(configured, false, false, null, null);
+    }
+
     private String formatWorkerLine() {
+        boolean configured = workerControlPort.isConfigured();
         Optional<WorkerControlStatus> liveOpt = workerControlPort.fetchStatus();
+        Optional<WorkerStatusView> dbOpt = workerHeartbeatUseCase.latestStatus();
+        TdlibConnectionState state =
+                resolveTdlibState(configured || liveOpt.isPresent(), liveOpt, dbOpt);
+        String stateText = BotTextCatalog.tdlibLabel(state, BotLanguage.UZL);
         if (liveOpt.isPresent()) {
             WorkerControlStatus s = liveOpt.get();
             return "Kuzatuv xizmati: "
-                    + s.status()
-                    + (s.authState() != null ? " (" + s.authState() + ")" : "")
+                    + stateText
+                    + (s.authState() != null && !s.authState().isBlank()
+                            ? " (" + s.authState() + ")"
+                            : "")
                     + (s.detail() != null && !s.detail().isBlank() ? " — " + s.detail() : "");
         }
-        Optional<WorkerStatusView> dbOpt = workerHeartbeatUseCase.latestStatus();
         if (dbOpt.isPresent()) {
             WorkerStatusView w = dbOpt.get();
             return "Kuzatuv xizmati ("
                     + w.workerId()
                     + "): "
-                    + w.status()
-                    + (w.authState() != null ? " (" + w.authState() + ")" : "")
+                    + stateText
+                    + (w.authState() != null && !w.authState().isBlank()
+                            ? " (" + w.authState() + ")"
+                            : "")
                     + (w.detail() != null && !w.detail().isBlank() ? " — " + w.detail() : "")
                     + " [oxirgi signal: "
                     + SHORT_DT.format(w.lastHeartbeatAt())
                     + "]";
         }
-        if (!workerControlPort.isConfigured() && dbOpt.isEmpty()) {
-            return "Kuzatuv xizmati: hozircha o‘chirilgan";
-        }
-        return "Kuzatuv xizmati: signal hali kelmagan";
+        return "Kuzatuv xizmati: " + stateText;
     }
 
     private Optional<String> panelBaseUrl() {
