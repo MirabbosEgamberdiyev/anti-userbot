@@ -8,6 +8,37 @@ public interface ClassifyTextQueryPort {
 
     double simhashSimilarity(long left, long right);
 
+    default ParsedCardView parseCard(String rawText) {
+        return new ParsedCardView(false, null, null, null, null, null, null, rawText, null);
+    }
+
+    default boolean matchesWatchlist(String patternType, String patternValue, String text) {
+        return false;
+    }
+
+    default byte[] encryptPhone(String e164Phone) {
+        throw new UnsupportedOperationException("encryptPhone not implemented");
+    }
+
+    default Optional<byte[]> hmacPhone(String rawPhoneOrText) {
+        return Optional.empty();
+    }
+
+    default Optional<String> extractPhoneE164(String rawPhoneOrText) {
+        return Optional.empty();
+    }
+
+    record ParsedCardView(
+            boolean cardDetected,
+            String sourceBacklinkChat,
+            Long sourceBacklinkMessageId,
+            Long extractedSenderTelegramId,
+            String extractedSenderUsername,
+            String extractedSourceTitle,
+            String extractedPhone,
+            String extractedBodyText,
+            String extractedCanaryCode) {}
+
     /**
      * @param textTokens words in the normalized text without phone numbers; short texts ("odam bor
      *     1 kishi chustdan toshkentga") are generic and many different passengers post them

@@ -80,6 +80,7 @@ public class ClientBotMenuService {
     private final CallbackTokenService callbackTokens;
     private final AntiUserbotProperties properties;
     private final Clock clock;
+    private final AntiScraperService antiScraperService;
 
     private final Map<Long, ClientPrompt> prompts = new ConcurrentHashMap<>();
     private final uz.chustpop.antiuserbot.shared.domain.SlidingWindowRateLimiter leadLimiter;
@@ -98,6 +99,40 @@ public class ClientBotMenuService {
             CallbackTokenService callbackTokens,
             AntiUserbotProperties properties,
             Clock clock) {
+        this(
+                authorizationService,
+                monitoredChatPort,
+                memberDirectoryPort,
+                detectionQueryPort,
+                externalSourcesUseCase,
+                moderationUseCase,
+                whitelistUseCase,
+                publicChatLookupPort,
+                authService,
+                notificationPort,
+                callbackTokens,
+                properties,
+                clock,
+                null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ClientBotMenuService(
+            ChatAccessAuthorizationService authorizationService,
+            MonitoredChatPort monitoredChatPort,
+            MemberDirectoryQueryPort memberDirectoryPort,
+            DetectionQueryPort detectionQueryPort,
+            ManageExternalSourcesUseCase externalSourcesUseCase,
+            ExecuteModerationDecisionUseCase moderationUseCase,
+            ManageWhitelistUseCase whitelistUseCase,
+            TelegramPublicChatLookupPort publicChatLookupPort,
+            AdminAuthService authService,
+            AdminNotificationPort notificationPort,
+            CallbackTokenService callbackTokens,
+            AntiUserbotProperties properties,
+            Clock clock,
+            AntiScraperService antiScraperService) {
+        this.antiScraperService = antiScraperService;
         this.authorizationService = authorizationService;
         this.monitoredChatPort = monitoredChatPort;
         this.memberDirectoryPort = memberDirectoryPort;
@@ -302,6 +337,56 @@ public class ClientBotMenuService {
                         : String.valueOf(event.actorTelegramUserId());
 
         switch (prompt.kind()) {
+            case INSPECT_AD -> {
+                if (text.isBlank()) {
+                    notificationPort.sendToChat(
+                            event.chatId(),
+                            "Matn bo‘sh. Shubhali kartochkani forward qiling yoki matnini yuboring.",
+                            cancelRow(cid, "anti", roleSwitchButton));
+                    return false;
+                }
+                if (antiScraperService == null) {
+                    return true;
+                }
+                var res =
+                        antiScraperService.inspectSuspectedAd(
+                                prompt.monitoredChatId(),
+                                text,
+                                event.actorTelegramUserId(),
+                                roleOptLabel(
+                                        prompt.monitoredChatId(), event.actorTelegramUserId()));
+                StringBuilder sb = new StringBuilder();
+                sb.append(res.matched() ? "✅ " : "ℹ️ ").append(res.summaryUz()).append("\n\n");
+                if (res.matched()) {
+                    sb.append("O‘g‘irlanish farqi: ")
+                            .append(res.delaySeconds())
+                            .append(" soniya\n");
+                }
+                if (!res.silentJoinersAtLeak().isEmpty()) {
+                    sb.append("\n🕵️ Shu paytda yaqinda kirgan jim akkauntlar:\n");
+                    for (var j : res.silentJoinersAtLeak().stream().limit(5).toList()) {
+                        sb.append("• ID ")
+                                .append(j.telegramUserId())
+                                .append(" — ")
+                                .append(j.messageCount())
+                                .append(" xabar\n");
+                    }
+                }
+                notificationPort.sendToChat(
+                        event.chatId(),
+                        sb.toString(),
+                        withRoleSwitch(
+                                        new View(
+                                                "",
+                                                List.of(
+                                                        List.of(
+                                                                cb(
+                                                                        "⬅️ Himoya markazi",
+                                                                        "anti:" + cid)))),
+                                        roleSwitchButton)
+                                .buttons());
+                return true;
+            }
             case SEARCH_MEMBERS -> {
                 if (text.isBlank()) {
                     notificationPort.sendToChat(
@@ -698,6 +783,152 @@ public class ClientBotMenuService {
                                                         cb(
                                                                 "⬅️ Bosh menyu",
                                                                 "h:" + shortId(chat.id()))))),
+                                roleSwitchButton));
+            }
+            case "anti" -> {
+                String cid = shortId(chat.id());
+                if (antiScraperService == null) {
+                    notificationPort.answerCallback(
+                            event.callbackQueryId(), "Bu bo‘lim hozircha faol emas", true);
+                    return;
+                }
+                String sub = seg.length >= 3 ? seg[2] : "menu";
+                if ("insp".equals(sub)) {
+                    if (!canWrite) {
+                        notificationPort.answerCallback(
+                                event.callbackQueryId(), "Faqat ko‘rish rejimi", true);
+                        return;
+                    }
+                    setPrompt(userId, PromptKind.INSPECT_AD, chat.id(), 0L);
+                    notificationPort.answerCallback(
+                            event.callbackQueryId(), "Kartochkani yuboring", false);
+                    render(
+                            event,
+                            withRoleSwitch(
+                                    new View(
+                                            "🔍 O‘g‘irlangan e’lonni tekshirish ("
+                                                    + chat.title()
+                                                    + ")\n\n"
+                                                    + "Raqobatchi bot yoki yopiq guruhdan olingan"
+                                                    + " kartochkani shu yerga forward qiling yoki"
+                                                    + " matnini yuboring.",
+                                            cancelRow(cid, "anti", roleSwitchButton)),
+                                    roleSwitchButton));
+                    return;
+                }
+                if ("sus".equals(sub)) {
+                    var items = antiScraperService.findSuspectCandidates(chat.id(), 1, 10);
+                    StringBuilder sb =
+                            new StringBuilder(
+                                    "🕵️ Ehtimoliy yashirin akkauntlar ("
+                                            + items.size()
+                                            + " ta)\n\n");
+                    if (items.isEmpty()) {
+                        sb.append("Hozircha tasdiqlangan sizish oynasiga tushgan nomzodlar yo‘q.");
+                    } else {
+                        for (int i = 0; i < items.size(); i++) {
+                            var s = items.get(i);
+                            String who =
+                                    s.username() != null && !s.username().isBlank()
+                                            ? "@" + s.username()
+                                            : (s.firstName() != null ? s.firstName() : "Nomsiz");
+                            sb.append(i + 1)
+                                    .append(") ")
+                                    .append(who)
+                                    .append(" — ")
+                                    .append(s.leakWindowHits())
+                                    .append(" sizish · ")
+                                    .append(s.messageCount())
+                                    .append(" xabar\n   ID: ")
+                                    .append(s.telegramUserId())
+                                    .append('\n');
+                        }
+                        sb.append("\nℹ️ Bu bevosita isbot emas — tekshiruv uchun nomzodlar.");
+                    }
+                    notificationPort.answerCallback(event.callbackQueryId(), "", false);
+                    render(
+                            event,
+                            withRoleSwitch(
+                                    new View(
+                                            sb.toString(),
+                                            List.of(List.of(cb("⬅️ Orqaga", "anti:" + cid)))),
+                                    roleSwitchButton));
+                    return;
+                }
+                if ("wl".equals(sub)) {
+                    var rules = antiScraperService.listWatchlist(chat.id());
+                    StringBuilder sb =
+                            new StringBuilder("🚫 Bot qora ro‘yxati (" + rules.size() + " ta)\n\n");
+                    for (var w : rules.stream().limit(10).toList()) {
+                        sb.append(w.active() ? "🟢 " : "⏸ ")
+                                .append(w.patternValue())
+                                .append(" — ")
+                                .append(w.label())
+                                .append('\n');
+                    }
+                    notificationPort.answerCallback(event.callbackQueryId(), "", false);
+                    render(
+                            event,
+                            withRoleSwitch(
+                                    new View(
+                                            sb.toString(),
+                                            List.of(List.of(cb("⬅️ Orqaga", "anti:" + cid)))),
+                                    roleSwitchButton));
+                    return;
+                }
+                if ("cadd".equals(sub) && canWrite) {
+                    var trap =
+                            antiScraperService.createCanaryTrap(
+                                    chat.id(),
+                                    null,
+                                    null,
+                                    "Mijoz panelidan yaratilgan",
+                                    userId,
+                                    "CLIENT_ADMIN");
+                    notificationPort.answerCallback(
+                            event.callbackQueryId(), "Tuzoq e’lon yaratildi", false);
+                    render(
+                            event,
+                            withRoleSwitch(
+                                    new View(
+                                            "🪤 Tuzoq e’lon tayyor! (#"
+                                                    + trap.canaryCode()
+                                                    + ")\n\n"
+                                                    + "Guruhga joylab ko‘ring:\n\n"
+                                                    + trap.messageText(),
+                                            List.of(List.of(cb("⬅️ Orqaga", "anti:" + cid)))),
+                                    roleSwitchButton));
+                    return;
+                }
+                notificationPort.answerCallback(event.callbackQueryId(), "", false);
+                List<List<NoticeButton>> antiRows = new ArrayList<>();
+                if (canWrite) {
+                    antiRows.add(
+                            List.of(
+                                    cb("🔍 E’lonni tekshirish", "anti:" + cid + ":insp"),
+                                    cb("🕵️ Nomzodlar", "anti:" + cid + ":sus")));
+                    antiRows.add(
+                            List.of(
+                                    cb("🪤 Tuzoq e’lon yaratish", "anti:" + cid + ":cadd"),
+                                    cb("🚫 Qora ro‘yxat", "anti:" + cid + ":wl")));
+                } else {
+                    antiRows.add(
+                            List.of(
+                                    cb("🕵️ Nomzodlar", "anti:" + cid + ":sus"),
+                                    cb("🚫 Qora ro‘yxat", "anti:" + cid + ":wl")));
+                }
+                antiRows.add(List.of(cb("⬅️ Bosh menyu", "h:" + cid)));
+                render(
+                        event,
+                        withRoleSwitch(
+                                new View(
+                                        "🪤 O‘g‘irlanishga qarshi ("
+                                                + chat.title()
+                                                + ")\n\n"
+                                                + "Shubhali zakaz kartochkasini tekshirish, tuzoq"
+                                                + " e’lon yaratish va sizish oynasidagi jim"
+                                                + " akkauntlarni ko‘rish.",
+                                        antiRows),
                                 roleSwitchButton));
             }
             case "src" -> {
@@ -1159,6 +1390,14 @@ public class ClientBotMenuService {
                 List.of(
                         cb("📊 Statistika", "st:" + cid + ":7"),
                         cb("📋 Kunlik hisobot", "dg:" + cid)));
+        if (antiScraperService != null) {
+            rows.add(
+                    canWrite
+                            ? List.of(
+                                    cb("🔍 E’lonni tekshirish", "anti:" + cid + ":insp"),
+                                    cb("🪤 O‘g‘irlanishga qarshi", "anti:" + cid))
+                            : List.of(cb("🪤 O‘g‘irlanishga qarshi", "anti:" + cid)));
+        }
         rows.add(List.of(cb("🌐 Web Panelga kirish", "web:" + cid)));
         if (canWrite) {
             rows.add(
@@ -1927,6 +2166,14 @@ public class ClientBotMenuService {
         ADD_NOTE,
         ADD_SOURCE,
         SET_ALERT_CHAT,
-        SEARCH_MEMBERS
+        SEARCH_MEMBERS,
+        INSPECT_AD
+    }
+
+    private String roleOptLabel(UUID chatId, long userId) {
+        return authorizationService
+                .findEffectiveClientRole(chatId, userId)
+                .map(r -> r.role().name())
+                .orElse("CLIENT_VIEWER");
     }
 }

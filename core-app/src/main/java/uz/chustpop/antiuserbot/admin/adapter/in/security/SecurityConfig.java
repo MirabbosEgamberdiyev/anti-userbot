@@ -89,7 +89,7 @@ public class SecurityConfig {
                                         .permitAll()
                                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/token")
                                         .permitAll()
-                                        .requestMatchers("/api/v1/audit-log/**")
+                                        .requestMatchers("/api/v1/audit-log/**", "/api/v1/owner/**")
                                         .hasRole("OWNER")
                                         .requestMatchers(HttpMethod.GET, "/api/v1/settings/**")
                                         .hasAnyRole("OWNER", "ADMIN", "VIEWER")

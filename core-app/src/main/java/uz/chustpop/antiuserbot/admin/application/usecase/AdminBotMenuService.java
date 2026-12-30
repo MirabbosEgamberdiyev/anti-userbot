@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -83,6 +84,7 @@ public class AdminBotMenuService {
     static final char MENU_SETTINGS = 'C';
     static final char MENU_HELP = 'H';
     static final char MENU_TENANTS = 'O';
+    static final char MENU_ANTISCRAPER = 'Z';
     static final char PUBLIC_INFO = 'I';
     static final char PROMPT_CANCEL = 'Q';
     static final char ROLE_SWITCH = 'V';
@@ -185,6 +187,7 @@ public class AdminBotMenuService {
     private final RecordAdminActionUseCase auditUseCase;
     private final AntiUserbotProperties properties;
     private final Clock clock;
+    private final AntiScraperService antiScraperService;
 
     private final Map<PromptKey, PendingPrompt> pendingPrompts = new ConcurrentHashMap<>();
     private final Map<Long, PreviewRole> previewRoles = new ConcurrentHashMap<>();
@@ -213,6 +216,58 @@ public class AdminBotMenuService {
             RecordAdminActionUseCase auditUseCase,
             AntiUserbotProperties properties,
             Clock clock) {
+        this(
+                notificationPort,
+                externalSourcesUseCase,
+                workerHeartbeatUseCase,
+                detectionQueryPort,
+                whitelistUseCase,
+                memberQueryPort,
+                groupControl,
+                monitoredGroupProvider,
+                monitoredChatPort,
+                clientRolesService,
+                settingsProvider,
+                publicChatLookupPort,
+                workerControlPort,
+                authService,
+                moderationUseCase,
+                moderationHistoryQueryPort,
+                detectionSettingsUseCase,
+                groupAccessPort,
+                callbackTokens,
+                auditUseCase,
+                properties,
+                clock,
+                null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AdminBotMenuService(
+            AdminNotificationPort notificationPort,
+            ManageExternalSourcesUseCase externalSourcesUseCase,
+            MonitorWorkerHeartbeatUseCase workerHeartbeatUseCase,
+            DetectionQueryPort detectionQueryPort,
+            ManageWhitelistUseCase whitelistUseCase,
+            MemberQueryPort memberQueryPort,
+            MonitoredGroupControlService groupControl,
+            MonitoredGroupProvider monitoredGroupProvider,
+            MonitoredChatPort monitoredChatPort,
+            ManageClientRolesService clientRolesService,
+            DetectionSettingsProvider settingsProvider,
+            TelegramPublicChatLookupPort publicChatLookupPort,
+            WorkerControlPort workerControlPort,
+            AdminAuthService authService,
+            ExecuteModerationDecisionUseCase moderationUseCase,
+            ModerationHistoryQueryPort moderationHistoryQueryPort,
+            ManageDetectionSettingsUseCase detectionSettingsUseCase,
+            GroupAccessPort groupAccessPort,
+            CallbackTokenService callbackTokens,
+            RecordAdminActionUseCase auditUseCase,
+            AntiUserbotProperties properties,
+            Clock clock,
+            AntiScraperService antiScraperService) {
+        this.antiScraperService = antiScraperService;
         this.notificationPort = notificationPort;
         this.externalSourcesUseCase = externalSourcesUseCase;
         this.workerHeartbeatUseCase = workerHeartbeatUseCase;
@@ -533,6 +588,10 @@ public class AdminBotMenuService {
                 handleTenantsMenu(event, cb.payload());
                 yield true;
             }
+            case MENU_ANTISCRAPER -> {
+                handleAntiScraperMenu(event, cb.payload());
+                yield true;
+            }
             case PROMPT_CANCEL -> {
                 clearPrompt(event.chatId(), event.fromTelegramUserId());
                 notificationPort.answerCallback(event.callbackQueryId(), "Bekor qilindi", false);
@@ -543,6 +602,8 @@ public class AdminBotMenuService {
                             case "whitelist" -> buildWhitelistView(0);
                             case "tdlib" -> buildTdlibView();
                             case "tenants" -> buildTenantsListView(0);
+                            case "antiscraper" ->
+                                    buildAntiScraperHubView(event.fromTelegramUserId());
                             default -> buildAdminHubView(event.fromTelegramUserId());
                         };
                 renderEdited(event, parent);
@@ -583,6 +644,9 @@ public class AdminBotMenuService {
                     case TDLIB_PASSWORD -> handleTdlibSecretInput(event, text, false);
                     case TENANT_ADD_CLIENT ->
                             handleTenantAddClientInput(event, prompt.context(), text);
+                    case INSPECT_AD -> handleInspectAdInput(event, text);
+                    case CANARY_CREATE -> handleCanaryCreateInput(event, text);
+                    case WATCHLIST_ADD -> handleWatchlistAddInput(event, text);
                 };
         if (completed) {
             pendingPrompts.remove(key);
@@ -676,6 +740,12 @@ public class AdminBotMenuService {
                 List.of(
                         cb("🚨 Shubhali a'zolar", MENU_SUSPECTS, "list:ALL:0"),
                         cb("📊 Statistika", MENU_STATS, "stats:7")));
+        if (antiScraperService != null) {
+            buttons.add(
+                    List.of(
+                            cb("🔍 E’lonni tekshirish", MENU_ANTISCRAPER, "insp"),
+                            cb("🪤 O‘g‘irlanishga qarshi", MENU_ANTISCRAPER, "menu")));
+        }
         buttons.add(
                 List.of(
                         cb("📋 Kunlik hisobot", MENU_STATS, "digest"),
@@ -1079,14 +1149,22 @@ public class AdminBotMenuService {
                         .append("\n   ID: ")
                         .append(src.telegramChatId())
                         .append(" · ")
-                        .append(src.sourceType())
+                        .append(chatTypeUz(src.sourceType()))
                         .append('\n');
 
-                String label = truncateLabel(src.title(), 18);
+                String label = truncateLabel(src.title(), 24);
                 rows.add(
                         List.of(
-                                cb((active ? "⏸ " : "▶️ ") + label, MENU_SOURCES, "tog:" + shortId),
-                                cb("🗑 O'chirish", MENU_SOURCES, "del:" + shortId)));
+                                cb(
+                                        (active ? "⏸ To‘xtatish: " : "▶️ Yoqish: ") + label,
+                                        MENU_SOURCES,
+                                        "tog:" + shortId)));
+                rows.add(
+                        List.of(
+                                cb(
+                                        "🗑 O‘chirish (#" + (i + 1) + ")",
+                                        MENU_SOURCES,
+                                        "del:" + shortId)));
             }
         }
 
@@ -1235,15 +1313,15 @@ public class AdminBotMenuService {
                                 MENU_SUSPECTS,
                                 "list:ALL:0"),
                         cb(
-                                markActive("🔴 CRIT", "CRITICAL".equalsIgnoreCase(levelKey)),
+                                markActive("🔴 Juda", "CRITICAL".equalsIgnoreCase(levelKey)),
                                 MENU_SUSPECTS,
                                 "list:CRITICAL:0"),
                         cb(
-                                markActive("🟠 HIGH", "HIGH".equalsIgnoreCase(levelKey)),
+                                markActive("🟠 Yuqori", "HIGH".equalsIgnoreCase(levelKey)),
                                 MENU_SUSPECTS,
                                 "list:HIGH:0"),
                         cb(
-                                markActive("🔵 MED", "MEDIUM".equalsIgnoreCase(levelKey)),
+                                markActive("🔵 O‘rtacha", "MEDIUM".equalsIgnoreCase(levelKey)),
                                 MENU_SUSPECTS,
                                 "list:MEDIUM:0")));
 
@@ -1264,13 +1342,13 @@ public class AdminBotMenuService {
                         .append(") ")
                         .append(riskBadge(m.riskLevel()))
                         .append(" ")
-                        .append(m.riskLevel())
+                        .append(riskShortLabelUz(m.riskLevel()))
                         .append(" (")
                         .append(m.riskScore())
                         .append(") · ")
                         .append(who)
                         .append(" [")
-                        .append(m.membershipStatus())
+                        .append(memberStatusUz(m.membershipStatus()))
                         .append("]\n   ID: ")
                         .append(m.telegramUserId())
                         .append(" · ")
@@ -1352,7 +1430,7 @@ public class AdminBotMenuService {
         sb.append("📷 Profil rasmi: ")
                 .append(photoText)
                 .append(" | Holat: ")
-                .append(m.membershipStatus())
+                .append(memberStatusUz(m.membershipStatus()))
                 .append('\n');
         if (m.joinedAt() != null) {
             sb.append("📅 Qo'shilgan: ").append(SHORT_DT.format(m.joinedAt())).append('\n');
@@ -1648,8 +1726,12 @@ public class AdminBotMenuService {
             body =
                     "🔌 Tashqi manbalarni kuzatish xizmati\n\n"
                             + "Tashqi manbalarni kuzatish xizmati hozircha o‘chirilgan.\n"
-                            + "Boshqa guruhlarga ko‘chirilgan e’lonlarni aniqlash uchun uni yoqish"
-                            + " kerak.\n"
+                            + "Boshqa guruhlarga ko‘chirilgan e’lonlarni avtomatik ushlash uchun"
+                            + " qo‘llanmaga muvofiq alohida kuzatuvchi akkaunt ulanadi.\n\n"
+                            + "✅ Hozir ham to‘liq ishlayotgan vositalar:\n"
+                            + "• 🔍 E’lonni tekshirish (forward qilingan kartochka)\n"
+                            + "• 🪤 Tuzoq e’lonlar\n"
+                            + "• 🚫 Bot qora ro‘yxati\n\n"
                             + "Faol manbalar: "
                             + externalSourcesUseCase.listActive().size()
                             + " ta";
@@ -2163,12 +2245,12 @@ public class AdminBotMenuService {
                 String sid = c.id().toString().substring(0, 8);
                 String badge =
                         switch (c.status()) {
-                            case ACTIVE -> "✅ ACTIVE";
-                            case WAITING_ADMIN -> "⏳ WAITING_ADMIN";
-                            case PENDING_APPROVAL -> "📥 PENDING_APPROVAL";
-                            case PAUSED -> "⏸ PAUSED";
-                            case REJECTED -> "❌ REJECTED";
-                            case UNLINKED -> "🔌 UNLINKED";
+                            case ACTIVE -> "✅ Faol";
+                            case WAITING_ADMIN -> "⏳ Admin kutilmoqda";
+                            case PENDING_APPROVAL -> "📥 Tasdiq kutilmoqda";
+                            case PAUSED -> "⏸ To‘xtatilgan";
+                            case REJECTED -> "❌ Rad etilgan";
+                            case UNLINKED -> "🔌 Uzilgan";
                         };
                 sb.append("• [")
                         .append(badge)
@@ -2177,18 +2259,19 @@ public class AdminBotMenuService {
                         .append(" (")
                         .append(c.telegramChatId())
                         .append(")\n");
-                List<NoticeButton> row = new ArrayList<>();
+                String label = truncateLabel(c.title(), 26);
                 if (c.status() == MonitoredChatStatus.WAITING_ADMIN) {
-                    row.add(cb("🔄 " + truncateLabel(c.title(), 14), MENU_GROUP, "chk:" + sid));
+                    rows.add(List.of(cb("🔄 Tekshirish: " + label, MENU_GROUP, "chk:" + sid)));
                 } else {
-                    row.add(
-                            cb(
-                                    (c.isActive() ? "⏸ " : "▶️ ") + truncateLabel(c.title(), 14),
-                                    MENU_TENANTS,
-                                    "tog:" + sid));
+                    rows.add(
+                            List.of(
+                                    cb(
+                                            (c.isActive() ? "⏸ To‘xtatish: " : "▶️ Yoqish: ")
+                                                    + label,
+                                            MENU_TENANTS,
+                                            "tog:" + sid)));
                 }
-                row.add(cb("👤 Mijozlar", MENU_TENANTS, "cl:" + sid));
-                rows.add(row);
+                rows.add(List.of(cb("👤 Mijozlar: " + label, MENU_TENANTS, "cl:" + sid)));
             }
         }
         if (totalPages > 1) {
@@ -2792,6 +2875,552 @@ public class AdminBotMenuService {
         };
     }
 
+    private static String riskShortLabelUz(String level) {
+        if (level == null) {
+            return "Noma’lum";
+        }
+        return switch (level.toUpperCase(Locale.ROOT)) {
+            case "CRITICAL" -> "Juda yuqori";
+            case "HIGH" -> "Yuqori";
+            case "MEDIUM" -> "O‘rtacha";
+            case "LOW" -> "Past";
+            default -> level;
+        };
+    }
+
+    private static String memberStatusUz(String status) {
+        if (status == null) {
+            return "Noma’lum";
+        }
+        return switch (status.toUpperCase(Locale.ROOT)) {
+            case "MEMBER" -> "Faol";
+            case "ADMIN", "CREATOR" -> "Admin";
+            case "LEFT" -> "Chiqib ketgan";
+            case "KICKED" -> "Bloklangan";
+            case "RESTRICTED" -> "Cheklangan";
+            case "UNKNOWN" -> "Noma’lum";
+            default -> status;
+        };
+    }
+
+    private static String chatTypeUz(String chatType) {
+        if (chatType == null) {
+            return "Guruh";
+        }
+        return switch (chatType.toUpperCase(Locale.ROOT)) {
+            case "SUPERGROUP" -> "Superguruh";
+            case "CHANNEL" -> "Kanal";
+            case "GROUP" -> "Guruh";
+            default -> chatType;
+        };
+    }
+
+    // =========================================================================
+    // Anti-Scraper Menu (Canaries, Forward Check, Leak Suspects, Watchlist)
+    // =========================================================================
+
+    private void handleAntiScraperMenu(TelegramCallbackReceivedEvent event, String payload) {
+        if (antiScraperService == null) {
+            notificationPort.answerCallback(
+                    event.callbackQueryId(), "Bu bo‘lim hozircha faol emas", true);
+            return;
+        }
+        long actorId = event.fromTelegramUserId();
+        boolean isOwner = isRealOwner(actorId) && previewRole(actorId) == PreviewRole.OWNER;
+        String p = payload != null ? payload : "menu";
+        UUID activeChatId = resolvePrimaryActiveChatId();
+
+        if ("insp".equals(p)) {
+            setPrompt(event.chatId(), actorId, PromptKind.INSPECT_AD);
+            notificationPort.answerCallback(event.callbackQueryId(), "Kartochkani yuboring", false);
+            renderEdited(
+                    event,
+                    new View(
+                            "🔍 O‘g‘irlangan e’lonni tekshirish\n\n"
+                                    + "Shubhali zakaz kartochkasini (masalan, raqobatchi bot yoki"
+                                    + " yopiq guruhdan) shu chatga FORWARD qiling yoki matnini"
+                                    + " yuboring.\n\n"
+                                    + "Tizim asl xabar havolasi, tuzoq kodi, telefon yoki matn"
+                                    + " o‘xshashligi bo‘yicha 1 soniyada tekshiradi.",
+                            List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "antiscraper")))));
+            return;
+        }
+        if ("cadd".equals(p)) {
+            setPrompt(event.chatId(), actorId, PromptKind.CANARY_CREATE);
+            notificationPort.answerCallback(
+                    event.callbackQueryId(), "Tuzoq e’lon matnini yuboring", false);
+            renderEdited(
+                    event,
+                    new View(
+                            "🪤 Yangi tuzoq e’lon yaratish\n\n"
+                                    + "Real ko‘rinishdagi yo‘lovchi e’loni matnini yuboring"
+                                    + " (ixtiyoriy oxiriga test SIM telefon raqamini qo‘shishingiz"
+                                    + " mumkin).\n"
+                                    + "Yoki tayyor matn uchun oddiygina: standart deb yozing.\n\n"
+                                    + "Telefon raqami shifrlangan holda saqlanadi.",
+                            List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "antiscraper")))));
+            return;
+        }
+        if (p.startsWith("cexp:") && activeChatId != null) {
+            String prefix = p.substring(5).toLowerCase(Locale.ROOT);
+            antiScraperService.listCanaryTraps(activeChatId, 50).stream()
+                    .filter(t -> t.id().toString().startsWith(prefix))
+                    .findFirst()
+                    .ifPresent(
+                            t ->
+                                    antiScraperService.expireCanaryTrap(
+                                            activeChatId,
+                                            t.id(),
+                                            actorId,
+                                            isOwner ? "OWNER" : "ADMIN"));
+            notificationPort.answerCallback(
+                    event.callbackQueryId(), "Tuzoq muddati tugatildi", false);
+            renderEdited(event, buildCanaryListView(activeChatId));
+            return;
+        }
+        if ("can".equals(p)) {
+            notificationPort.answerCallback(event.callbackQueryId(), "", false);
+            renderEdited(event, buildCanaryListView(activeChatId));
+            return;
+        }
+        if ("sus".equals(p)) {
+            notificationPort.answerCallback(event.callbackQueryId(), "", false);
+            renderEdited(event, buildLeakSuspectsView(activeChatId));
+            return;
+        }
+        if ("wadd".equals(p)) {
+            setPrompt(event.chatId(), actorId, PromptKind.WATCHLIST_ADD);
+            notificationPort.answerCallback(event.callbackQueryId(), "Qoidani yuboring", false);
+            renderEdited(
+                    event,
+                    new View(
+                            "🚫 Bot qora ro‘yxatiga qo‘shish\n\n"
+                                    + "@bot_nomi yoki kalit iborani yuboring:\n"
+                                    + "• @misol_taxibot\n"
+                                    + "• vip zakaz guruh",
+                            List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "antiscraper")))));
+            return;
+        }
+        if (p.startsWith("wtog:") && activeChatId != null) {
+            String prefix = p.substring(5).toLowerCase(Locale.ROOT);
+            antiScraperService.listWatchlist(activeChatId).stream()
+                    .filter(w -> w.id().toString().startsWith(prefix))
+                    .findFirst()
+                    .ifPresent(
+                            w -> {
+                                try {
+                                    antiScraperService.toggleWatchlistPattern(
+                                            w.id(),
+                                            isOwner ? null : activeChatId,
+                                            !w.active(),
+                                            actorId,
+                                            isOwner ? "OWNER" : "ADMIN");
+                                    notificationPort.answerCallback(
+                                            event.callbackQueryId(),
+                                            w.active() ? "To‘xtatildi" : "Yoqildi",
+                                            false);
+                                } catch (IllegalArgumentException ex) {
+                                    notificationPort.answerCallback(
+                                            event.callbackQueryId(), ex.getMessage(), true);
+                                }
+                            });
+            renderEdited(event, buildWatchlistView(activeChatId));
+            return;
+        }
+        if (p.startsWith("wdel:") && activeChatId != null) {
+            String prefix = p.substring(5).toLowerCase(Locale.ROOT);
+            antiScraperService.listWatchlist(activeChatId).stream()
+                    .filter(w -> w.id().toString().startsWith(prefix))
+                    .findFirst()
+                    .ifPresent(
+                            w -> {
+                                try {
+                                    antiScraperService.deleteWatchlistPattern(
+                                            w.id(),
+                                            isOwner ? null : activeChatId,
+                                            actorId,
+                                            isOwner ? "OWNER" : "ADMIN");
+                                    notificationPort.answerCallback(
+                                            event.callbackQueryId(), "O‘chirildi", false);
+                                } catch (IllegalArgumentException ex) {
+                                    notificationPort.answerCallback(
+                                            event.callbackQueryId(), ex.getMessage(), true);
+                                }
+                            });
+            renderEdited(event, buildWatchlistView(activeChatId));
+            return;
+        }
+        if ("wl".equals(p)) {
+            notificationPort.answerCallback(event.callbackQueryId(), "", false);
+            renderEdited(event, buildWatchlistView(activeChatId));
+            return;
+        }
+        if ("xg".equals(p)) {
+            if (!isOwner) {
+                notificationPort.answerCallback(
+                        event.callbackQueryId(), "Bu bo‘lim faqat platforma egasi uchun.", true);
+                return;
+            }
+            notificationPort.answerCallback(event.callbackQueryId(), "", false);
+            renderEdited(event, buildCrossGroupView());
+            return;
+        }
+        notificationPort.answerCallback(event.callbackQueryId(), "", false);
+        renderEdited(event, buildAntiScraperHubView(actorId));
+    }
+
+    private View buildAntiScraperHubView(long actorId) {
+        UUID chatId = resolvePrimaryActiveChatId();
+        boolean isOwner = isRealOwner(actorId) && previewRole(actorId) == PreviewRole.OWNER;
+        int canaries =
+                (chatId != null && antiScraperService != null)
+                        ? (int)
+                                antiScraperService.listCanaryTraps(chatId, 50).stream()
+                                        .filter(t -> "ACTIVE".equals(t.status()))
+                                        .count()
+                        : 0;
+        int watchlist =
+                (chatId != null && antiScraperService != null)
+                        ? (int)
+                                antiScraperService.listWatchlist(chatId).stream()
+                                        .filter(
+                                                uz.chustpop.antiuserbot.admin.domain
+                                                                .ScraperWatchlistPattern
+                                                        ::active)
+                                        .count()
+                        : 0;
+        String text =
+                "🪤 O‘g‘irlanishga qarshi himoya markazi\n\n"
+                        + "• Faol tuzoq e’lonlar: "
+                        + canaries
+                        + " ta\n"
+                        + "• Faol qora ro‘yxat qoidalari: "
+                        + watchlist
+                        + " ta\n\n"
+                        + "ℹ️ Telegram xabarni kim o‘qiganini bermaydi. Shuning uchun bu vositalar"
+                        + " aniq dalil (havola, tuzoq, sizish kesishmasi va bot reklamasi) orqali"
+                        + " yashirin akkauntlarni aniqlashga yordam beradi.";
+        List<List<NoticeButton>> rows = new ArrayList<>();
+        rows.add(
+                List.of(
+                        cb("🔍 E’lonni tekshirish", MENU_ANTISCRAPER, "insp"),
+                        cb("🪤 Tuzoq e’lonlar", MENU_ANTISCRAPER, "can")));
+        rows.add(
+                List.of(
+                        cb("🕵️ Ehtimoliy nomzodlar", MENU_ANTISCRAPER, "sus"),
+                        cb("🚫 Bot qora ro‘yxati", MENU_ANTISCRAPER, "wl")));
+        if (isOwner) {
+            rows.add(List.of(cb("🔗 Guruhlararo kesishma", MENU_ANTISCRAPER, "xg")));
+        }
+        rows.add(navFooter(MENU_ANTISCRAPER, "menu"));
+        return new View(text, rows);
+    }
+
+    private View buildCanaryListView(UUID chatId) {
+        if (chatId == null) {
+            return new View(
+                    "🪤 Avval kamida bitta faol guruh ulang.",
+                    List.of(List.of(cb("⬅️ Orqaga", MENU_ANTISCRAPER, "menu"))));
+        }
+        var traps = antiScraperService.listCanaryTraps(chatId, 10);
+        StringBuilder sb = new StringBuilder("🪤 Tuzoq e’lonlar (" + traps.size() + " ta)\n\n");
+        List<List<NoticeButton>> rows = new ArrayList<>();
+        rows.add(List.of(cb("➕ Yangi tuzoq e’lon", MENU_ANTISCRAPER, "cadd")));
+        if (traps.isEmpty()) {
+            sb.append("Hozircha tuzoq e’lon yaratilmagan.");
+        } else {
+            for (var t : traps) {
+                String st =
+                        switch (t.status()) {
+                            case "TRIGGERED" -> "🔴 Ushlangan";
+                            case "EXPIRED" -> "⚪ Tugagan";
+                            default -> "🟢 Faol";
+                        };
+                sb.append("• #").append(t.canaryCode()).append(" — ").append(st);
+                if (t.leakDelaySeconds() != null) {
+                    sb.append(" (").append(t.leakDelaySeconds()).append(" soniyada)");
+                }
+                sb.append('\n');
+                if ("ACTIVE".equals(t.status())) {
+                    String sid = t.id().toString().substring(0, 8);
+                    rows.add(
+                            List.of(
+                                    cb(
+                                            "⌛ Tugatish: #" + t.canaryCode(),
+                                            MENU_ANTISCRAPER,
+                                            "cexp:" + sid)));
+                }
+            }
+        }
+        rows.add(List.of(cb("⬅️ Orqaga", MENU_ANTISCRAPER, "menu")));
+        return new View(sb.toString(), rows);
+    }
+
+    private View buildLeakSuspectsView(UUID chatId) {
+        if (chatId == null) {
+            return new View(
+                    "🕵️ Avval kamida bitta faol guruh ulang.",
+                    List.of(List.of(cb("⬅️ Orqaga", MENU_ANTISCRAPER, "menu"))));
+        }
+        var items = antiScraperService.findSuspectCandidates(chatId, 1, 10);
+        StringBuilder sb =
+                new StringBuilder(
+                        "🕵️ Ehtimoliy yashirin akkauntlar (" + items.size() + " ta)\n\n");
+        if (items.isEmpty()) {
+            sb.append(
+                    "Hozircha tasdiqlangan sizish oynasiga tushgan nomzodlar yo‘q.\n"
+                            + "Shubhali kartochkani \"🔍 E’lonni tekshirish\" orqali yuboring.");
+        } else {
+            for (int i = 0; i < items.size(); i++) {
+                var s = items.get(i);
+                String who =
+                        s.username() != null && !s.username().isBlank()
+                                ? "@" + s.username()
+                                : (s.firstName() != null ? s.firstName() : "Nomsiz");
+                sb.append(i + 1)
+                        .append(") ")
+                        .append(who)
+                        .append(" — ")
+                        .append(s.leakWindowHits())
+                        .append(" ta sizish · ")
+                        .append(s.messageCount())
+                        .append(" xabar\n   ID: ")
+                        .append(s.telegramUserId())
+                        .append('\n');
+            }
+            sb.append(
+                    "\nℹ️ Bu bevosita isbot emas — tasdiqlangan sizish paytida yaqinda kirgan va"
+                            + " deyarli yozmagan akkauntlar tekshiruv uchun ko‘rsatildi.");
+        }
+        return new View(
+                sb.toString(),
+                List.of(
+                        List.of(cb("🔍 E’lonni tekshirish", MENU_ANTISCRAPER, "insp")),
+                        List.of(cb("⬅️ Orqaga", MENU_ANTISCRAPER, "menu"))));
+    }
+
+    private View buildWatchlistView(UUID chatId) {
+        if (chatId == null) {
+            return new View(
+                    "🚫 Avval kamida bitta faol guruh ulang.",
+                    List.of(List.of(cb("⬅️ Orqaga", MENU_ANTISCRAPER, "menu"))));
+        }
+        var items = antiScraperService.listWatchlist(chatId);
+        StringBuilder sb =
+                new StringBuilder("🚫 Bot va reklama qora ro‘yxati (" + items.size() + " ta)\n\n");
+        List<List<NoticeButton>> rows = new ArrayList<>();
+        rows.add(List.of(cb("➕ Qoida qo‘shish", MENU_ANTISCRAPER, "wadd")));
+        for (var w : items.stream().limit(8).toList()) {
+            String sid = w.id().toString().substring(0, 8);
+            sb.append(w.active() ? "🟢 " : "⏸ ")
+                    .append(w.patternValue())
+                    .append(" — ")
+                    .append(w.label())
+                    .append('\n');
+            String shortVal = truncateLabel(w.patternValue(), 18);
+            rows.add(
+                    List.of(
+                            cb(
+                                    (w.active() ? "⏸ " : "▶️ ") + shortVal,
+                                    MENU_ANTISCRAPER,
+                                    "wtog:" + sid),
+                            cb("🗑 O‘chirish", MENU_ANTISCRAPER, "wdel:" + sid)));
+        }
+        rows.add(List.of(cb("⬅️ Orqaga", MENU_ANTISCRAPER, "menu")));
+        return new View(sb.toString(), rows);
+    }
+
+    private View buildCrossGroupView() {
+        if (monitoredChatPort == null) {
+            return new View(
+                    "🔗 Bu bo‘lim hozircha mavjud emas.",
+                    List.of(List.of(cb("⬅️ Orqaga", MENU_ANTISCRAPER, "menu"))));
+        }
+        List<UUID> activeIds =
+                monitoredChatPort.listByStatus(MonitoredChatStatus.ACTIVE).stream()
+                        .map(MonitoredChat::id)
+                        .toList();
+        if (activeIds.size() < 2) {
+            return new View(
+                    "🔗 Guruhlararo kesishma\n\n"
+                            + "Kesishma tahlili uchun kamida 2 ta faol guruh/kanal kerak.\n"
+                            + "Hozir faol: "
+                            + activeIds.size()
+                            + " ta.",
+                    List.of(List.of(cb("⬅️ Orqaga", MENU_ANTISCRAPER, "menu"))));
+        }
+        var items = antiScraperService.findCrossGroupSuspects(activeIds, 10);
+        StringBuilder sb =
+                new StringBuilder("🔗 Guruhlararo jim akkauntlar (" + items.size() + " ta)\n\n");
+        if (items.isEmpty()) {
+            sb.append("2 va undan ortiq faol guruhda bir vaqtda jim o‘tirgan akkaunt topilmadi.");
+        } else {
+            for (int i = 0; i < items.size(); i++) {
+                var s = items.get(i);
+                String who =
+                        s.username() != null && !s.username().isBlank()
+                                ? "@" + s.username()
+                                : (s.firstName() != null ? s.firstName() : "Nomsiz");
+                sb.append(i + 1)
+                        .append(") ")
+                        .append(who)
+                        .append(" — ")
+                        .append(s.sharedChatCount())
+                        .append(" ta guruhda (0 xabar)\n   ID: ")
+                        .append(s.telegramUserId())
+                        .append('\n');
+            }
+            sb.append(
+                    "\nℹ️ Bu bevosita isbot emas — bir nechta guruhda hech qachon yozmaydigan"
+                            + " akkauntlar tekshiruv uchun ko‘rsatildi.");
+        }
+        return new View(sb.toString(), List.of(List.of(cb("⬅️ Orqaga", MENU_ANTISCRAPER, "menu"))));
+    }
+
+    private boolean handleInspectAdInput(AdminChatCommandEvent event, String text) {
+        UUID chatId = resolvePrimaryActiveChatId();
+        if (chatId == null || antiScraperService == null) {
+            notificationPort.sendToChat(event.chatId(), "Avval kamida bitta faol guruh ulang.");
+            return true;
+        }
+        if (text.isBlank()) {
+            notificationPort.sendToChat(
+                    event.chatId(),
+                    "Matn bo‘sh. Shubhali kartochkani yuboring.",
+                    List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "antiscraper"))));
+            return false;
+        }
+        boolean isOwner = isRealOwner(event.actorTelegramUserId());
+        var res =
+                antiScraperService.inspectSuspectedAd(
+                        chatId, text, event.actorTelegramUserId(), isOwner ? "OWNER" : "ADMIN");
+        StringBuilder sb = new StringBuilder();
+        sb.append(res.matched() ? "✅ " : "ℹ️ ").append(res.summaryUz()).append("\n\n");
+        if (res.originalTelegramMessageId() != null) {
+            sb.append("Asl xabar ID: #").append(res.originalTelegramMessageId()).append('\n');
+        }
+        if (res.originalAuthorUsername() != null || res.originalAuthorTelegramId() != null) {
+            sb.append("Muallif: ")
+                    .append(
+                            res.originalAuthorUsername() != null
+                                    ? "@" + res.originalAuthorUsername()
+                                    : res.originalAuthorDisplayName())
+                    .append(
+                            res.originalAuthorTelegramId() != null
+                                    ? " (ID: " + res.originalAuthorTelegramId() + ")"
+                                    : "")
+                    .append('\n');
+        }
+        if (res.matched()) {
+            sb.append("O‘g‘irlanish vaqti farqi: ").append(res.delaySeconds()).append(" soniya\n");
+        }
+        if (!res.silentJoinersAtLeak().isEmpty()) {
+            sb.append("\n🕵️ Shu paytda yaqinda kirgan jim akkauntlar:\n");
+            for (var j : res.silentJoinersAtLeak().stream().limit(5).toList()) {
+                sb.append("• ID ")
+                        .append(j.telegramUserId())
+                        .append(j.username() != null ? " (@" + j.username() + ")" : "")
+                        .append(" — ")
+                        .append(j.messageCount())
+                        .append(" xabar\n");
+            }
+        }
+        notificationPort.sendToChat(
+                event.chatId(),
+                sb.toString(),
+                List.of(List.of(cb("🪤 Himoya markazi", MENU_ANTISCRAPER, "menu"))));
+        return true;
+    }
+
+    private boolean handleCanaryCreateInput(AdminChatCommandEvent event, String text) {
+        UUID chatId = resolvePrimaryActiveChatId();
+        if (chatId == null || antiScraperService == null) {
+            notificationPort.sendToChat(event.chatId(), "Avval kamida bitta faol guruh ulang.");
+            return true;
+        }
+        String customBody = "standart".equalsIgnoreCase(text.trim()) ? null : text.trim();
+        String phone = null;
+        if (customBody != null) {
+            var matcher =
+                    java.util.regex.Pattern.compile(
+                                    "(\\+?998[\\s\\-()]*\\d{2}[\\s\\-()]*\\d{3}[\\s\\-()]*\\d{2}[\\s\\-()]*\\d{2})")
+                            .matcher(customBody);
+            if (matcher.find()) {
+                phone = matcher.group(1);
+                customBody = customBody.replace(phone, "").trim();
+            }
+        }
+        boolean isOwner = isRealOwner(event.actorTelegramUserId());
+        var trap =
+                antiScraperService.createCanaryTrap(
+                        chatId,
+                        customBody,
+                        phone,
+                        "Bot orqali yaratilgan",
+                        event.actorTelegramUserId(),
+                        isOwner ? "OWNER" : "ADMIN");
+        notificationPort.sendToChat(
+                event.chatId(),
+                "🪤 Tuzoq e’lon tayyor! (#"
+                        + trap.canaryCode()
+                        + ")\n\n"
+                        + "Quyidagi matnni guruhga joylang. Qayergadir sizib chiqsa, uni \"🔍"
+                        + " E’lonni tekshirish\" orqali yuboring:\n\n"
+                        + trap.messageText(),
+                List.of(List.of(cb("🪤 Tuzoq e’lonlar", MENU_ANTISCRAPER, "can"))));
+        return true;
+    }
+
+    private boolean handleWatchlistAddInput(AdminChatCommandEvent event, String text) {
+        UUID chatId = resolvePrimaryActiveChatId();
+        if (chatId == null || antiScraperService == null) {
+            notificationPort.sendToChat(event.chatId(), "Avval kamida bitta faol guruh ulang.");
+            return true;
+        }
+        String cleaned = text.trim();
+        if (cleaned.length() < 3) {
+            notificationPort.sendToChat(
+                    event.chatId(),
+                    "Kamida 3 ta belgi kiriting.",
+                    List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "antiscraper"))));
+            return false;
+        }
+        String type = cleaned.startsWith("@") ? "BOT_USERNAME" : "TEXT_PHRASE";
+        boolean isOwner = isRealOwner(event.actorTelegramUserId());
+        try {
+            var added =
+                    antiScraperService.addWatchlistPattern(
+                            isOwner ? null : chatId,
+                            type,
+                            cleaned,
+                            cleaned,
+                            type.equals("BOT_USERNAME") ? "HIGH" : "MEDIUM",
+                            event.actorTelegramUserId(),
+                            isOwner ? "OWNER" : "ADMIN");
+            notificationPort.sendToChat(
+                    event.chatId(),
+                    "✅ Qora ro‘yxatga qo‘shildi: " + added.patternValue(),
+                    List.of(List.of(cb("🚫 Bot qora ro‘yxati", MENU_ANTISCRAPER, "wl"))));
+            return true;
+        } catch (IllegalArgumentException ex) {
+            notificationPort.sendToChat(
+                    event.chatId(),
+                    ex.getMessage(),
+                    List.of(List.of(cb("❌ Bekor qilish", PROMPT_CANCEL, "antiscraper"))));
+            return false;
+        }
+    }
+
+    private UUID resolvePrimaryActiveChatId() {
+        if (monitoredChatPort == null) {
+            return null;
+        }
+        return monitoredChatPort.listByStatus(MonitoredChatStatus.ACTIVE).stream()
+                .map(MonitoredChat::id)
+                .findFirst()
+                .orElse(null);
+    }
+
     private static String markActive(String label, boolean active) {
         return active ? "• " + label + " •" : label;
     }
@@ -2840,6 +3469,9 @@ public class AdminBotMenuService {
         WHITELIST_REMOVE,
         TDLIB_CODE,
         TDLIB_PASSWORD,
-        TENANT_ADD_CLIENT
+        TENANT_ADD_CLIENT,
+        INSPECT_AD,
+        CANARY_CREATE,
+        WATCHLIST_ADD
     }
 }

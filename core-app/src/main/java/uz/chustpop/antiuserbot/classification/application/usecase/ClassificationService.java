@@ -18,11 +18,15 @@ import uz.chustpop.antiuserbot.classification.application.port.out.AdFingerprint
 import uz.chustpop.antiuserbot.classification.application.port.out.AdFingerprintRepository.NewAdFingerprint;
 import uz.chustpop.antiuserbot.classification.application.port.out.ClassificationMetrics;
 import uz.chustpop.antiuserbot.classification.application.port.out.PhoneCryptoPort;
+import uz.chustpop.antiuserbot.classification.domain.AdCardParser;
+import uz.chustpop.antiuserbot.classification.domain.AdCardParser.ParsedAdCard;
 import uz.chustpop.antiuserbot.classification.domain.ClassifierLexicon;
 import uz.chustpop.antiuserbot.classification.domain.ExtractedAdDetails;
 import uz.chustpop.antiuserbot.classification.domain.MessageClassifier;
 import uz.chustpop.antiuserbot.classification.domain.MessageType;
+import uz.chustpop.antiuserbot.classification.domain.PhoneExtractor;
 import uz.chustpop.antiuserbot.classification.domain.SimHash64;
+import uz.chustpop.antiuserbot.classification.domain.WatchlistTextMatcher;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
 import uz.chustpop.antiuserbot.shared.domain.MonitoredGroupProvider;
 import uz.chustpop.antiuserbot.shared.domain.PiiRedactor;
@@ -154,6 +158,44 @@ public class ClassificationService
     @Override
     public double simhashSimilarity(long left, long right) {
         return SimHash64.similarity(left, right);
+    }
+
+    @Override
+    public ParsedCardView parseCard(String rawText) {
+        ParsedAdCard card = AdCardParser.parse(rawText);
+        return new ParsedCardView(
+                card.cardDetected(),
+                card.sourceBacklinkChat(),
+                card.sourceBacklinkMessageId(),
+                card.extractedSenderTelegramId(),
+                card.extractedSenderUsername(),
+                card.extractedSourceTitle(),
+                card.extractedPhone(),
+                card.extractedBodyText(),
+                card.extractedCanaryCode());
+    }
+
+    @Override
+    public boolean matchesWatchlist(String patternType, String patternValue, String text) {
+        return WatchlistTextMatcher.matches(patternType, patternValue, text);
+    }
+
+    @Override
+    public byte[] encryptPhone(String e164Phone) {
+        return phoneCrypto.encrypt(e164Phone);
+    }
+
+    @Override
+    public Optional<byte[]> hmacPhone(String rawPhoneOrText) {
+        return extractPhoneE164(rawPhoneOrText).map(phoneCrypto::hmac);
+    }
+
+    @Override
+    public Optional<String> extractPhoneE164(String rawPhoneOrText) {
+        if (rawPhoneOrText == null || rawPhoneOrText.isBlank()) {
+            return Optional.empty();
+        }
+        return PhoneExtractor.extractE164(rawPhoneOrText);
     }
 
     /**

@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import uz.chustpop.antiuserbot.classification.application.port.in.AdFingerprintQueryPort;
 import uz.chustpop.antiuserbot.classification.application.port.in.AdFingerprintQueryPort.AdFingerprintCandidate;
 import uz.chustpop.antiuserbot.classification.application.port.in.ClassifyTextQueryPort;
+import uz.chustpop.antiuserbot.classification.application.port.in.ClassifyTextQueryPort.ParsedCardView;
 import uz.chustpop.antiuserbot.classification.application.port.in.ClassifyTextQueryPort.TextAnalysis;
 import uz.chustpop.antiuserbot.externalsource.application.port.in.IngestExternalMessageUseCase;
 import uz.chustpop.antiuserbot.externalsource.application.port.in.MatchLateGroupAdUseCase;
@@ -31,6 +32,8 @@ import uz.chustpop.antiuserbot.externalsource.application.port.out.LeakMatchRepo
 import uz.chustpop.antiuserbot.externalsource.domain.ExternalSource;
 import uz.chustpop.antiuserbot.externalsource.domain.ExternalSourceStatus;
 import uz.chustpop.antiuserbot.externalsource.domain.event.LeakDetectedEvent;
+import uz.chustpop.antiuserbot.monitoring.application.port.in.AntiScraperLookupPort;
+import uz.chustpop.antiuserbot.monitoring.application.port.in.AntiScraperLookupPort.GroupMessageRef;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberQueryPort;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberQueryPort.MemberSnapshot;
 import uz.chustpop.antiuserbot.shared.domain.DetectionSettingsProvider;
@@ -54,6 +57,7 @@ public class IngestExternalMessageService
     private final ClassifyTextQueryPort classifyTextQueryPort;
     private final AdFingerprintQueryPort fingerprintQueryPort;
     private final MemberQueryPort memberQueryPort;
+    private final AntiScraperLookupPort antiScraperLookupPort;
     private final DetectionSettingsProvider settingsProvider;
     private final ExternalSourceEventPublisher eventPublisher;
     private final ExternalSourceMetrics metrics;
@@ -67,6 +71,7 @@ public class IngestExternalMessageService
             ClassifyTextQueryPort classifyTextQueryPort,
             AdFingerprintQueryPort fingerprintQueryPort,
             MemberQueryPort memberQueryPort,
+            AntiScraperLookupPort antiScraperLookupPort,
             DetectionSettingsProvider settingsProvider,
             ExternalSourceEventPublisher eventPublisher,
             ExternalSourceMetrics metrics,
@@ -79,6 +84,7 @@ public class IngestExternalMessageService
         this.classifyTextQueryPort = classifyTextQueryPort;
         this.fingerprintQueryPort = fingerprintQueryPort;
         this.memberQueryPort = memberQueryPort;
+        this.antiScraperLookupPort = antiScraperLookupPort;
         this.settingsProvider = settingsProvider;
         this.eventPublisher = eventPublisher;
         this.metrics = metrics;
@@ -96,7 +102,26 @@ public class IngestExternalMessageService
         ExternalSource source = sourceOpt.get();
         Instant now = clock.instant();
         Instant publishedAt = command.publishedAt() != null ? command.publishedAt() : now;
-        TextAnalysis analysis = classifyTextQueryPort.analyzeWithoutPersisting(command.rawText());
+        ParsedCardView card = classifyTextQueryPort.parseCard(command.rawText());
+        String analysisInput =
+                card.cardDetected() && !card.extractedBodyText().isBlank()
+                        ? card.extractedBodyText()
+                        : command.rawText();
+        TextAnalysis analysis = classifyTextQueryPort.analyzeWithoutPersisting(analysisInput);
+        if (analysis.phoneHmac().isEmpty() && card.extractedPhone() != null) {
+            Optional<byte[]> cardPhoneHmac = classifyTextQueryPort.hmacPhone(card.extractedPhone());
+            if (cardPhoneHmac.isPresent()) {
+                analysis =
+                        new TextAnalysis(
+                                analysis.messageType(),
+                                analysis.maskedText(),
+                                analysis.route(),
+                                cardPhoneHmac,
+                                analysis.simhash(),
+                                analysis.normalizedTextHash(),
+                                analysis.textTokens());
+            }
+        }
 
         NewExternalMessage newMessage =
                 new NewExternalMessage(
@@ -131,6 +156,62 @@ public class IngestExternalMessageService
                 return new IngestResult(true, true, 0);
             }
         }
+
+        // Deterministic backlink match (e.g. t.me/<group>/<msg_id> inside @tezkor_taxibot cards).
+        // Triggers A3 CRITICAL even when the message text was shortened or the phone was masked.
+        if (card.sourceBacklinkMessageId() != null) {
+            Optional<GroupMessageRef> backlinkRef = findBacklinkMatch(card);
+            if (backlinkRef.isPresent()) {
+                GroupMessageRef ref = backlinkRef.get();
+                long delaySeconds =
+                        ref.sentAt() != null
+                                ? Math.max(
+                                        0L,
+                                        Duration.between(ref.sentAt(), publishedAt).getSeconds())
+                                : 0L;
+                AdFingerprintCandidate backlinkCandidate =
+                        new AdFingerprintCandidate(
+                                ref.groupMessageId(),
+                                ref.groupMessageId(),
+                                ref.memberId(),
+                                ref.authorTelegramUserId(),
+                                ref.route() != null ? ref.route() : "UNKNOWN",
+                                ref.phoneHmac(),
+                                ref.simhash() != null ? ref.simhash() : 0L,
+                                ref.normalizedTextHash(),
+                                ref.sentAt() != null ? ref.sentAt() : publishedAt,
+                                ref.sentAt() != null ? ref.sentAt() : publishedAt);
+                DetectionThresholds settings = settingsProvider.currentThresholds();
+                boolean phoneMatched =
+                        analysis.phoneHmac().isPresent()
+                                && ref.phoneHmac() != null
+                                && MessageDigest.isEqual(
+                                        analysis.phoneHmac().get(), ref.phoneHmac());
+                boolean routeMatched =
+                        !"UNKNOWN".equals(analysis.route())
+                                && ref.route() != null
+                                && analysis.route().equals(ref.route());
+                recordMatch(
+                        source,
+                        insertedMessageId.get(),
+                        command,
+                        backlinkCandidate,
+                        new MatchCheck(
+                                true,
+                                1.0,
+                                phoneMatched,
+                                routeMatched,
+                                delaySeconds,
+                                "BACKLINK_MSG_ID",
+                                true,
+                                true),
+                        settings,
+                        publishedAt,
+                        now);
+                return new IngestResult(true, false, 1);
+            }
+        }
+
         if (!analysis.isPassengerAvailable()) {
             return new IngestResult(true, false, 0);
         }
@@ -139,6 +220,18 @@ public class IngestExternalMessageService
                 matchAgainstFingerprints(
                         source, insertedMessageId.get(), command, analysis, publishedAt, now);
         return new IngestResult(true, false, matches);
+    }
+
+    private Optional<GroupMessageRef> findBacklinkMatch(ParsedCardView card) {
+        if (card.sourceBacklinkMessageId() == null) {
+            return Optional.empty();
+        }
+        String chat = card.sourceBacklinkChat();
+        if (chat != null && !chat.isBlank() && !chat.startsWith("c/")) {
+            return antiScraperLookupPort.findGroupMessageByChatUsernameAndMessageId(
+                    chat, card.sourceBacklinkMessageId());
+        }
+        return Optional.empty();
     }
 
     @Override

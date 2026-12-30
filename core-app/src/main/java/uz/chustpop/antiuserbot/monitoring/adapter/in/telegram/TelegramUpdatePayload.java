@@ -50,7 +50,8 @@ public record TelegramUpdatePayload(
             String caption,
             @JsonProperty("migrate_to_chat_id") Long migrateToChatId,
             @JsonProperty("forward_from_chat") TelegramChat forwardFromChat,
-            @JsonProperty("forward_origin") ForwardOrigin forwardOrigin) {
+            @JsonProperty("forward_origin") ForwardOrigin forwardOrigin,
+            @JsonProperty("new_chat_members") java.util.List<TelegramUser> newChatMembers) {
 
         public TelegramMessage(
                 Long messageId,
@@ -73,6 +74,34 @@ public record TelegramUpdatePayload(
                     caption,
                     migrateToChatId,
                     null,
+                    null,
+                    null);
+        }
+
+        public TelegramMessage(
+                Long messageId,
+                TelegramUser from,
+                TelegramChat senderChat,
+                TelegramChat chat,
+                Long date,
+                Long editDate,
+                String text,
+                String caption,
+                Long migrateToChatId,
+                TelegramChat forwardFromChat,
+                ForwardOrigin forwardOrigin) {
+            this(
+                    messageId,
+                    from,
+                    senderChat,
+                    chat,
+                    date,
+                    editDate,
+                    text,
+                    caption,
+                    migrateToChatId,
+                    forwardFromChat,
+                    forwardOrigin,
                     null);
         }
 

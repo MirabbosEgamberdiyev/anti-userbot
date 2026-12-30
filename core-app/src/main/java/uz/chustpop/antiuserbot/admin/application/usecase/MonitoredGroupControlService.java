@@ -116,7 +116,7 @@ public class MonitoredGroupControlService {
                         sb.append("• ")
                                 .append(c.title())
                                 .append(" [")
-                                .append(c.chatType())
+                                .append(chatTypeUz(c.chatType()))
                                 .append("] — ID: ")
                                 .append(c.telegramChatId())
                                 .append(" · ")
@@ -130,7 +130,7 @@ public class MonitoredGroupControlService {
                         sb.append("• ")
                                 .append(c.title())
                                 .append(" [")
-                                .append(c.chatType())
+                                .append(chatTypeUz(c.chatType()))
                                 .append("] — ID: ")
                                 .append(c.telegramChatId())
                                 .append(" · ")
@@ -204,6 +204,18 @@ public class MonitoredGroupControlService {
         } catch (GroupAccessUnavailableException ex) {
             return "tekshirib bo'lmadi";
         }
+    }
+
+    private static String chatTypeUz(String chatType) {
+        if (chatType == null) {
+            return "Guruh";
+        }
+        return switch (chatType.toUpperCase(Locale.ROOT)) {
+            case "SUPERGROUP" -> "Superguruh";
+            case "CHANNEL" -> "Kanal";
+            case "GROUP" -> "Guruh";
+            default -> chatType;
+        };
     }
 
     /** {@code /set_group <chatId|@username>} */

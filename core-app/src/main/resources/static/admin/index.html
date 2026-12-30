@@ -314,6 +314,14 @@
           <span class="tab-count tabular-nums" id="sourcesCountBadge" hidden>0</span>
         </button>
 
+        <button type="button" class="tab" id="tabBtn-antiscraper" role="tab" aria-selected="false" aria-controls="tab-antiscraper" data-tab="antiscraper" tabindex="-1">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <circle cx="12" cy="11" r="3"></circle>
+          </svg>
+          <span>O‘g‘irlanishga qarshi</span>
+        </button>
+
         <button type="button" class="tab" id="tabBtn-tenants" role="tab" aria-selected="false" aria-controls="tab-tenants" data-tab="tenants" tabindex="-1" hidden>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
@@ -688,6 +696,97 @@
             <button type="submit" class="btn btn-primary" id="saveSettingsBtn" disabled>O'zgarishlarni saqlash</button>
           </div>
         </form>
+      </section>
+
+      <!-- TAB: ANTI-SCRAPER DEFENSE CENTER -->
+      <section id="tab-antiscraper" class="card tab-panel" role="tabpanel" aria-labelledby="tabBtn-antiscraper" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>O‘g‘irlanishga qarshi himoya markazi</h2>
+            <p class="muted">Raqobatchi zakaz botlari va yashirin akkauntlarga qarshi tekshiruv, tuzoq e’lonlar, nomzodlar va qora ro‘yxat</p>
+          </div>
+          <div class="controls">
+            <button type="button" class="btn btn-secondary btn-sm" id="refreshAntiScraperBtn">Yangilash</button>
+          </div>
+        </div>
+
+        <div class="as-grid">
+          <div class="as-card" id="asInspectCard">
+            <h3>Kartochkani tekshirish</h3>
+            <p class="muted">Shubhali bot yoki yopiq guruhdan olingan zakaz xabarini shu yerga joylashtiring.</p>
+            <form id="asInspectForm" class="as-form">
+              <label for="asInspectText" class="sr-only">Xabar matni</label>
+              <textarea id="asInspectText" rows="4" maxlength="4000" placeholder="Zakaz kartochkasi yoki e’lon matnini kiriting..."></textarea>
+              <div class="as-actions">
+                <button type="submit" class="btn btn-primary btn-sm" id="asInspectBtn">Tekshirish</button>
+              </div>
+            </form>
+            <div id="asInspectResult" class="as-result" hidden></div>
+          </div>
+
+          <div class="as-card" id="asCanaryCard">
+            <h3>Tuzoq e’lonlar</h3>
+            <p class="muted">Guruhga joylash uchun noyob belgili (ixtiyoriy test telefon raqamli) yo‘lovchi e’lonlari.</p>
+            <form id="asCanaryForm" class="as-form">
+              <label for="asCanaryBody" class="sr-only">Tuzoq matni</label>
+              <input id="asCanaryBody" type="text" maxlength="400" placeholder="E’lon matni (bo‘sh qoldirilsa standart yaratiladi)">
+              <label for="asCanaryPhone" class="sr-only">Test telefon raqami</label>
+              <input id="asCanaryPhone" type="text" maxlength="32" placeholder="Ixtiyoriy test telefon (+998901234567)">
+              <div class="as-actions">
+                <button type="submit" class="btn btn-primary btn-sm" id="asCanaryBtn">Tuzoq e’lon yaratish</button>
+              </div>
+            </form>
+            <div id="asCanaryList" class="as-list"></div>
+          </div>
+        </div>
+
+        <div class="as-grid">
+          <div class="as-card">
+            <h3>Ehtimoliy yashirin akkauntlar</h3>
+            <p class="muted" id="asSuspectsDisclaimer">Tasdiqlangan sizish oynasida yaqinda kirgan va deyarli yozmagan akkauntlar. Bu bevosita isbot emas — tekshiruv uchun nomzodlar.</p>
+            <div id="asSuspectsList" class="as-list"></div>
+          </div>
+
+          <div class="as-card">
+            <h3>Bot va reklama qora ro‘yxati</h3>
+            <p class="muted">Guruhda yoki profilda uchrasa darhol ogohlantirish yuboriladigan bot nomlari va iboralar.</p>
+            <form id="asWatchlistForm" class="as-form">
+              <div class="as-row">
+                <label for="asWlType" class="sr-only">Turi</label>
+                <select id="asWlType" class="select-compact">
+                  <option value="BOT_USERNAME">Bot nomi (@)</option>
+                  <option value="ADMIN_USERNAME">Admin nomi (@)</option>
+                  <option value="TEXT_PHRASE">Matn iborasi</option>
+                  <option value="INVITE_LINK">Taklif havolasi</option>
+                </select>
+                <label for="asWlSeverity" class="sr-only">Xavf darajasi</label>
+                <select id="asWlSeverity" class="select-compact">
+                  <option value="HIGH">Yuqori xavf</option>
+                  <option value="MEDIUM">O‘rtacha xavf</option>
+                </select>
+              </div>
+              <label for="asWlValue" class="sr-only">Qiymat</label>
+              <input id="asWlValue" type="text" maxlength="120" placeholder="Masalan: @namuna_taxibot yoki vip zakaz">
+              <label for="asWlLabel" class="sr-only">Izoh</label>
+              <input id="asWlLabel" type="text" maxlength="120" placeholder="Qisqa izoh (ixtiyoriy)">
+              <div class="as-actions">
+                <button type="submit" class="btn btn-primary btn-sm" id="asWlAddBtn">Qoida qo‘shish</button>
+              </div>
+            </form>
+            <div id="asWatchlistList" class="as-list"></div>
+          </div>
+        </div>
+
+        <div class="as-card as-cross-card" id="asCrossGroupCard" hidden>
+          <div class="panel-head">
+            <div>
+              <h3>Guruhlararo jim akkauntlar kesishmasi</h3>
+              <p class="muted">Bir nechta faol guruhda bir vaqtda a’zo bo‘lib, umuman yozmaydigan akkauntlar (faqat platforma egasi uchun).</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="asLoadCrossBtn">Kesishmani hisoblash</button>
+          </div>
+          <div id="asCrossGroupList" class="as-list"></div>
+        </div>
       </section>
 
       <!-- TAB 4: AUDIT LOG -->

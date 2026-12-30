@@ -3572,6 +3572,273 @@
     if (tabName === "audit" && isOwner() && state.auditItems.length === 0) {
       loadAudit();
     }
+    if (tabName === "antiscraper") {
+      loadAntiScraper();
+    }
+  }
+
+  function asNode(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) {
+      node.className = className;
+    }
+    if (text !== undefined && text !== null) {
+      node.textContent = String(text);
+    }
+    return node;
+  }
+
+  function asClear(node) {
+    while (node && node.firstChild) {
+      node.removeChild(node.firstChild);
+    }
+  }
+
+  async function loadAntiScraper() {
+    const chatId = state.activeChatId;
+    if (!chatId) {
+      return;
+    }
+    const writeAllowed = canWriteCurrentChat();
+    const inspectCard = el("asInspectCard");
+    if (inspectCard) {
+      el("asInspectBtn").disabled = !writeAllowed;
+      el("asCanaryBtn").disabled = !writeAllowed;
+      el("asWlAddBtn").disabled = !writeAllowed;
+    }
+    const crossCard = el("asCrossGroupCard");
+    if (crossCard) {
+      crossCard.hidden = !isOwner();
+    }
+    try {
+      const [canaries, suspects, watchlist] = await Promise.all([
+        apiFetch("/api/v1/chats/" + encodeURIComponent(chatId) + "/anti-scraper/canaries"),
+        apiFetch("/api/v1/chats/" + encodeURIComponent(chatId) + "/anti-scraper/suspects?minHits=1&limit=30"),
+        apiFetch("/api/v1/chats/" + encodeURIComponent(chatId) + "/anti-scraper/watchlist"),
+      ]);
+      renderCanaryList(Array.isArray(canaries) ? canaries : []);
+      renderLeakSuspectsList(suspects && Array.isArray(suspects.items) ? suspects.items : [], suspects && suspects.disclaimer);
+      renderWatchlistList(Array.isArray(watchlist) ? watchlist : []);
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  function renderCanaryList(items) {
+    const box = el("asCanaryList");
+    if (!box) return;
+    asClear(box);
+    if (items.length === 0) {
+      box.appendChild(asNode("p", "muted", "Hozircha tuzoq e’lon yaratilmagan."));
+      return;
+    }
+    for (const t of items) {
+      const row = asNode("div", "as-item");
+      const top = asNode("div", "as-item-top");
+      const statusText = t.status === "TRIGGERED" ? "Ushlangan" : (t.status === "EXPIRED" ? "Tugagan" : "Faol");
+      top.appendChild(asNode("strong", "tabular-nums", "#" + t.canaryCode));
+      top.appendChild(asNode("span", "pill " + (t.status === "TRIGGERED" ? "pill-high" : (t.status === "ACTIVE" ? "pill-ok" : "pill-muted")), statusText));
+      row.appendChild(top);
+      row.appendChild(asNode("p", "as-item-body", t.messageText || ""));
+      if (t.leakDelaySeconds !== null && t.leakDelaySeconds !== undefined) {
+        row.appendChild(asNode("p", "muted tabular-nums", "O‘g‘irlanish vaqti: " + t.leakDelaySeconds + " soniya"));
+      }
+      if (t.status === "ACTIVE" && canWriteCurrentChat()) {
+        const expBtn = asNode("button", "btn btn-secondary btn-sm", "Muddatini tugatish");
+        expBtn.type = "button";
+        expBtn.addEventListener("click", async () => {
+          try {
+            await apiFetch("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/canaries/" + encodeURIComponent(t.id) + "/expire", { method: "POST" });
+            showToast("Tuzoq e’lon tugatildi.", "success");
+            loadAntiScraper();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+        row.appendChild(expBtn);
+      }
+      box.appendChild(row);
+    }
+  }
+
+  function renderLeakSuspectsList(items, disclaimer) {
+    const disc = el("asSuspectsDisclaimer");
+    if (disc && disclaimer) {
+      disc.textContent = disclaimer;
+    }
+    const box = el("asSuspectsList");
+    if (!box) return;
+    asClear(box);
+    if (items.length === 0) {
+      box.appendChild(asNode("p", "muted", "Hozircha tasdiqlangan sizish oynasiga tushgan nomzod yo‘q."));
+      return;
+    }
+    for (const s of items) {
+      const row = asNode("div", "as-item");
+      const top = asNode("div", "as-item-top");
+      const name = s.username ? "@" + s.username : (s.firstName || "Nomsiz");
+      top.appendChild(asNode("strong", "", name));
+      top.appendChild(asNode("span", "pill pill-medium tabular-nums", s.leakWindowHits + " ta sizish · " + s.messageCount + " xabar"));
+      row.appendChild(top);
+      row.appendChild(asNode("p", "muted tabular-nums", "Telegram ID: " + s.telegramUserId));
+      if (s.latestNote) {
+        row.appendChild(asNode("p", "as-item-body", s.latestNote));
+      }
+      box.appendChild(row);
+    }
+  }
+
+  function renderWatchlistList(items) {
+    const box = el("asWatchlistList");
+    if (!box) return;
+    asClear(box);
+    if (items.length === 0) {
+      box.appendChild(asNode("p", "muted", "Qoida topilmadi."));
+      return;
+    }
+    for (const w of items) {
+      const row = asNode("div", "as-item");
+      const top = asNode("div", "as-item-top");
+      top.appendChild(asNode("strong", "", w.patternValue));
+      top.appendChild(asNode("span", "pill " + (w.active ? "pill-ok" : "pill-muted"), w.active ? "Faol" : "To‘xtatilgan"));
+      row.appendChild(top);
+      row.appendChild(asNode("p", "as-item-body", w.label || ""));
+      const canModify = isOwner() || (canWriteCurrentChat() && w.monitoredChatId);
+      if (canModify) {
+        const actions = asNode("div", "as-actions");
+        const toggleBtn = asNode("button", "btn btn-secondary btn-sm", w.active ? "To‘xtatish" : "Yoqish");
+        toggleBtn.type = "button";
+        toggleBtn.addEventListener("click", async () => {
+          try {
+            await apiFetch("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/watchlist/" + encodeURIComponent(w.id), {
+              method: "PATCH",
+              body: JSON.stringify({ active: !w.active }),
+            });
+            loadAntiScraper();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+        const delBtn = asNode("button", "btn btn-danger btn-sm", "O‘chirish");
+        delBtn.type = "button";
+        delBtn.addEventListener("click", async () => {
+          try {
+            await apiFetch("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/watchlist/" + encodeURIComponent(w.id), { method: "DELETE" });
+            showToast("Qoida o‘chirildi.", "success");
+            loadAntiScraper();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+        actions.appendChild(toggleBtn);
+        actions.appendChild(delBtn);
+        row.appendChild(actions);
+      }
+      box.appendChild(row);
+    }
+  }
+
+  async function submitInspectAd(e) {
+    e.preventDefault();
+    const text = el("asInspectText").value.trim();
+    if (!text) {
+      showToast("Tekshirish uchun matn kiriting.", "error");
+      return;
+    }
+    const btn = el("asInspectBtn");
+    btn.disabled = true;
+    try {
+      const res = await apiFetch("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/inspect", {
+        method: "POST",
+        body: JSON.stringify({ text }),
+      });
+      const out = el("asInspectResult");
+      asClear(out);
+      out.hidden = false;
+      out.appendChild(asNode("strong", "", res.summaryUz || ""));
+      if (res.matched) {
+        out.appendChild(asNode("p", "muted tabular-nums", "Farq: " + res.delaySeconds + " soniya · O‘xshashlik: " + res.similarityPercent + "%"));
+      }
+      if (Array.isArray(res.silentJoinersAtLeak) && res.silentJoinersAtLeak.length > 0) {
+        out.appendChild(asNode("p", "muted", "Shu paytda yaqinda kirgan jim akkauntlar: " + res.silentJoinersAtLeak.length + " ta"));
+      }
+      loadAntiScraper();
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function submitCreateCanary(e) {
+    e.preventDefault();
+    const messageText = el("asCanaryBody").value.trim();
+    const phoneNumber = el("asCanaryPhone").value.trim();
+    try {
+      const created = await apiFetch("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/canaries", {
+        method: "POST",
+        body: JSON.stringify({ messageText: messageText || null, phoneNumber: phoneNumber || null }),
+      });
+      el("asCanaryBody").value = "";
+      el("asCanaryPhone").value = "";
+      showToast("Tuzoq e’lon yaratildi: #" + created.canaryCode, "success");
+      loadAntiScraper();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  async function submitAddWatchlist(e) {
+    e.preventDefault();
+    const patternType = el("asWlType").value;
+    const severity = el("asWlSeverity").value;
+    const patternValue = el("asWlValue").value.trim();
+    const label = el("asWlLabel").value.trim();
+    if (patternValue.length < 3) {
+      showToast("Kamida 3 ta belgi kiriting.", "error");
+      return;
+    }
+    try {
+      await apiFetch("/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/anti-scraper/watchlist", {
+        method: "POST",
+        body: JSON.stringify({ patternType, patternValue, label: label || null, severity, global: isOwner() }),
+      });
+      el("asWlValue").value = "";
+      el("asWlLabel").value = "";
+      showToast("Qoida qo‘shildi.", "success");
+      loadAntiScraper();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  async function loadCrossGroupSuspects() {
+    const activeChats = (state.chats || []).filter((c) => c.status === "ACTIVE").map((c) => c.id);
+    const box = el("asCrossGroupList");
+    asClear(box);
+    if (activeChats.length < 2) {
+      box.appendChild(asNode("p", "muted", "Kesishma tahlili uchun kamida 2 ta faol guruh/kanal kerak."));
+      return;
+    }
+    try {
+      const res = await apiFetch("/api/v1/owner/cross-group-suspects?chatIds=" + encodeURIComponent(activeChats.join(",")));
+      const items = res && Array.isArray(res.items) ? res.items : [];
+      if (items.length === 0) {
+        box.appendChild(asNode("p", "muted", "Bir nechta faol guruhda bir vaqtda jim o‘tirgan akkaunt topilmadi."));
+        return;
+      }
+      for (const s of items) {
+        const row = asNode("div", "as-item");
+        const top = asNode("div", "as-item-top");
+        top.appendChild(asNode("strong", "", s.username ? "@" + s.username : (s.firstName || "Nomsiz")));
+        top.appendChild(asNode("span", "pill pill-high tabular-nums", s.sharedChatCount + " ta guruh · 0 xabar"));
+        row.appendChild(top);
+        row.appendChild(asNode("p", "muted tabular-nums", "Telegram ID: " + s.telegramUserId));
+        box.appendChild(row);
+      }
+    } catch (err) {
+      showToast(err.message, "error");
+    }
   }
 
   function setupTabs() {
@@ -3790,6 +4057,15 @@
     el("auditLimitSelect").addEventListener("change", loadAudit);
     el("auditSearch").addEventListener("input", renderAuditList);
     el("auditActionFilter").addEventListener("change", renderAuditList);
+
+    // Anti-Scraper Center
+    if (el("refreshAntiScraperBtn")) {
+      el("refreshAntiScraperBtn").addEventListener("click", loadAntiScraper);
+      el("asInspectForm").addEventListener("submit", submitInspectAd);
+      el("asCanaryForm").addEventListener("submit", submitCreateCanary);
+      el("asWatchlistForm").addEventListener("submit", submitAddWatchlist);
+      el("asLoadCrossBtn").addEventListener("click", loadCrossGroupSuspects);
+    }
 
     // Dialogs
     const returnToastHost = () => {

@@ -20,6 +20,8 @@ import uz.chustpop.antiuserbot.monitoring.application.port.in.ProcessTelegramUpd
 import uz.chustpop.antiuserbot.monitoring.application.port.in.ProcessTelegramUpdateUseCase.UpdateKind;
 import uz.chustpop.antiuserbot.monitoring.domain.event.AdminChatCommandEvent;
 import uz.chustpop.antiuserbot.monitoring.domain.event.BotMembershipUpdatedEvent;
+import uz.chustpop.antiuserbot.monitoring.domain.event.GroupBotAddedEvent;
+import uz.chustpop.antiuserbot.monitoring.domain.event.GroupMessageWatchlistEvent;
 import uz.chustpop.antiuserbot.monitoring.domain.event.GroupMigratedEvent;
 import uz.chustpop.antiuserbot.monitoring.domain.event.TelegramCallbackReceivedEvent;
 import uz.chustpop.antiuserbot.shared.config.AntiUserbotProperties;
@@ -110,6 +112,7 @@ public class TelegramUpdateDispatcher {
             log.debug("Skipped duplicate Telegram updateId={}", payload.updateId());
             return;
         }
+        publishGroupAntiScraperSignals(payload);
         if (isAdminOrPrivateMessage(payload.message())) {
             TelegramMessage msg = payload.message();
             TelegramUpdatePayload.TelegramChat forwarded = msg.forwardedChat();
@@ -126,6 +129,60 @@ public class TelegramUpdateDispatcher {
                             forwarded != null ? forwarded.title() : null,
                             forwarded != null ? forwarded.username() : null,
                             forwarded != null ? forwarded.type() : null));
+        }
+    }
+
+    private void publishGroupAntiScraperSignals(TelegramUpdatePayload payload) {
+        TelegramMessage msg =
+                payload.message() != null
+                        ? payload.message()
+                        : (payload.editedMessage() != null
+                                ? payload.editedMessage()
+                                : payload.channelPost());
+        if (msg == null || msg.chat() == null || msg.chat().id() == null) {
+            return;
+        }
+        long chatId = msg.chat().id();
+        if (!monitoredGroupProvider.isMonitored(chatId)) {
+            return;
+        }
+        if (msg.newChatMembers() != null && !msg.newChatMembers().isEmpty()) {
+            long actorId = msg.from() != null && msg.from().id() != null ? msg.from().id() : 0L;
+            String actorUsername = msg.from() != null ? msg.from().username() : null;
+            String actorName = formatDisplayName(msg.from());
+            for (TelegramUser joined : msg.newChatMembers()) {
+                if (joined != null && Boolean.TRUE.equals(joined.isBot()) && joined.id() != null) {
+                    eventPublisher.publishEvent(
+                            new GroupBotAddedEvent(
+                                    chatId,
+                                    msg.chat().title(),
+                                    actorId,
+                                    actorUsername,
+                                    actorName,
+                                    joined.id(),
+                                    joined.username(),
+                                    joined.firstName(),
+                                    clock.instant()));
+                }
+            }
+        }
+        String text = msg.effectiveText();
+        if (text != null && !text.isBlank() && msg.messageId() != null) {
+            Long authorId = msg.from() != null ? msg.from().id() : null;
+            String authorUsername = msg.from() != null ? msg.from().username() : null;
+            String authorName = formatDisplayName(msg.from());
+            eventPublisher.publishEvent(
+                    new GroupMessageWatchlistEvent(
+                            chatId,
+                            msg.chat().title(),
+                            msg.messageId(),
+                            authorId,
+                            authorUsername,
+                            authorName,
+                            text,
+                            msg.date() != null
+                                    ? Instant.ofEpochSecond(msg.date())
+                                    : clock.instant()));
         }
     }
 
