@@ -1208,7 +1208,9 @@ class AdminBotCommandTest {
         verify(notificationPort)
                 .editChatMessage(
                         eq(910000001L), eq(20L), admViewText.capture(), admViewBtns.capture());
-        assertThat(admViewText.getValue()).contains("Ko'rish rejimi").contains("ADMIN");
+        assertThat(admViewText.getValue())
+                .contains("Ko'rish rejimi")
+                .contains("Yordamchi boshqaruvchi");
         assertThat(admViewBtns.getValue().stream().flatMap(List::stream))
                 .extracting(NoticeButton::text)
                 .noneMatch(t -> t.contains("So'rovlar"))

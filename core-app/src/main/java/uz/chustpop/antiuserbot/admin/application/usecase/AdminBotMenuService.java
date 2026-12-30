@@ -90,11 +90,11 @@ public class AdminBotMenuService {
     static final char ROLE_SWITCH = 'V';
 
     enum PreviewRole {
-        OWNER("OWNER", "👑 OWNER"),
-        ADMIN("ADMIN", "🛡 ADMIN"),
-        CLIENT_ADMIN("Boshqaruvchi", "💼 Boshqaruvchi (CLIENT_ADMIN)"),
-        CLIENT_VIEWER("Kuzatuvchi", "👁 Kuzatuvchi (CLIENT_VIEWER)"),
-        PUBLIC("Oddiy", "👤 Oddiy foydalanuvchi (PUBLIC)");
+        OWNER("OWNER", "👑 Platforma egasi"),
+        ADMIN("ADMIN", "🛡 Yordamchi boshqaruvchi"),
+        CLIENT_ADMIN("Boshqaruvchi", "💼 Boshqaruvchi"),
+        CLIENT_VIEWER("Kuzatuvchi", "👁 Kuzatuvchi"),
+        PUBLIC("Oddiy", "👤 Oddiy foydalanuvchi");
 
         final String shortLabel;
         final String fullLabel;
@@ -817,7 +817,7 @@ public class AdminBotMenuService {
         boolean ownerPreview = isRealOwner(actorId) && previewRole(actorId) == PreviewRole.PUBLIC;
         String botUsername = groupAccessPort.botUsername().orElse(DEFAULT_BOT_USERNAME);
         String text =
-                (ownerPreview ? "🧪 Ko'rish rejimi: Oddiy foydalanuvchi (PUBLIC)\n\n" : "")
+                (ownerPreview ? "🧪 Ko‘rish rejimi: Oddiy foydalanuvchi\n\n" : "")
                         + "🛡 PosbonOnlineBot — Guruh va Kanallar Himoyachisi\n\n"
                         + "Guruh va kanalingizni e'lon o'g'rilari va yashirin akkauntlardan"
                         + " 24/7 himoya qilamiz.\n\n"

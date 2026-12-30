@@ -432,22 +432,18 @@ public class AntiScraperService {
             return;
         }
         try {
-            Optional<GroupMessageRef> refOpt =
-                    event.externalMessageId() != null
-                            ? lookupPort.findGroupMessageById(resolveGroupMessageIdFromLeak(event))
-                            : Optional.empty();
-            UUID monitoredChatId =
-                    refOpt.map(GroupMessageRef::monitoredChatId)
-                            .orElseGet(
-                                    () ->
-                                            monitoredChatPort.listAll().stream()
-                                                    .filter(c -> c.status().name().equals("ACTIVE"))
-                                                    .map(MonitoredChat::id)
-                                                    .findFirst()
-                                                    .orElse(null));
-            if (monitoredChatId == null) {
+            if (event.originalGroupMessageId() == null) {
+                log.debug(
+                        "Skipping leak correlation without originalGroupMessageId leakMatchId={}",
+                        event.leakMatchId());
                 return;
             }
+            Optional<GroupMessageRef> refOpt =
+                    lookupPort.findGroupMessageById(event.originalGroupMessageId());
+            if (refOpt.isEmpty() || refOpt.get().monitoredChatId() == null) {
+                return;
+            }
+            UUID monitoredChatId = refOpt.get().monitoredChatId();
             Instant leakAt =
                     event.originalSentAt() != null ? event.originalSentAt() : clock.instant();
             String sourceLabel =
@@ -464,10 +460,6 @@ public class AntiScraperService {
         } catch (RuntimeException ex) {
             log.warn("Leak correlation skipped for leakMatchId={}", event.leakMatchId(), ex);
         }
-    }
-
-    private UUID resolveGroupMessageIdFromLeak(LeakDetectedEvent event) {
-        return null;
     }
 
     private List<SilentJoinerRow> recordCorrelations(

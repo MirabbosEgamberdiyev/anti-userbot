@@ -238,6 +238,85 @@ class AntiScraperDefenseIT extends TelegramFlowTestSupport {
                 .anySatisfy(m -> assertThat(m).contains("TEZ TOP"));
     }
 
+    @Test
+    void leakEventCorrelatesOnlyIntoMatchingTenantChat() {
+        UUID chatA = ensureActiveChat(-1007701010L, "Tenant A", "tenant_a_corr");
+        UUID chatB = ensureActiveChat(-1007701011L, "Tenant B", "tenant_b_corr");
+        Instant now = Instant.now();
+        seedSilentJoiner(chatA, 881001L, "joiner_a", now.minus(Duration.ofHours(2)));
+        seedSilentJoiner(chatB, 881002L, "joiner_b", now.minus(Duration.ofHours(2)));
+
+        UUID authorB = UUID.randomUUID();
+        jdbcTemplate.update(
+                """
+                INSERT INTO members (id, monitored_chat_id, telegram_user_id, current_username,
+                    first_name, has_profile_photo, joined_at, membership_status,
+                    first_seen_at, last_seen_at, created_at, updated_at, version)
+                VALUES (?, ?, 881099, 'author_b', 'Author B', true, ?, 'MEMBER', ?, ?, ?, ?, 0)
+                """,
+                authorB,
+                chatB,
+                Timestamp.from(now.minus(Duration.ofDays(30))),
+                Timestamp.from(now),
+                Timestamp.from(now),
+                Timestamp.from(now),
+                Timestamp.from(now));
+        UUID msgB = UUID.randomUUID();
+        jdbcTemplate.update(
+                """
+                INSERT INTO group_messages (id, monitored_chat_id, chat_id, message_id, member_id,
+                    telegram_user_id, message_type, masked_text, sent_at, created_at, updated_at, version)
+                VALUES (?, ?, -1007701011, 777002, ?, 881099, 'PASSENGER_AVAILABLE',
+                    'Popdan Toshkentga', ?, ?, ?, 0)
+                """,
+                msgB,
+                chatB,
+                authorB,
+                Timestamp.from(now.minus(Duration.ofMinutes(1))),
+                Timestamp.from(now),
+                Timestamp.from(now));
+
+        antiScraperService.correlateFromLeakEvent(
+                new uz.chustpop.antiuserbot.externalsource.domain.event.LeakDetectedEvent(
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        "Rival Source",
+                        "rival_src",
+                        UUID.randomUUID(),
+                        "https://t.me/rival_src/10",
+                        999L,
+                        "thief",
+                        null,
+                        false,
+                        authorB,
+                        881099L,
+                        "Author B",
+                        now.minus(Duration.ofMinutes(1)),
+                        now,
+                        60L,
+                        1.0,
+                        true,
+                        true,
+                        false,
+                        1L,
+                        true,
+                        false,
+                        msgB));
+
+        Integer corrA =
+                jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM leak_suspect_correlations WHERE monitored_chat_id = ?",
+                        Integer.class,
+                        chatA);
+        Integer corrB =
+                jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM leak_suspect_correlations WHERE monitored_chat_id = ?",
+                        Integer.class,
+                        chatB);
+        assertThat(corrA).isZero();
+        assertThat(corrB).isEqualTo(1);
+    }
+
     private UUID ensureActiveChat(long tgChatId, String title, String username) {
         UUID id = UUID.randomUUID();
         jdbcTemplate.update(

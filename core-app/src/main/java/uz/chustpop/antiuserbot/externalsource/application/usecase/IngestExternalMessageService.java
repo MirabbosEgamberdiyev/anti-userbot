@@ -703,7 +703,8 @@ public class IngestExternalMessageService
                         a2Triggered,
                         fastCopyCount,
                         check.exactCopy(),
-                        check.forwardedOriginal()));
+                        check.forwardedOriginal(),
+                        candidate.groupMessageId()));
     }
 
     private String resolveOriginalAuthorName(UUID originalMemberId) {
