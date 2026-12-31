@@ -996,6 +996,13 @@ public class ClientBotMenuService {
                     return;
                 }
                 if (seg.length >= 3 && "add".equals(seg[2])) {
+                    if (previewMode) {
+                        notificationPort.answerCallback(
+                                event.callbackQueryId(),
+                                "Ko‘rish rejimi: haqiqiy manba qo‘shilmaydi",
+                                true);
+                        return;
+                    }
                     setPrompt(userId, PromptKind.ADD_SOURCE, chat.id(), 0L);
                     notificationPort.answerCallback(
                             event.callbackQueryId(), "Manbani yuboring", false);
@@ -1025,6 +1032,13 @@ public class ClientBotMenuService {
             case "stog" -> {
                 if (!canWrite || seg.length < 3) {
                     notificationPort.answerCallback(event.callbackQueryId(), "Ruxsat yo'q", true);
+                    return;
+                }
+                if (previewMode) {
+                    notificationPort.answerCallback(
+                            event.callbackQueryId(),
+                            "Ko‘rish rejimi: manba holati o‘zgartirilmaydi",
+                            true);
                     return;
                 }
                 Optional<ExternalSourceView> found = findTenantSource(chat.id(), seg[2]);
@@ -1083,6 +1097,11 @@ public class ClientBotMenuService {
                     notificationPort.answerCallback(event.callbackQueryId(), "Ruxsat yo'q", true);
                     return;
                 }
+                if (previewMode) {
+                    notificationPort.answerCallback(
+                            event.callbackQueryId(), "Ko‘rish rejimi: manba o‘chirilmaydi", true);
+                    return;
+                }
                 Optional<ExternalSourceView> found = findTenantSource(chat.id(), seg[2]);
                 if (found.isEmpty()) {
                     notificationPort.answerCallback(
@@ -1098,6 +1117,13 @@ public class ClientBotMenuService {
                 if (!canWrite) {
                     notificationPort.answerCallback(
                             event.callbackQueryId(), "Faqat ko'rish rejimi", true);
+                    return;
+                }
+                if (previewMode) {
+                    notificationPort.answerCallback(
+                            event.callbackQueryId(),
+                            "Ko‘rish rejimi: xabar chati o‘zgartirilmaydi",
+                            true);
                     return;
                 }
                 setPrompt(userId, PromptKind.SET_ALERT_CHAT, chat.id(), 0L);
@@ -1126,6 +1152,13 @@ public class ClientBotMenuService {
             case "nt" -> {
                 if (!canWrite || seg.length < 3) {
                     notificationPort.answerCallback(event.callbackQueryId(), "Ruxsat yo'q", true);
+                    return;
+                }
+                if (previewMode) {
+                    notificationPort.answerCallback(
+                            event.callbackQueryId(),
+                            "Ko‘rish rejimi: haqiqiy izoh saqlanmaydi",
+                            true);
                     return;
                 }
                 Long tgId = tryParseLong(seg[2]);
@@ -1217,6 +1250,17 @@ public class ClientBotMenuService {
             long tgId,
             boolean previewMode,
             NoticeButton roleSwitchButton) {
+        if (previewMode) {
+            notificationPort.answerCallback(
+                    event.callbackQueryId(),
+                    "Ko‘rish rejimi: haqiqiy moderatsiya bajarilmaydi",
+                    true);
+            render(
+                    event,
+                    withRoleSwitch(
+                            buildMemberDetailView(chat, tgId, true, "mem"), roleSwitchButton));
+            return;
+        }
         if ("UF".equals(code)) {
             String actor =
                     event.fromUsername() != null && !event.fromUsername().isBlank()
@@ -1285,7 +1329,9 @@ public class ClientBotMenuService {
         } catch (RuntimeException ex) {
             log.warn("Client bot moderation failed: {}", LogSanitizer.describe(ex));
             notificationPort.answerCallback(
-                    event.callbackQueryId(), "Bajarilmadi: " + ex.getMessage(), true);
+                    event.callbackQueryId(),
+                    "Amal bajarilmadi. Birozdan keyin qayta urinib ko‘ring.",
+                    true);
         }
         render(
                 event,

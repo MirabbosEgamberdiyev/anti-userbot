@@ -267,6 +267,7 @@ class EnterprisePlatformV22IT extends TelegramFlowTestSupport {
         String csv = new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8);
         assertThat(csv).contains("telegram_user_id,username,display_name");
         assertThat(csv).contains("'=SUM(1,2)");
+        assertThat(csv).contains(",4,false,");
         assertThat(csv).doesNotContain(",=SUM");
 
         Integer auditCount =
@@ -274,6 +275,40 @@ class EnterprisePlatformV22IT extends TelegramFlowTestSupport {
                         "SELECT count(*) FROM admin_audit_log WHERE action = 'MEMBERS_CSV_EXPORTED'",
                         Integer.class);
         assertThat(auditCount).isEqualTo(1);
+    }
+
+    @Test
+    void crossGroupSuspectsRejectsNonOwnerAndOverflowingChatIdLists() {
+        String ownerJwt = loginWithRole(OWNER_ID, "OWNER");
+        String adminJwt = loginWithRole(ADMIN_ID, "ADMIN");
+
+        String twoIds = UUID.randomUUID() + "," + UUID.randomUUID();
+        // ADMIN (non-OWNER) gets 403 Forbidden
+        assertThat(
+                        restTemplate
+                                .exchange(
+                                        "/api/v1/owner/cross-group-suspects?chatIds=" + twoIds,
+                                        HttpMethod.GET,
+                                        new HttpEntity<>(bearer(adminJwt)),
+                                        String.class)
+                                .getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+
+        // > 20 chatIds returns 400 Bad Request
+        StringBuilder twentyOne = new StringBuilder();
+        for (int i = 0; i < 21; i++) {
+            if (i > 0) twentyOne.append(',');
+            twentyOne.append(UUID.randomUUID());
+        }
+        assertThat(
+                        restTemplate
+                                .exchange(
+                                        "/api/v1/owner/cross-group-suspects?chatIds=" + twentyOne,
+                                        HttpMethod.GET,
+                                        new HttpEntity<>(bearer(ownerJwt)),
+                                        String.class)
+                                .getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
     @Test

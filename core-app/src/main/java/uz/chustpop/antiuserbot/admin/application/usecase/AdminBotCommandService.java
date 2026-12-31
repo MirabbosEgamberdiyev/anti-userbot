@@ -644,9 +644,8 @@ public class AdminBotCommandService {
         }
         String text =
                 admin
-                        ? "Admin buyruqlari faqat admin chatida ishlaydi (chat ID "
-                                + properties.telegram().adminChatId()
-                                + "). Buyruqni o'sha chatda yuboring."
+                        ? "Admin buyruqlari faqat admin chatida ishlaydi. Buyruqni o'sha"
+                                + " chatda yuboring."
                         : "Bu bot faqat guruh ma'murlari uchun. Sizda bu buyruqni bajarish"
                                 + " huquqi yo'q.";
         notificationPort.sendToChat(event.chatId(), text);

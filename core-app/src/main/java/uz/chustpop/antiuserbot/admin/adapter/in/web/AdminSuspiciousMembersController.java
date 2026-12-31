@@ -101,7 +101,11 @@ public class AdminSuspiciousMembersController {
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody ModerationDecisionRequest request) {
         UUID scopedChat = resolveWritableChat(chatId, jwt);
-        String path = "/api/v1/suspicious-members/" + telegramUserId + "/decisions";
+        String path =
+                "/api/v1/suspicious-members/"
+                        + telegramUserId
+                        + "/decisions"
+                        + (scopedChat != null ? "?chatId=" + scopedChat : "");
         InvalidIdempotencyKeyException.requireValid(idempotencyKey);
         Reservation reservation =
                 idempotencyStore.reserve(

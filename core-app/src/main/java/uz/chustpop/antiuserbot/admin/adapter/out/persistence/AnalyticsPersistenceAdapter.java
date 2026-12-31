@@ -9,6 +9,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import uz.chustpop.antiuserbot.admin.application.port.out.AnalyticsQueryRepository;
@@ -378,41 +380,62 @@ public class AnalyticsPersistenceAdapter implements AnalyticsQueryRepository {
         return count != null ? count : 0L;
     }
 
+    private static final String EXPORT_MEMBERS_SQL =
+            """
+            SELECT m.telegram_user_id,
+                   m.current_username,
+                   NULLIF(trim(COALESCE(m.first_name,'') || ' ' || COALESCE(m.last_name,'')), '') AS display_name,
+                   m.membership_status,
+                   ra.risk_level,
+                   ra.risk_score,
+                   COALESCE(m.message_count, 0) AS msg_count,
+                   EXISTS(SELECT 1 FROM whitelist w WHERE w.member_id = m.id AND w.active = true) AS is_whitelisted,
+                   m.joined_at,
+                   m.last_seen_at
+            FROM members m
+            LEFT JOIN risk_assessments ra ON ra.member_id = m.id AND ra.is_current = true
+            WHERE m.monitored_chat_id = ?
+            ORDER BY m.last_seen_at DESC
+            LIMIT ?
+            """;
+
     @Override
     public List<ExportableMemberRow> loadMembersForExport(UUID monitoredChatId, int maxRows) {
         int clamped = Math.max(1, Math.min(maxRows, 25_000));
-        return jdbcTemplate.query(
-                """
-                SELECT m.telegram_user_id,
-                       m.current_username,
-                       NULLIF(trim(COALESCE(m.first_name,'') || ' ' || COALESCE(m.last_name,'')), '') AS display_name,
-                       m.membership_status,
-                       ra.risk_level,
-                       ra.risk_score,
-                       (SELECT count(*)::int FROM group_messages gm WHERE gm.member_id = m.id) AS msg_count,
-                       EXISTS(SELECT 1 FROM whitelist w WHERE w.member_id = m.id AND w.active = true) AS is_whitelisted,
-                       m.joined_at,
-                       m.last_seen_at
-                FROM members m
-                LEFT JOIN risk_assessments ra ON ra.member_id = m.id AND ra.is_current = true
-                WHERE m.monitored_chat_id = ?
-                ORDER BY m.last_seen_at DESC
-                LIMIT ?
-                """,
-                (rs, rowNum) ->
-                        new ExportableMemberRow(
-                                rs.getLong("telegram_user_id"),
-                                rs.getString("current_username"),
-                                rs.getString("display_name"),
-                                rs.getString("membership_status"),
-                                rs.getString("risk_level"),
-                                (Integer) rs.getObject("risk_score"),
-                                rs.getInt("msg_count"),
-                                rs.getBoolean("is_whitelisted"),
-                                toInstant(rs.getTimestamp("joined_at")),
-                                toInstant(rs.getTimestamp("last_seen_at"))),
-                monitoredChatId,
-                clamped);
+        List<ExportableMemberRow> rows = new ArrayList<>();
+        streamMembersForExport(monitoredChatId, clamped, rows::add);
+        return rows;
+    }
+
+    @Override
+    public long streamMembersForExport(
+            UUID monitoredChatId, int maxRows, Consumer<ExportableMemberRow> rowConsumer) {
+        int clamped = Math.max(1, Math.min(maxRows, 25_000));
+        AtomicLong count = new AtomicLong(0L);
+        jdbcTemplate.query(
+                con -> {
+                    var ps = con.prepareStatement(EXPORT_MEMBERS_SQL);
+                    ps.setFetchSize(500);
+                    ps.setObject(1, monitoredChatId);
+                    ps.setInt(2, clamped);
+                    return ps;
+                },
+                rs -> {
+                    rowConsumer.accept(
+                            new ExportableMemberRow(
+                                    rs.getLong("telegram_user_id"),
+                                    rs.getString("current_username"),
+                                    rs.getString("display_name"),
+                                    rs.getString("membership_status"),
+                                    rs.getString("risk_level"),
+                                    (Integer) rs.getObject("risk_score"),
+                                    rs.getInt("msg_count"),
+                                    rs.getBoolean("is_whitelisted"),
+                                    toInstant(rs.getTimestamp("joined_at")),
+                                    toInstant(rs.getTimestamp("last_seen_at"))));
+                    count.incrementAndGet();
+                });
+        return count.get();
     }
 
     private static Instant toInstant(Timestamp ts) {

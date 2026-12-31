@@ -86,7 +86,8 @@ public class AntiScraperController {
             @PathVariable UUID chatId,
             @RequestParam(defaultValue = "50") int limit) {
         AuthorizedChat auth = requireRead(jwt, chatId);
-        return antiScraperService.listCanaryTraps(auth.chat().id(), limit);
+        int safeLimit = Math.max(1, Math.min(limit, 200));
+        return antiScraperService.listCanaryTraps(auth.chat().id(), safeLimit);
     }
 
     @PostMapping("/chats/{chatId}/anti-scraper/canaries")
@@ -125,8 +126,10 @@ public class AntiScraperController {
             @RequestParam(defaultValue = "1") int minHits,
             @RequestParam(defaultValue = "50") int limit) {
         AuthorizedChat auth = requireRead(jwt, chatId);
+        int safeMinHits = Math.max(1, Math.min(minHits, 50));
+        int safeLimit = Math.max(1, Math.min(limit, 200));
         List<LeakSuspectSummary> items =
-                antiScraperService.findSuspectCandidates(auth.chat().id(), minHits, limit);
+                antiScraperService.findSuspectCandidates(auth.chat().id(), safeMinHits, safeLimit);
         return new SuspectListResponse(
                 items,
                 "Bu ro‘yxat bevosita isbot emas: tasdiqlangan e’lon sizishi paytida yaqinda kirgan va deyarli yozmagan akkauntlar tekshiruv uchun ko‘rsatilmoqda.");
@@ -206,15 +209,23 @@ public class AntiScraperController {
         for (String part : chatIds.split(",")) {
             String trimmed = part.trim();
             if (!trimmed.isEmpty()) {
-                parsed.add(UUID.fromString(trimmed));
+                UUID id = UUID.fromString(trimmed);
+                if (!parsed.contains(id)) {
+                    parsed.add(id);
+                }
+                if (parsed.size() > 20) {
+                    throw new IllegalArgumentException(
+                            "Kesishma tahlili uchun bir vaqtda ko‘pi bilan 20 ta guruh tanlanishi mumkin.");
+                }
             }
         }
         if (parsed.size() < 2) {
             throw new IllegalArgumentException(
                     "Kesishma tahlili uchun kamida 2 ta guruh tanlanishi kerak.");
         }
+        int safeLimit = Math.max(1, Math.min(limit, 200));
         List<CrossGroupSilentMemberRow> items =
-                antiScraperService.findCrossGroupSuspects(parsed, limit);
+                antiScraperService.findCrossGroupSuspects(parsed, safeLimit);
         return new CrossGroupSuspectResponse(
                 items,
                 "Tanlangan guruhlarning kamida 2 tasida bir vaqtning o‘zida jim o‘tirgan (0 xabar) akkauntlar. Bu bevosita isbot emas, tekshiruv uchun nomzodlar.");

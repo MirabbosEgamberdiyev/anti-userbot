@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /** Real-data SQL aggregations for role dashboards, analytics charts, and 24-hour daily digests. */
 public interface AnalyticsQueryRepository {
@@ -24,6 +25,10 @@ public interface AnalyticsQueryRepository {
     long countLeakMatches(UUID monitoredChatIdOrNull, Instant from, Instant to);
 
     List<ExportableMemberRow> loadMembersForExport(UUID monitoredChatId, int maxRows);
+
+    /** Streams members row-by-row for memory-safe CSV export without buffering all rows in heap. */
+    long streamMembersForExport(
+            UUID monitoredChatId, int maxRows, Consumer<ExportableMemberRow> rowConsumer);
 
     record RiskDistribution(long critical, long high, long medium, long low) {}
 

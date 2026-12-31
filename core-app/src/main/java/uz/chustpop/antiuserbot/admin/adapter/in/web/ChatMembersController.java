@@ -5,12 +5,17 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.io.BufferedOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -33,7 +38,6 @@ import uz.chustpop.antiuserbot.admin.adapter.in.security.JwtPrincipalClaims;
 import uz.chustpop.antiuserbot.admin.adapter.out.persistence.ApiIdempotencyPersistenceAdapter;
 import uz.chustpop.antiuserbot.admin.adapter.out.persistence.ApiIdempotencyPersistenceAdapter.Reservation;
 import uz.chustpop.antiuserbot.admin.adapter.out.persistence.ApiIdempotencyPersistenceAdapter.State;
-import uz.chustpop.antiuserbot.admin.application.port.out.AnalyticsQueryRepository.ExportableMemberRow;
 import uz.chustpop.antiuserbot.admin.application.usecase.AnalyticsAndReportsService;
 import uz.chustpop.antiuserbot.admin.application.usecase.ChatAccessAuthorizationService;
 import uz.chustpop.antiuserbot.admin.application.usecase.ChatAccessAuthorizationService.AuthorizedChat;
@@ -53,6 +57,7 @@ import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberDirectoryQue
 import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberDirectoryQueryPort.ChatMemberSummary;
 import uz.chustpop.antiuserbot.monitoring.application.port.in.MemberDirectoryQueryPort.MemberDirectoryFilter;
 import uz.chustpop.antiuserbot.monitoring.domain.MemberNote;
+import uz.chustpop.antiuserbot.shared.domain.LogSanitizer;
 
 /**
  * Tenant-scoped member directory, notes, whitelist, single moderation (BAN/UNBAN/MUTE/UNMUTE/KICK/
@@ -61,6 +66,8 @@ import uz.chustpop.antiuserbot.monitoring.domain.MemberNote;
 @RestController
 @RequestMapping("/api/v1/chats/{chatId}/members")
 public class ChatMembersController {
+
+    private static final Logger log = LoggerFactory.getLogger(ChatMembersController.class);
 
     private final ChatAccessAuthorizationService authorizationService;
     private final MemberDirectoryQueryPort memberDirectoryPort;
@@ -109,55 +116,74 @@ public class ChatMembersController {
                         chatId,
                         JwtPrincipalClaims.highestRole(jwt, "VIEWER"),
                         JwtPrincipalClaims.telegramUserId(jwt));
-        List<ExportableMemberRow> rows = analyticsService.loadMembersForCsvExport(auth.chat().id());
-        auditUseCase.record(
-                new AdminAction(
-                        JwtPrincipalClaims.telegramUserId(jwt),
-                        jwt != null ? jwt.getSubject() : null,
-                        auth.effectiveRole(),
-                        "MEMBERS_CSV_EXPORTED",
-                        null,
-                        Map.of(
-                                "monitoredChatId",
-                                auth.chat().id().toString(),
-                                "exportedRows",
-                                rows.size())));
+        Long actorId = JwtPrincipalClaims.telegramUserId(jwt);
+        String actorSubject = jwt != null ? jwt.getSubject() : null;
+        String effectiveRole = auth.effectiveRole();
+        UUID targetChatId = auth.chat().id();
 
         StreamingResponseBody body =
                 output -> {
+                    BufferedOutputStream buffered = new BufferedOutputStream(output, 16_384);
                     // UTF-8 BOM so Microsoft Excel opens Cyrillic/Uzbek characters cleanly.
-                    output.write(new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF});
+                    buffered.write(new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF});
                     String header =
                             "telegram_user_id,username,display_name,membership_status,risk_level,"
                                     + "risk_score,message_count,whitelisted,joined_at,last_seen_at\r\n";
-                    output.write(header.getBytes(StandardCharsets.UTF_8));
-                    for (ExportableMemberRow row : rows) {
-                        String line =
-                                row.telegramUserId()
-                                        + ","
-                                        + AnalyticsAndReportsService.escapeCsvCell(row.username())
-                                        + ","
-                                        + AnalyticsAndReportsService.escapeCsvCell(
-                                                row.displayName())
-                                        + ","
-                                        + AnalyticsAndReportsService.escapeCsvCell(
-                                                row.membershipStatus())
-                                        + ","
-                                        + AnalyticsAndReportsService.escapeCsvCell(row.riskLevel())
-                                        + ","
-                                        + (row.riskScore() != null ? row.riskScore() : "")
-                                        + ","
-                                        + row.messageCount()
-                                        + ","
-                                        + row.whitelisted()
-                                        + ","
-                                        + (row.joinedAt() != null ? row.joinedAt() : "")
-                                        + ","
-                                        + (row.lastSeenAt() != null ? row.lastSeenAt() : "")
-                                        + "\r\n";
-                        output.write(line.getBytes(StandardCharsets.UTF_8));
-                    }
-                    output.flush();
+                    buffered.write(header.getBytes(StandardCharsets.UTF_8));
+                    long exported =
+                            analyticsService.streamMembersForCsvExport(
+                                    targetChatId,
+                                    row -> {
+                                        String line =
+                                                row.telegramUserId()
+                                                        + ","
+                                                        + AnalyticsAndReportsService.escapeCsvCell(
+                                                                row.username())
+                                                        + ","
+                                                        + AnalyticsAndReportsService.escapeCsvCell(
+                                                                row.displayName())
+                                                        + ","
+                                                        + AnalyticsAndReportsService.escapeCsvCell(
+                                                                row.membershipStatus())
+                                                        + ","
+                                                        + AnalyticsAndReportsService.escapeCsvCell(
+                                                                row.riskLevel())
+                                                        + ","
+                                                        + (row.riskScore() != null
+                                                                ? row.riskScore()
+                                                                : "")
+                                                        + ","
+                                                        + row.messageCount()
+                                                        + ","
+                                                        + row.whitelisted()
+                                                        + ","
+                                                        + (row.joinedAt() != null
+                                                                ? row.joinedAt()
+                                                                : "")
+                                                        + ","
+                                                        + (row.lastSeenAt() != null
+                                                                ? row.lastSeenAt()
+                                                                : "")
+                                                        + "\r\n";
+                                        try {
+                                            buffered.write(line.getBytes(StandardCharsets.UTF_8));
+                                        } catch (IOException ioEx) {
+                                            throw new UncheckedIOException(ioEx);
+                                        }
+                                    });
+                    buffered.flush();
+                    auditUseCase.record(
+                            new AdminAction(
+                                    actorId,
+                                    actorSubject,
+                                    effectiveRole,
+                                    "MEMBERS_CSV_EXPORTED",
+                                    null,
+                                    Map.of(
+                                            "monitoredChatId",
+                                            targetChatId.toString(),
+                                            "exportedRows",
+                                            exported)));
                 };
 
         String filename = "posbon-members-" + auth.chat().id().toString().substring(0, 8) + ".csv";
@@ -338,8 +364,18 @@ public class ChatMembersController {
                                     res.decisionId()));
                 } catch (RuntimeException ex) {
                     failed++;
+                    log.warn(
+                            "Bulk moderation item failed chatId={} targetUserId={}: {}",
+                            chatId,
+                            targetId,
+                            LogSanitizer.describe(ex));
                     results.add(
-                            new BulkItemResult(targetId, false, "ERROR", ex.getMessage(), null));
+                            new BulkItemResult(
+                                    targetId,
+                                    false,
+                                    "ERROR",
+                                    "Amal bajarishda ichki xatolik yuz berdi.",
+                                    null));
                 }
             }
         } catch (RuntimeException ex) {

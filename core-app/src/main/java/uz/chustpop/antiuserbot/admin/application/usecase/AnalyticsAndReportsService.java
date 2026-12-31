@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.chustpop.antiuserbot.admin.application.port.out.AnalyticsQueryRepository;
@@ -104,6 +105,12 @@ public class AnalyticsAndReportsService {
     @Transactional(readOnly = true)
     public List<ExportableMemberRow> loadMembersForCsvExport(UUID monitoredChatId) {
         return analyticsRepository.loadMembersForExport(monitoredChatId, 25_000);
+    }
+
+    @Transactional(readOnly = true)
+    public long streamMembersForCsvExport(
+            UUID monitoredChatId, Consumer<ExportableMemberRow> consumer) {
+        return analyticsRepository.streamMembersForExport(monitoredChatId, 25_000, consumer);
     }
 
     /**

@@ -3664,10 +3664,19 @@
   }
 
   function openLinkedMember() {
-    const id = parseDeepLinkMemberId();
-    if (id && getToken()) {
-      openMemberDetail(id);
+    const link = parseDeepLink();
+    if (!link || !link.memberId || !getToken()) {
+      return;
     }
+    if (link.chatId && state.chats.length > 0 && !state.chats.some((c) => c.id === link.chatId)) {
+      setMemberHash(null);
+      showToast(
+        i18nT("deepLinkDenied", "Sizda ushbu guruh ma’lumotlarini ko‘rish huquqi yo‘q."),
+        "error"
+      );
+      return;
+    }
+    openMemberDetail(link.memberId);
   }
 
   function switchTab(tabName) {

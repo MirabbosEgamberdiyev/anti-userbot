@@ -1097,7 +1097,7 @@ class AdminBotCommandTest {
                         notificationPort,
                         callbackTokens,
                         props,
-                        fixedClock);
+                        Clock.fixed(now, ZoneOffset.UTC));
         AdminBotCommandService cmdService =
                 new AdminBotCommandService(
                         notificationPort,
@@ -1502,7 +1502,7 @@ class AdminBotCommandTest {
                         notificationPort,
                         callbackTokens,
                         props,
-                        fixedClock);
+                        Clock.fixed(now, ZoneOffset.UTC));
 
         // 1. Suspects page 1 shows real name "Fazliddin" (not Nomsiz) AND "Keyingi" button
         clientMenu.handleClientCallbackPreview(
@@ -1599,5 +1599,96 @@ class AdminBotCommandTest {
         assertThat(flatPub)
                 .extracting(NoticeButton::text)
                 .anyMatch(t -> t.contains("Namuna ogohlantirish"));
+    }
+
+    @Test
+    void configuredAdminOutsideAdminChatDoesNotLeakAdminChatId() {
+        // Configured admin (910000002) messages bot from private chat (910000002 != adminChatId
+        // 910000001)
+        service.handleCommand(new AdminChatCommandEvent(910000002L, 910000002L, "/start", now));
+
+        ArgumentCaptor<String> msg = ArgumentCaptor.forClass(String.class);
+        verify(notificationPort).sendToChat(eq(910000002L), msg.capture());
+        assertThat(msg.getValue()).contains("admin chatida ishlaydi").doesNotContain("910000001");
+    }
+
+    @Test
+    void ownerPreviewModeBlocksRealModerationAndSourceMutations() {
+        var monitoredChatPort =
+                mock(
+                        uz.chustpop.antiuserbot.monitoring.application.port.in.MonitoredChatPort
+                                .class);
+        var memberDir =
+                mock(
+                        uz.chustpop.antiuserbot.monitoring.application.port.in
+                                .MemberDirectoryQueryPort.class);
+        var chatAuth = mock(ChatAccessAuthorizationService.class);
+        UUID chatUuid = UUID.randomUUID();
+        var activeChat =
+                new uz.chustpop.antiuserbot.monitoring.domain.MonitoredChat(
+                        chatUuid,
+                        -1001903454669L,
+                        "SUPERGROUP",
+                        "TEST GROUP",
+                        "test_group",
+                        uz.chustpop.antiuserbot.monitoring.domain.MonitoredChatStatus.ACTIVE,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        true,
+                        true,
+                        now,
+                        now,
+                        1L);
+        when(monitoredChatPort.listByStatus(
+                        uz.chustpop.antiuserbot.monitoring.domain.MonitoredChatStatus.ACTIVE))
+                .thenReturn(List.of(activeChat));
+        when(monitoredChatPort.findById(chatUuid)).thenReturn(Optional.of(activeChat));
+        when(memberDir.findMemberInChat(chatUuid, 555001L)).thenReturn(Optional.empty());
+
+        var clientMenu =
+                new ClientBotMenuService(
+                        chatAuth,
+                        monitoredChatPort,
+                        memberDir,
+                        detectionQueryPort,
+                        externalSourcesUseCase,
+                        moderationUseCase,
+                        whitelistUseCase,
+                        publicChatLookupPort,
+                        authService,
+                        notificationPort,
+                        callbackTokens,
+                        props,
+                        Clock.fixed(now, ZoneOffset.UTC));
+
+        String cid = chatUuid.toString().substring(0, 8);
+        NoticeButton roleBtn = NoticeButton.callback("Rol", "dummy");
+
+        // 1. BAN in preview mode must NEVER invoke moderationUseCase
+        clientMenu.handleClientCallbackPreview(
+                new TelegramCallbackReceivedEvent(
+                        8001L, "cb-prev-ban", 910000001L, "owner", 910000001L, 40L, "x", now),
+                "ok:" + cid + ":B:555001",
+                uz.chustpop.antiuserbot.admin.domain.ClientRoleType.CLIENT_ADMIN,
+                roleBtn);
+        verify(moderationUseCase, never()).execute(any());
+        verify(notificationPort)
+                .answerCallback(eq("cb-prev-ban"), contains("Ko‘rish rejimi"), eq(true));
+
+        // 2. Delete external source in preview mode must NEVER invoke externalSourcesUseCase.remove
+        clientMenu.handleClientCallbackPreview(
+                new TelegramCallbackReceivedEvent(
+                        8002L, "cb-prev-del", 910000001L, "owner", 910000001L, 40L, "x", now),
+                "sdelo:" + cid + ":11111111",
+                uz.chustpop.antiuserbot.admin.domain.ClientRoleType.CLIENT_ADMIN,
+                roleBtn);
+        verify(externalSourcesUseCase, never()).remove(any(), any());
+        verify(notificationPort)
+                .answerCallback(eq("cb-prev-del"), contains("Ko‘rish rejimi"), eq(true));
     }
 }
