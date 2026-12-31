@@ -85,6 +85,7 @@ public class ClientBotMenuService {
     private final Clock clock;
     private final AntiScraperService antiScraperService;
     private final UserPreferenceRepository userPreferenceRepository;
+    private final PremiumSubscriptionService premiumSubscriptionService;
 
     private final Map<Long, ClientPrompt> prompts = new ConcurrentHashMap<>();
     private final uz.chustpop.antiuserbot.shared.domain.SlidingWindowRateLimiter leadLimiter;
@@ -154,7 +155,6 @@ public class ClientBotMenuService {
                 null);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
     public ClientBotMenuService(
             ChatAccessAuthorizationService authorizationService,
             MonitoredChatPort monitoredChatPort,
@@ -171,8 +171,46 @@ public class ClientBotMenuService {
             Clock clock,
             AntiScraperService antiScraperService,
             UserPreferenceRepository userPreferenceRepository) {
+        this(
+                authorizationService,
+                monitoredChatPort,
+                memberDirectoryPort,
+                detectionQueryPort,
+                externalSourcesUseCase,
+                moderationUseCase,
+                whitelistUseCase,
+                publicChatLookupPort,
+                authService,
+                notificationPort,
+                callbackTokens,
+                properties,
+                clock,
+                antiScraperService,
+                userPreferenceRepository,
+                null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ClientBotMenuService(
+            ChatAccessAuthorizationService authorizationService,
+            MonitoredChatPort monitoredChatPort,
+            MemberDirectoryQueryPort memberDirectoryPort,
+            DetectionQueryPort detectionQueryPort,
+            ManageExternalSourcesUseCase externalSourcesUseCase,
+            ExecuteModerationDecisionUseCase moderationUseCase,
+            ManageWhitelistUseCase whitelistUseCase,
+            TelegramPublicChatLookupPort publicChatLookupPort,
+            AdminAuthService authService,
+            AdminNotificationPort notificationPort,
+            CallbackTokenService callbackTokens,
+            AntiUserbotProperties properties,
+            Clock clock,
+            AntiScraperService antiScraperService,
+            UserPreferenceRepository userPreferenceRepository,
+            PremiumSubscriptionService premiumSubscriptionService) {
         this.antiScraperService = antiScraperService;
         this.userPreferenceRepository = userPreferenceRepository;
+        this.premiumSubscriptionService = premiumSubscriptionService;
         this.authorizationService = authorizationService;
         this.monitoredChatPort = monitoredChatPort;
         this.memberDirectoryPort = memberDirectoryPort;
@@ -774,6 +812,20 @@ public class ClientBotMenuService {
             }
             case "plans" -> {
                 notificationPort.answerCallback(event.callbackQueryId(), "", false);
+                String statusBanner = "🆓 Joriy obuna holati: Bepul rejim\n\n";
+                if (premiumSubscriptionService != null) {
+                    var activeSub =
+                            premiumSubscriptionService.findActiveSubscription(userId, chat.id());
+                    if (activeSub.isPresent()) {
+                        var sub = activeSub.get();
+                        String until =
+                                sub.endsAt() != null
+                                        ? SHORT_DT.format(sub.endsAt()) + " gacha"
+                                        : "muddatsiz";
+                        statusBanner =
+                                "⭐ Joriy obuna: FAOL (" + sub.planCode() + " · " + until + ")\n\n";
+                    }
+                }
                 List<List<NoticeButton>> pRows = new ArrayList<>();
                 pRows.add(
                         List.of(
@@ -796,46 +848,78 @@ public class ClientBotMenuService {
                 render(
                         event,
                         withRoleSwitch(
-                                new View(AdminBotMenuService.PRICING_TEXT, pRows),
+                                new View(statusBanner + AdminBotMenuService.PRICING_TEXT, pRows),
                                 roleSwitchButton));
             }
             case "lead" -> {
-                String kind =
-                        seg.length >= 3 && "aud".equals(seg[2]) ? "Guruh auditi" : "Premium ulash";
-                if (!previewMode && !leadLimiter.tryAcquire(String.valueOf(userId))) {
+                boolean isAudit = seg.length >= 3 && "aud".equals(seg[2]);
+                String kind = isAudit ? "Guruh auditi" : "Premium ulash";
+                String who =
+                        event.fromUsername() != null && !event.fromUsername().isBlank()
+                                ? "@" + event.fromUsername()
+                                : "ID " + userId;
+                boolean alreadyOpen = false;
+                if (!previewMode && premiumSubscriptionService != null) {
+                    var outcome =
+                            premiumSubscriptionService.submitRequest(
+                                    userId,
+                                    event.fromUsername(),
+                                    who,
+                                    chat.id(),
+                                    isAudit ? "AUDIT" : "PREMIUM",
+                                    null,
+                                    "Telegram Bot (mijoz menyusi: " + chat.title() + ")");
+                    if (outcome.rateLimited()) {
+                        notificationPort.answerCallback(
+                                event.callbackQueryId(),
+                                "Soatiga maksimal 3 ta so'rov yuborish mumkin",
+                                true);
+                        return;
+                    }
+                    alreadyOpen = outcome.alreadyOpen();
+                } else if (!previewMode && !leadLimiter.tryAcquire(String.valueOf(userId))) {
                     notificationPort.answerCallback(
                             event.callbackQueryId(),
                             "Soatiga maksimal 2 ta so'rov yuborish mumkin",
                             true);
                     return;
                 }
-                String who =
-                        event.fromUsername() != null && !event.fromUsername().isBlank()
-                                ? "@" + event.fromUsername()
-                                : "ID " + userId;
-                notificationPort.sendToAdminChat(
-                        "📩 Yangi so'rov ("
-                                + kind
-                                + (previewMode ? " — sinov" : "")
-                                + ")\n\n"
-                                + "Mijoz: "
-                                + who
-                                + " (ID: "
-                                + userId
-                                + ")\nChat: "
-                                + chat.title()
-                                + " ("
-                                + chat.telegramChatId()
-                                + ")");
+                if (!alreadyOpen) {
+                    notificationPort.sendToAdminChat(
+                            "📩 Yangi so'rov ("
+                                    + kind
+                                    + (previewMode ? " — sinov" : "")
+                                    + ")\n\n"
+                                    + "Mijoz: "
+                                    + who
+                                    + " (ID: "
+                                    + userId
+                                    + ")\nChat: "
+                                    + chat.title()
+                                    + " ("
+                                    + chat.telegramChatId()
+                                    + ")");
+                }
                 notificationPort.answerCallback(
-                        event.callbackQueryId(), "So'rov yuborildi!", false);
+                        event.callbackQueryId(),
+                        alreadyOpen
+                                ? "Avvalgi so'rovingiz ko'rib chiqilmoqda"
+                                : "So'rov yuborildi!",
+                        false);
+                String replyText =
+                        alreadyOpen
+                                ? "⏳ Sizning avvalgi \""
+                                        + kind
+                                        + "\" so'rovingiz allaqachon ro'yxatga olingan va ko'rib"
+                                        + " chiqilmoqda."
+                                : "✅ So'rovingiz qabul qilindi va ro'yxatga saqlandi!\n\nXizmat turi: "
+                                        + kind
+                                        + "\nTez orada siz bilan bog'lanamiz.";
                 render(
                         event,
                         withRoleSwitch(
                                 new View(
-                                        "✅ So'rovingiz qabul qilindi!\n\nXizmat turi: "
-                                                + kind
-                                                + "\nTez orada siz bilan bog'lanamiz.",
+                                        replyText,
                                         List.of(
                                                 List.of(
                                                         cb(

@@ -73,6 +73,10 @@ class TelegramWebhookRegistrationTest {
     void startupConfiguresBotCommandsAndProfileDescriptionsWithinTelegramLimits() {
         assertThat(TelegramBotLifecycleRunner.SHORT_DESCRIPTION.length()).isLessThanOrEqualTo(120);
         assertThat(TelegramBotLifecycleRunner.FULL_DESCRIPTION.length()).isLessThanOrEqualTo(512);
+        assertThat(TelegramBotLifecycleRunner.SHORT_DESCRIPTION)
+                .doesNotContainIgnoringCase("userbot");
+        assertThat(TelegramBotLifecycleRunner.FULL_DESCRIPTION)
+                .doesNotContainIgnoringCase("userbot");
 
         when(settings.registerBotCommands()).thenReturn(true);
         when(settings.adminChatId()).thenReturn(-100999L);
@@ -85,7 +89,15 @@ class TelegramWebhookRegistrationTest {
 
         runner.onApplicationReady();
 
-        telegram.verify(2, postRequestedFor(urlPathEqualTo(SET_COMMANDS)));
+        telegram.verify(4, postRequestedFor(urlPathEqualTo(SET_COMMANDS)));
+        telegram.verify(
+                1,
+                postRequestedFor(urlPathEqualTo(SET_COMMANDS))
+                        .withRequestBody(containing("\"type\":\"default\"")));
+        telegram.verify(
+                1,
+                postRequestedFor(urlPathEqualTo(SET_COMMANDS))
+                        .withRequestBody(containing("\"type\":\"all_group_chats\"")));
         telegram.verify(
                 1,
                 postRequestedFor(urlPathEqualTo(SET_SHORT_DESC))

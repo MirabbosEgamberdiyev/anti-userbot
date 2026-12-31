@@ -1,7 +1,9 @@
 package uz.chustpop.antiuserbot.detection.domain;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -15,8 +17,31 @@ public final class RiskDecisionEngine {
             return new RiskEvaluationOutcome(RiskLevel.LOW, 0, "Shubhali dalil yo'q", false, false);
         }
 
-        long a1Count = allEvidences.stream().filter(e -> e.signalCode() == SignalCode.A1).count();
-        long a3Count = allEvidences.stream().filter(e -> e.signalCode() == SignalCode.A3).count();
+        // Deduplicate correlated signals originating from the exact same underlying event
+        // (same non-blank dedupKey): e.g., A1 + A3 for the same leakMatchId must not double-count
+        // score or inflate event count.
+        List<EvidenceItem> distinctForScoring = deduplicateByEventKey(allEvidences);
+
+        long a1Count =
+                allEvidences.stream()
+                        .filter(e -> e.signalCode() == SignalCode.A1)
+                        .map(
+                                e ->
+                                        hasKey(e.dedupKey())
+                                                ? e.dedupKey()
+                                                : "a1-" + System.identityHashCode(e))
+                        .distinct()
+                        .count();
+        long a3Count =
+                allEvidences.stream()
+                        .filter(e -> e.signalCode() == SignalCode.A3)
+                        .map(
+                                e ->
+                                        hasKey(e.dedupKey())
+                                                ? e.dedupKey()
+                                                : "a3-" + System.identityHashCode(e))
+                        .distinct()
+                        .count();
         Set<SignalCode> bSignals =
                 allEvidences.stream()
                         .map(EvidenceItem::signalCode)
@@ -41,7 +66,10 @@ public final class RiskDecisionEngine {
 
         int score =
                 Math.min(
-                        100, allEvidences.stream().mapToInt(e -> e.signalCode().baseScore()).sum());
+                        100,
+                        distinctForScoring.stream()
+                                .mapToInt(e -> e.signalCode().baseScore())
+                                .sum());
 
         boolean hasDecisiveSignal = a1Count > 0 || a3Count > 0;
         boolean suppressedByWhitelistOrAdmin =
@@ -52,7 +80,7 @@ public final class RiskDecisionEngine {
         boolean includeInDigest = !suppressedByWhitelistOrAdmin && level == RiskLevel.MEDIUM;
 
         String explanation =
-                allEvidences.stream()
+                distinctForScoring.stream()
                         .sorted((x, y) -> y.occurredAt().compareTo(x.occurredAt()))
                         .limit(3)
                         .map(e -> "[" + e.signalCode().name() + "] " + e.summary())
@@ -60,6 +88,27 @@ public final class RiskDecisionEngine {
 
         return new RiskEvaluationOutcome(
                 level, score, explanation, notifyImmediate, includeInDigest);
+    }
+
+    private static List<EvidenceItem> deduplicateByEventKey(List<EvidenceItem> items) {
+        Map<String, EvidenceItem> byKey = new LinkedHashMap<>();
+        int anonCounter = 0;
+        for (EvidenceItem item : items) {
+            String key =
+                    hasKey(item.dedupKey()) ? item.dedupKey().trim() : "__anon_" + (anonCounter++);
+            EvidenceItem prev = byKey.get(key);
+            if (prev == null
+                    || item.signalCode().baseScore() > prev.signalCode().baseScore()
+                    || (item.signalCode().baseScore() == prev.signalCode().baseScore()
+                            && item.occurredAt().isAfter(prev.occurredAt()))) {
+                byKey.put(key, item);
+            }
+        }
+        return List.copyOf(byKey.values());
+    }
+
+    private static boolean hasKey(String key) {
+        return key != null && !key.isBlank();
     }
 
     public record EvidenceItem(

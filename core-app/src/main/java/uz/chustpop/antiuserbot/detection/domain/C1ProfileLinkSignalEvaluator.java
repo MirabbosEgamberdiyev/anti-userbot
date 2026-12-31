@@ -11,6 +11,7 @@ public final class C1ProfileLinkSignalEvaluator implements SignalEvaluator {
     private static final Pattern LINK_PATTERN =
             Pattern.compile(
                     "(?:t\\s*\\.\\s*me/|telegram\\s*\\.\\s*(?:me|dog)/|tg://resolve"
+                            + "|(?:bit\\.ly|tinyurl\\.com|clck\\.ru|cutt\\.ly|t\\.co|goo\\.gl)/[a-z0-9_\\-]{3,}"
                             + "|@[a-z0-9_]{4,}(?:bot|taxi|taksi|pop|chust|toshkent|tashkent"
                             + "|elon|pochta|kanal|guruh|avto|dispatch))",
                     Pattern.CASE_INSENSITIVE);

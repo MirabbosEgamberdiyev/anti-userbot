@@ -101,6 +101,20 @@ public class SecurityConfig {
                                         .requestMatchers("/api/v1/audit-log/**", "/api/v1/owner/**")
                                         .hasRole("OWNER")
                                         .requestMatchers(
+                                                HttpMethod.POST,
+                                                "/api/v1/premium/requests/*/review")
+                                        .hasRole("OWNER")
+                                        .requestMatchers(
+                                                HttpMethod.POST, "/api/v1/premium/subscriptions")
+                                        .hasRole("OWNER")
+                                        .requestMatchers(
+                                                HttpMethod.PATCH,
+                                                "/api/v1/premium/subscriptions/**")
+                                        .hasRole("OWNER")
+                                        .requestMatchers(
+                                                HttpMethod.POST, "/api/v1/premium/requests")
+                                        .hasAnyRole("OWNER", "ADMIN", "CLIENT_ADMIN")
+                                        .requestMatchers(
                                                 HttpMethod.GET, "/api/v1/chats/*/members/export")
                                         .hasAnyRole("OWNER", "ADMIN", "CLIENT_ADMIN")
                                         .requestMatchers(HttpMethod.GET, "/api/v1/settings/**")

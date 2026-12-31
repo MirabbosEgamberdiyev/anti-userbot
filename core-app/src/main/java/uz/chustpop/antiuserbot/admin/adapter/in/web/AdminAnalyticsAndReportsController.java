@@ -21,6 +21,8 @@ import uz.chustpop.antiuserbot.admin.application.usecase.AnalyticsAndReportsServ
 import uz.chustpop.antiuserbot.admin.application.usecase.AnalyticsAndReportsService.DailyDigestReport;
 import uz.chustpop.antiuserbot.admin.application.usecase.ChatAccessAuthorizationService;
 import uz.chustpop.antiuserbot.admin.application.usecase.ChatAccessAuthorizationService.AccessibleChat;
+import uz.chustpop.antiuserbot.admin.application.usecase.DetectionFeedbackService;
+import uz.chustpop.antiuserbot.admin.application.usecase.DetectionFeedbackService.FeedbackSummary;
 import uz.chustpop.antiuserbot.shared.domain.BotLanguage;
 
 /**
@@ -32,16 +34,19 @@ import uz.chustpop.antiuserbot.shared.domain.BotLanguage;
 public class AdminAnalyticsAndReportsController {
 
     private final AnalyticsAndReportsService analyticsService;
+    private final DetectionFeedbackService feedbackService;
     private final ChatAccessAuthorizationService authorizationService;
     private final UserPreferenceRepository preferenceRepository;
     private final Clock clock;
 
     public AdminAnalyticsAndReportsController(
             AnalyticsAndReportsService analyticsService,
+            DetectionFeedbackService feedbackService,
             ChatAccessAuthorizationService authorizationService,
             UserPreferenceRepository preferenceRepository,
             Clock clock) {
         this.analyticsService = analyticsService;
+        this.feedbackService = feedbackService;
         this.authorizationService = authorizationService;
         this.preferenceRepository = preferenceRepository;
         this.clock = clock;
@@ -61,6 +66,13 @@ public class AdminAnalyticsAndReportsController {
             @RequestParam(required = false) UUID chatId, @AuthenticationPrincipal Jwt jwt) {
         UUID scoped = resolveReadableScope(chatId, jwt);
         return analyticsService.getDailyDigest(scoped);
+    }
+
+    @GetMapping("/stats/feedback-summary")
+    public FeedbackSummary feedbackSummary(
+            @RequestParam(required = false) UUID chatId, @AuthenticationPrincipal Jwt jwt) {
+        UUID scoped = resolveReadableScope(chatId, jwt);
+        return feedbackService.getSummary(scoped);
     }
 
     @GetMapping("/preferences/language")

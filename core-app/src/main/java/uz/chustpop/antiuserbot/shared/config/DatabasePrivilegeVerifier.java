@@ -35,7 +35,7 @@ public class DatabasePrivilegeVerifier implements InitializingBean {
               AND NOT (
                     has_table_privilege(c.oid, 'SELECT')
                 AND has_table_privilege(c.oid, 'INSERT')
-                AND (c.relname IN ('evidence', 'admin_audit_log')
+                AND (c.relname IN ('evidence', 'admin_audit_log', 'detection_feedback')
                      OR has_table_privilege(c.oid, 'UPDATE')))
             ORDER BY c.relname
             """;

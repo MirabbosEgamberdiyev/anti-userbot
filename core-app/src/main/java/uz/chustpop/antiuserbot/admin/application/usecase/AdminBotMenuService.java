@@ -29,6 +29,10 @@ import uz.chustpop.antiuserbot.admin.application.usecase.AdminAuthService.Issued
 import uz.chustpop.antiuserbot.admin.domain.BotTextCatalog;
 import uz.chustpop.antiuserbot.admin.domain.ClientChatRole;
 import uz.chustpop.antiuserbot.admin.domain.ClientRoleStatus;
+import uz.chustpop.antiuserbot.admin.domain.PremiumRequest;
+import uz.chustpop.antiuserbot.admin.domain.PremiumRequestStatus;
+import uz.chustpop.antiuserbot.admin.domain.Subscription;
+import uz.chustpop.antiuserbot.admin.domain.SubscriptionStatus;
 import uz.chustpop.antiuserbot.alerting.application.port.in.AdminNotificationPort;
 import uz.chustpop.antiuserbot.alerting.application.port.in.AdminNotificationPort.NoticeButton;
 import uz.chustpop.antiuserbot.alerting.application.port.in.AdminNotificationPort.OutboxSnapshot;
@@ -89,6 +93,7 @@ public class AdminBotMenuService {
     static final char MENU_HELP = 'H';
     static final char MENU_TENANTS = 'O';
     static final char MENU_ANTISCRAPER = 'Z';
+    static final char MENU_PREMIUM = 'E';
     static final char PUBLIC_INFO = 'I';
     static final char PROMPT_CANCEL = 'Q';
     static final char ROLE_SWITCH = 'V';
@@ -194,6 +199,7 @@ public class AdminBotMenuService {
     private final Clock clock;
     private final AntiScraperService antiScraperService;
     private final UserPreferenceRepository userPreferenceRepository;
+    private final PremiumSubscriptionService premiumSubscriptionService;
 
     private final Map<PromptKey, PendingPrompt> pendingPrompts = new ConcurrentHashMap<>();
     private final Map<Long, PreviewRole> previewRoles = new ConcurrentHashMap<>();
@@ -300,7 +306,6 @@ public class AdminBotMenuService {
                 null);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
     public AdminBotMenuService(
             AdminNotificationPort notificationPort,
             ManageExternalSourcesUseCase externalSourcesUseCase,
@@ -326,8 +331,64 @@ public class AdminBotMenuService {
             Clock clock,
             AntiScraperService antiScraperService,
             UserPreferenceRepository userPreferenceRepository) {
+        this(
+                notificationPort,
+                externalSourcesUseCase,
+                workerHeartbeatUseCase,
+                detectionQueryPort,
+                whitelistUseCase,
+                memberQueryPort,
+                groupControl,
+                monitoredGroupProvider,
+                monitoredChatPort,
+                clientRolesService,
+                settingsProvider,
+                publicChatLookupPort,
+                workerControlPort,
+                authService,
+                moderationUseCase,
+                moderationHistoryQueryPort,
+                detectionSettingsUseCase,
+                groupAccessPort,
+                callbackTokens,
+                auditUseCase,
+                properties,
+                clock,
+                antiScraperService,
+                userPreferenceRepository,
+                null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AdminBotMenuService(
+            AdminNotificationPort notificationPort,
+            ManageExternalSourcesUseCase externalSourcesUseCase,
+            MonitorWorkerHeartbeatUseCase workerHeartbeatUseCase,
+            DetectionQueryPort detectionQueryPort,
+            ManageWhitelistUseCase whitelistUseCase,
+            MemberQueryPort memberQueryPort,
+            MonitoredGroupControlService groupControl,
+            MonitoredGroupProvider monitoredGroupProvider,
+            MonitoredChatPort monitoredChatPort,
+            ManageClientRolesService clientRolesService,
+            DetectionSettingsProvider settingsProvider,
+            TelegramPublicChatLookupPort publicChatLookupPort,
+            WorkerControlPort workerControlPort,
+            AdminAuthService authService,
+            ExecuteModerationDecisionUseCase moderationUseCase,
+            ModerationHistoryQueryPort moderationHistoryQueryPort,
+            ManageDetectionSettingsUseCase detectionSettingsUseCase,
+            GroupAccessPort groupAccessPort,
+            CallbackTokenService callbackTokens,
+            RecordAdminActionUseCase auditUseCase,
+            AntiUserbotProperties properties,
+            Clock clock,
+            AntiScraperService antiScraperService,
+            UserPreferenceRepository userPreferenceRepository,
+            PremiumSubscriptionService premiumSubscriptionService) {
         this.antiScraperService = antiScraperService;
         this.userPreferenceRepository = userPreferenceRepository;
+        this.premiumSubscriptionService = premiumSubscriptionService;
         this.notificationPort = notificationPort;
         this.externalSourcesUseCase = externalSourcesUseCase;
         this.workerHeartbeatUseCase = workerHeartbeatUseCase;
@@ -602,41 +663,77 @@ public class AdminBotMenuService {
         long userId = event.fromTelegramUserId();
         boolean ownerPreview = isRealOwner(userId) && previewRole(userId) == PreviewRole.PUBLIC;
         if ("lead:prem".equals(payload) || "lead:aud".equals(payload)) {
-            if (!ownerPreview && !leadLimiter.tryAcquire(String.valueOf(userId))) {
+            boolean isAudit = "lead:aud".equals(payload);
+            String kind = isAudit ? "Guruh auditi" : "Premium ulash";
+            String who =
+                    event.fromUsername() != null && !event.fromUsername().isBlank()
+                            ? "@" + event.fromUsername()
+                            : "ID " + userId;
+            boolean alreadyOpen = false;
+            if (!ownerPreview && premiumSubscriptionService != null) {
+                var outcome =
+                        premiumSubscriptionService.submitRequest(
+                                userId,
+                                event.fromUsername(),
+                                who,
+                                null,
+                                isAudit ? "AUDIT" : "PREMIUM",
+                                null,
+                                "Telegram Bot (ommaviy menyu)");
+                if (outcome.rateLimited()) {
+                    notificationPort.answerCallback(
+                            event.callbackQueryId(),
+                            "Soatiga maksimal 3 ta so'rov yuborish mumkin",
+                            true);
+                    return true;
+                }
+                alreadyOpen = outcome.alreadyOpen();
+            } else if (!ownerPreview && !leadLimiter.tryAcquire(String.valueOf(userId))) {
                 notificationPort.answerCallback(
                         event.callbackQueryId(),
                         "Soatiga maksimal 2 ta so'rov yuborish mumkin",
                         true);
                 return true;
             }
-            String kind = "lead:aud".equals(payload) ? "Guruh auditi" : "Premium ulash";
-            String who =
-                    event.fromUsername() != null && !event.fromUsername().isBlank()
-                            ? "@" + event.fromUsername()
-                            : "ID " + userId;
-            notificationPort.sendToAdminChat(
-                    "📩 Yangi mijoz so'rovi ("
-                            + kind
-                            + (ownerPreview ? " — sinov" : "")
-                            + ")\n\n"
-                            + "Foydalanuvchi: "
-                            + who
-                            + "\nTelegram ID: "
-                            + userId);
+            if (!alreadyOpen) {
+                String adminNotice =
+                        "📩 Yangi mijoz so'rovi ("
+                                + kind
+                                + (ownerPreview ? " — sinov" : "")
+                                + ")\n\n"
+                                + "Foydalanuvchi: "
+                                + who
+                                + "\nTelegram ID: "
+                                + userId;
+                if (premiumSubscriptionService != null) {
+                    notificationPort.sendToAdminChat(
+                            adminNotice,
+                            List.of(List.of(cb("💎 Premium so'rovlar", MENU_PREMIUM, "list"))));
+                } else {
+                    notificationPort.sendToAdminChat(adminNotice);
+                }
+            }
             notificationPort.answerCallback(
-                    event.callbackQueryId(), "So'rovingiz qabul qilindi!", false);
+                    event.callbackQueryId(),
+                    alreadyOpen
+                            ? "Avvalgi so'rovingiz ko'rib chiqilmoqda"
+                            : "So'rovingiz qabul qilindi!",
+                    false);
             List<List<NoticeButton>> rows = new ArrayList<>();
             rows.add(List.of(cb("⬅️ Bosh sahifa", PUBLIC_INFO, "back")));
             if (ownerPreview) {
                 rows.add(List.of(roleSwitchButton(userId)));
             }
-            notificationPort.editChatMessage(
-                    event.chatId(),
-                    event.messageId(),
-                    "✅ So'rovingiz qabul qilindi!\n\nXizmat turi: "
-                            + kind
-                            + "\nTez orada siz bilan bog'lanamiz.",
-                    rows);
+            String replyText =
+                    alreadyOpen
+                            ? "⏳ Sizning avvalgi \""
+                                    + kind
+                                    + "\" so'rovingiz allaqachon ro'yxatga olingan va ko'rib"
+                                    + " chiqilmoqda."
+                            : "✅ So'rovingiz qabul qilindi va ro'yxatga saqlandi!\n\nXizmat turi: "
+                                    + kind
+                                    + "\nTez orada siz bilan bog'lanamiz.";
+            notificationPort.editChatMessage(event.chatId(), event.messageId(), replyText, rows);
             return true;
         }
         notificationPort.answerCallback(event.callbackQueryId(), "", false);
@@ -705,6 +802,10 @@ public class AdminBotMenuService {
             }
             case MENU_ANTISCRAPER -> {
                 handleAntiScraperMenu(event, cb.payload());
+                yield true;
+            }
+            case MENU_PREMIUM -> {
+                handlePremiumMenu(event, cb.payload());
                 yield true;
             }
             case PROMPT_CANCEL -> {
@@ -846,6 +947,17 @@ public class AdminBotMenuService {
                     List.of(
                             cb("📥 So'rovlar (" + pendingCount + ")", MENU_TENANTS, "pend"),
                             cb("👥 Guruhlar va Mijozlar", MENU_TENANTS, "chats")));
+            if (premiumSubscriptionService != null) {
+                int premPending =
+                        premiumSubscriptionService
+                                .listAllRequests(PremiumRequestStatus.PENDING, 50)
+                                .size();
+                String premLabel =
+                        premPending > 0
+                                ? "💎 Premium va Obunalar (" + premPending + ")"
+                                : "💎 Premium va Obunalar";
+                buttons.add(List.of(cb(premLabel, MENU_PREMIUM, "list")));
+            }
         }
         buttons.add(
                 List.of(
@@ -3594,6 +3706,105 @@ public class AdminBotMenuService {
                 .map(MonitoredChat::id)
                 .findFirst()
                 .orElse(null);
+    }
+
+    private void handlePremiumMenu(TelegramCallbackReceivedEvent event, String payload) {
+        long actorId = event.fromTelegramUserId();
+        if (!isRealOwner(actorId) || premiumSubscriptionService == null) {
+            notificationPort.answerCallback(
+                    event.callbackQueryId(), "Bu bo'lim faqat platforma egasi uchun", true);
+            return;
+        }
+        String p = payload != null ? payload : "list";
+        if (p.startsWith("apr:") || p.startsWith("rej:")) {
+            boolean approve = p.startsWith("apr:");
+            String shortId = p.substring(4);
+            Optional<PremiumRequest> match =
+                    premiumSubscriptionService.listAllRequests(null, 100).stream()
+                            .filter(r -> r.id().toString().startsWith(shortId))
+                            .findFirst();
+            if (match.isEmpty()) {
+                notificationPort.answerCallback(event.callbackQueryId(), "So'rov topilmadi", true);
+                renderEdited(event, buildPremiumMenuView());
+                return;
+            }
+            PremiumRequest target = match.get();
+            premiumSubscriptionService.reviewRequest(
+                    target.id(),
+                    target.version(),
+                    approve ? PremiumRequestStatus.APPROVED : PremiumRequestStatus.REJECTED,
+                    actorId,
+                    event.fromUsername() != null ? "@" + event.fromUsername() : "owner-" + actorId,
+                    approve ? "Telegram Bot orqali tasdiqlandi" : "Telegram Bot orqali rad etildi",
+                    approve,
+                    30,
+                    true);
+            notificationPort.answerCallback(
+                    event.callbackQueryId(),
+                    approve ? "Tasdiqlandi va 30 kun faollashtirildi" : "So'rov rad etildi",
+                    false);
+            renderEdited(event, buildPremiumMenuView());
+            return;
+        }
+        notificationPort.answerCallback(event.callbackQueryId(), "", false);
+        renderEdited(event, buildPremiumMenuView());
+    }
+
+    private View buildPremiumMenuView() {
+        List<PremiumRequest> pending =
+                premiumSubscriptionService.listAllRequests(PremiumRequestStatus.PENDING, 10);
+        List<Subscription> activeSubs =
+                premiumSubscriptionService.listAllSubscriptions(SubscriptionStatus.ACTIVE, 10);
+        StringBuilder sb = new StringBuilder();
+        sb.append("💎 Premium so'rovlar va Obunalar\n\n");
+        sb.append("📥 Kutilayotgan so'rovlar: ").append(pending.size()).append("\n");
+        List<List<NoticeButton>> rows = new ArrayList<>();
+        if (pending.isEmpty()) {
+            sb.append("  Hozircha yangi so'rov yo'q.\n");
+        } else {
+            int i = 1;
+            for (PremiumRequest req : pending.stream().limit(5).toList()) {
+                String who =
+                        req.requesterUsername() != null && !req.requesterUsername().isBlank()
+                                ? "@" + req.requesterUsername()
+                                : "ID " + req.requesterTelegramId();
+                String kind = "AUDIT".equals(req.requestType()) ? "Audit" : "Premium";
+                sb.append(i++)
+                        .append(") ")
+                        .append(who)
+                        .append(" · ")
+                        .append(kind)
+                        .append(" (")
+                        .append(SHORT_DT.format(req.createdAt()))
+                        .append(")\n");
+                String sid = req.id().toString().substring(0, 8);
+                rows.add(
+                        List.of(
+                                cb(
+                                        "✅ " + truncateLabel(who, 14) + " (30k)",
+                                        MENU_PREMIUM,
+                                        "apr:" + sid),
+                                cb("❌ Rad etish", MENU_PREMIUM, "rej:" + sid)));
+            }
+        }
+        sb.append("\n⭐ Faol obunalar: ").append(activeSubs.size()).append("\n");
+        for (Subscription sub : activeSubs.stream().limit(5).toList()) {
+            String owner =
+                    sub.ownerUsername() != null && !sub.ownerUsername().isBlank()
+                            ? "@" + sub.ownerUsername()
+                            : "ID " + sub.ownerTelegramId();
+            String until = sub.endsAt() != null ? SHORT_DT.format(sub.endsAt()) : "muddatsiz";
+            sb.append("• ")
+                    .append(owner)
+                    .append(" — ")
+                    .append(sub.planCode())
+                    .append(" (")
+                    .append(until)
+                    .append(" gacha)\n");
+        }
+        sb.append("\nTo'liq boshqaruv (uzaytirish, to'xtatish) Web Boshqaruv Panelida ham mavjud.");
+        rows.add(navFooter(MENU_PREMIUM, "list"));
+        return new View(sb.toString(), rows);
     }
 
     private static String markActive(String label, boolean active) {

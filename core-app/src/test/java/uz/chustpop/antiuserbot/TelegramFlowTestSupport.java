@@ -88,6 +88,7 @@ abstract class TelegramFlowTestSupport {
         jdbcTemplate.execute(
                 """
                 TRUNCATE TABLE outbox_tasks, worker_heartbeats, admin_audit_log,
+                    detection_feedback, subscriptions, premium_requests,
                     user_preferences, revoked_jwt_tokens,
                     member_notes, client_chat_roles, monitored_chats,
                     whitelist, moderation_decisions, admin_alerts, risk_assessments,

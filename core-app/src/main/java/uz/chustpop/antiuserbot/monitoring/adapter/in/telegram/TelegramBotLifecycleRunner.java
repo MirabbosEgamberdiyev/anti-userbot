@@ -37,16 +37,17 @@ public class TelegramBotLifecycleRunner {
                     "callback_query");
 
     static final String SHORT_DESCRIPTION =
-            "Guruh va kanallarda userbot va e'lon o'g'rilarini dalillar bilan aniqlovchi himoya"
-                    + " boti. Avtomatik ban qilmaydi.";
+            "Guruh va kanallarda e'lon o'g'rilari va shubhali akkauntlarni dalil bilan aniqlovchi"
+                    + " himoya boti. Avtomatik bloklamaydi.";
 
     static final String FULL_DESCRIPTION =
-            "🛡 PosbonOnlineBot — Telegram guruh va kanallar uchun Anti-Userbot himoya tizimi.\n\n"
-                    + "• E'lonlarni soniyalar ichida boshqa guruh/kanallarga ko'chiruvchi userbotlarni"
-                    + " dalillar bilan aniqlaydi.\n"
+            "🛡 PosbonOnlineBot — Telegram guruh va kanallar uchun himoya tizimi.\n\n"
+                    + "• E'lonlarni soniyalar ichida boshqa guruh/kanallarga ko'chiruvchi yashirin"
+                    + " akkauntlarni dalillar bilan aniqlaydi.\n"
                     + "• Ommaviy kirish to'lqinlari va soxta profillarni nazorat qiladi.\n"
-                    + "• Guruhga yozmaydi, xabar o'chirmaydi va HECH QACHON avtomatik ban qilmaydi.\n"
-                    + "• Barcha boshqaruv qulay tugmalar va Web Admin Panel orqali amalga oshiriladi.\n\n"
+                    + "• Guruhga yozmaydi, xabar o'chirmaydi va HECH QACHON avtomatik bloklamaydi.\n"
+                    + "• Barcha boshqaruv qulay tugmalar va Web Boshqaruv Paneli orqali amalga"
+                    + " oshiriladi.\n\n"
                     + "Boshlash uchun /start tugmasini bosing.";
 
     private final RestClient restClient;
@@ -101,13 +102,16 @@ public class TelegramBotLifecycleRunner {
                         cmd("tdlib_status", "TDLib worker holati"),
                         cmd("cancel", "Joriy kiritishni bekor qilish"),
                         cmd("help", "Yo'riqnoma va barcha buyruqlar"));
-        // Everyone who opens a private chat sees only /start and /help; the full admin menu is
-        // registered for the admin chat alone (non-admins are refused by the command handler).
-        setCommands(
+        List<Map<String, String>> publicCommands =
                 List.of(
                         cmd("start", "Bot haqida va guruhga ulash"),
-                        cmd("help", "Qanday ishlaydi?")),
-                Map.of("type", "all_private_chats"));
+                        cmd("help", "Qanday ishlaydi?"));
+        // Overwrite default scope explicitly so stale legacy commands never leak to public users,
+        // keep all_private_chats minimal, hide commands in group chats, and register the full
+        // admin menu for the authorized admin chat alone.
+        setCommands(publicCommands, Map.of("type", "default"));
+        setCommands(publicCommands, Map.of("type", "all_private_chats"));
+        setCommands(List.of(), Map.of("type", "all_group_chats"));
         long adminChatId = properties.telegram().adminChatId();
         if (adminChatId != 0L) {
             setCommands(commands, Map.of("type", "chat", "chat_id", adminChatId));

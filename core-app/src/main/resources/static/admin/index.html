@@ -99,13 +99,13 @@
           </button>
         </div>
 
-        <div class="lang-switcher" id="langSwitcher" role="group" aria-label="Interfeys tili">
+        <div class="lang-switcher" id="langSwitcher" role="group" aria-label="Interfeys tili" data-i18n-aria-label="ariaLangSwitcher">
           <button type="button" class="lang-btn is-active" data-lang-choice="uzl" aria-pressed="true" title="O‘zbek (Lotin)">UZ</button>
           <button type="button" class="lang-btn" data-lang-choice="uzc" aria-pressed="false" title="Ўзбек (Кирилл)">ЎЗ</button>
           <button type="button" class="lang-btn" data-lang-choice="ru" aria-pressed="false" title="Русский">RU</button>
         </div>
 
-        <button type="button" class="btn btn-icon" id="themeToggleBtn" aria-label="Temani almashtirish" title="Yorug' / Qorong'i tema">
+        <button type="button" class="btn btn-icon" id="themeToggleBtn" aria-label="Temani almashtirish" data-i18n-aria-label="ariaThemeToggle" title="Yorug' / Qorong'i tema" data-i18n-title="themeToggle">
           <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <circle cx="12" cy="12" r="5"></circle>
             <line x1="12" y1="1" x2="12" y2="3"></line>
@@ -292,6 +292,14 @@
             </svg>
             <span class="nav-label" data-i18n="navTenants">So‘rovlar va Mijozlar</span>
             <span class="tab-count tab-count-warn tabular-nums" id="pendingChatsBadge" hidden>0</span>
+          </button>
+
+          <button type="button" class="tab nav-item" id="tabBtn-premium" role="tab" aria-selected="false" aria-controls="tab-premium" data-tab="premium" tabindex="-1">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+            </svg>
+            <span class="nav-label" data-i18n="navPremium">Premium va Obunalar</span>
+            <span class="tab-count tab-count-warn tabular-nums" id="premiumPendingBadge" hidden>0</span>
           </button>
 
           <button type="button" class="tab nav-item" id="tabBtn-settings" role="tab" aria-selected="false" aria-controls="tab-settings" data-tab="settings" tabindex="-1">
@@ -977,6 +985,59 @@
         </div>
       </section>
 
+      <!-- TAB: PREMIUM REQUESTS & SUBSCRIPTIONS -->
+      <section id="tab-premium" class="card tab-panel" role="tabpanel" aria-labelledby="tabBtn-premium" hidden>
+        <div class="panel-head">
+          <div>
+            <h2 data-i18n="panelPremiumTitle">Premium so‘rovlar va Obunalar</h2>
+            <p class="muted" data-i18n="panelPremiumSub">Platforma egasi tomonidan tasdiqlanadigan Premium va Audit obunalari boshqaruvi</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="reloadPremiumBtn" data-i18n="refresh">Yangilash</button>
+        </div>
+
+        <div class="alert-box alert-info" id="premiumManualNotice">
+          Obunalar faqat platforma egasi (OWNER) tomonidan qo‘lda tekshirilib tasdiqlanadi — avtomatik to‘lov yechilmaydi.
+        </div>
+
+        <form id="premiumRequestForm" class="card-subform" novalidate hidden>
+          <h3>Yangi Premium / Audit so‘rovi yuborish</h3>
+          <div class="form-grid">
+            <div class="field">
+              <label for="premReqType">Xizmat turi</label>
+              <select id="premReqType">
+                <option value="PREMIUM">Premium himoya (24/7)</option>
+                <option value="AUDIT">Buyurtma asosida guruh auditi</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="premPlanCode">Tarif</label>
+              <select id="premPlanCode">
+                <option value="PREMIUM_MONTHLY">Oylik (PREMIUM_MONTHLY)</option>
+                <option value="PREMIUM_QUARTERLY">Choraklik (PREMIUM_QUARTERLY)</option>
+                <option value="CUSTOM_AUDIT">Maxsus audit (CUSTOM_AUDIT)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="premNotes">Izoh (ixtiyoriy)</label>
+              <input id="premNotes" type="text" maxlength="500" placeholder="Guruh hajmi yoki qo‘shimcha talablar...">
+            </div>
+          </div>
+          <div class="actions-row">
+            <button type="submit" class="btn btn-primary btn-sm" id="premSubmitBtn">So‘rov yuborish</button>
+          </div>
+        </form>
+
+        <div class="chart-subcard">
+          <h3>So‘rovlar ro‘yxati</h3>
+          <div id="premiumRequestsList" class="activity-feed"></div>
+        </div>
+
+        <div class="chart-subcard">
+          <h3>Obunalar holati</h3>
+          <div id="premiumSubscriptionsList" class="activity-feed"></div>
+        </div>
+      </section>
+
       <!-- TAB 4: AUDIT LOG -->
       <section id="tab-audit" class="card tab-panel" role="tabpanel" aria-labelledby="tabBtn-audit" hidden>
         <div class="panel-head">
@@ -1124,7 +1185,7 @@
   </div>
 
   <!-- TOAST NOTIFICATIONS -->
-  <div id="toastContainer" class="toast-container" role="region" aria-label="Bildirishnomalar" aria-live="polite"></div>
+  <div id="toastContainer" class="toast-container" role="region" aria-label="Bildirishnomalar" data-i18n-aria-label="ariaToastRegion" aria-live="polite"></div>
 
   <script src="/admin/i18n.js" defer></script>
   <script src="/admin/charts.js" defer></script>

@@ -923,8 +923,11 @@
     el("tabBtn-tenants").hidden = !owner;
     el("tabBtn-settings").hidden = !globalAdmin;
     el("tabBtn-audit").hidden = !globalAdmin;
+    if (el("premiumRequestForm")) {
+      el("premiumRequestForm").hidden = !writable;
+    }
     if (el("navPlatformGroup")) {
-      el("navPlatformGroup").hidden = !owner && !globalAdmin;
+      el("navPlatformGroup").hidden = false;
     }
     if (el("exportMembersCsvBtn")) {
       el("exportMembersCsvBtn").hidden = !writable;
@@ -2084,6 +2087,87 @@
         notesSec.appendChild(nForm);
       }
       container.appendChild(notesSec);
+    }
+
+    // 4C. Human Detection Accuracy Feedback (append-only, tenant-scoped)
+    if (state.activeChatId) {
+      const fbList = Array.isArray(data.feedback) ? data.feedback : [];
+      const fbSec = document.createElement("section");
+      const fbTitle = document.createElement("h4");
+      fbTitle.className = "drawer-section-title";
+      fbTitle.textContent = i18nT("feedbackSectionTitle") + " (" + fbList.length + ")";
+      fbSec.appendChild(fbTitle);
+
+      if (canWrite()) {
+        const fbBar = document.createElement("div");
+        fbBar.className = "actions-row";
+        const verdicts = [
+          { code: "CONFIRMED_SUSPICIOUS", label: i18nT("feedbackConfirmed"), cls: "btn-danger-outline btn-sm" },
+          { code: "FALSE_POSITIVE", label: i18nT("feedbackFalsePositive"), cls: "btn-ok btn-sm" },
+          { code: "NEEDS_REVIEW", label: i18nT("feedbackNeedsReview"), cls: "btn-secondary btn-sm" },
+          { code: "INSUFFICIENT_EVIDENCE", label: i18nT("feedbackInsufficient"), cls: "btn-ghost btn-sm" },
+        ];
+        for (const v of verdicts) {
+          fbBar.appendChild(
+            makeButton(v.label, v.cls, async () => {
+              try {
+                const res = await apiFetch(
+                  "/api/v1/chats/" +
+                    encodeURIComponent(state.activeChatId) +
+                    "/members/" +
+                    encodeURIComponent(acct.telegramUserId) +
+                    "/feedback",
+                  {
+                    method: "POST",
+                    body: JSON.stringify({ verdict: v.code, note: null }),
+                  }
+                );
+                if (!res.ok) {
+                  showToast(await errorReason(res), "error");
+                  return;
+                }
+                showToast(i18nT("feedbackSaved"), "success");
+                await openMemberDetail(acct.telegramUserId);
+              } catch (err) {
+                showToast(err.message || "Xatolik", "error");
+              }
+            })
+          );
+        }
+        fbSec.appendChild(fbBar);
+      }
+
+      if (fbList.length > 0) {
+        const hist = document.createElement("div");
+        hist.className = "history-list";
+        for (const fb of fbList) {
+          const item = document.createElement("div");
+          item.className = "history-item";
+          const top = document.createElement("div");
+          top.className = "history-top";
+          top.appendChild(makePill(fb.verdict, fb.verdict === "CONFIRMED_SUSPICIOUS" ? "high" : fb.verdict === "FALSE_POSITIVE" ? "ok" : "medium"));
+          const dt = document.createElement("span");
+          dt.className = "cell-sub tabular-nums";
+          dt.textContent = formatRelativeWithExact(fb.createdAt);
+          top.appendChild(dt);
+          item.appendChild(top);
+          const meta = document.createElement("span");
+          meta.className = "muted";
+          meta.textContent =
+            (fb.reviewerName || "Admin") +
+            " (" +
+            fb.reviewerRole +
+            ") · " +
+            fb.riskLevelAtReview +
+            " (" +
+            fb.riskScoreAtReview +
+            ")";
+          item.appendChild(meta);
+          hist.appendChild(item);
+        }
+        fbSec.appendChild(hist);
+      }
+      container.appendChild(fbSec);
     }
 
     // 5. Risk History (collapsible if multiple)
@@ -3704,6 +3788,228 @@
     if (tabName === "digest" && !state.digestData) {
       loadDigest();
     }
+    if (tabName === "premium") {
+      loadPremiumPanel().catch((err) => showToast(err.message, "error"));
+    }
+  }
+
+  async function loadPremiumPanel() {
+    const reqList = el("premiumRequestsList");
+    const subList = el("premiumSubscriptionsList");
+    if (!reqList || !subList) {
+      return;
+    }
+    clearChildren(reqList);
+    clearChildren(subList);
+    const [reqs, subs] = await Promise.all([
+      apiJson("/api/v1/premium/requests?limit=50"),
+      apiJson("/api/v1/premium/subscriptions?limit=50"),
+    ]);
+
+    const pendingCount = (reqs || []).filter((r) => r.status === "PENDING").length;
+    const badge = el("premiumPendingBadge");
+    if (badge) {
+      badge.textContent = String(pendingCount);
+      badge.hidden = !isOwner() || pendingCount === 0;
+    }
+
+    if (!reqs || reqs.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "Hozircha Premium yoki Audit so‘rovlari yo‘q.";
+      reqList.appendChild(empty);
+    } else {
+      for (const req of reqs) {
+        const card = document.createElement("div");
+        card.className = "history-item";
+        const top = document.createElement("div");
+        top.className = "history-top";
+
+        const left = document.createElement("div");
+        left.className = "actions-row";
+        const who = document.createElement("strong");
+        who.textContent = req.requesterUsername
+          ? "@" + req.requesterUsername
+          : req.requesterDisplayName || "ID " + req.requesterTelegramId;
+        left.appendChild(who);
+        left.appendChild(makePill(req.requestType, "medium"));
+        left.appendChild(
+          makePill(
+            req.status,
+            req.status === "APPROVED"
+              ? "ok"
+              : req.status === "REJECTED"
+                ? "critical"
+                : "high"
+          )
+        );
+        top.appendChild(left);
+
+        const dt = document.createElement("span");
+        dt.className = "cell-sub tabular-nums";
+        dt.textContent = formatRelativeWithExact(req.createdAt);
+        top.appendChild(dt);
+        card.appendChild(top);
+
+        const meta = document.createElement("span");
+        meta.className = "muted tabular-nums";
+        meta.textContent =
+          "ID: " +
+          req.requesterTelegramId +
+          " · Tarif: " +
+          req.planCode +
+          (req.notes ? " · " + req.notes : "");
+        card.appendChild(meta);
+
+        if (isOwner() && (req.status === "PENDING" || req.status === "UNDER_REVIEW")) {
+          const actions = document.createElement("div");
+          actions.className = "actions-row";
+          actions.appendChild(
+            makeButton("Tasdiqlash + 30 kun", "btn-ok btn-sm", () =>
+              reviewPremiumRequest(req.id, req.version, "APPROVED", true)
+            )
+          );
+          actions.appendChild(
+            makeButton("Rad etish", "btn-danger-outline btn-sm", () =>
+              reviewPremiumRequest(req.id, req.version, "REJECTED", false)
+            )
+          );
+          card.appendChild(actions);
+        }
+        reqList.appendChild(card);
+      }
+    }
+
+    if (!subs || subs.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "Faol yoki arxiv obunalar topilmadi (Bepul rejim).";
+      subList.appendChild(empty);
+    } else {
+      for (const sub of subs) {
+        const card = document.createElement("div");
+        card.className = "history-item";
+        const top = document.createElement("div");
+        top.className = "history-top";
+
+        const left = document.createElement("div");
+        left.className = "actions-row";
+        const who = document.createElement("strong");
+        who.textContent = sub.ownerUsername
+          ? "@" + sub.ownerUsername
+          : "ID " + sub.ownerTelegramId;
+        left.appendChild(who);
+        left.appendChild(makePill(sub.planCode, "medium"));
+        left.appendChild(
+          makePill(
+            sub.status,
+            sub.status === "ACTIVE"
+              ? "ok"
+              : sub.status === "SUSPENDED" || sub.status === "CANCELLED"
+                ? "critical"
+                : "high"
+          )
+        );
+        top.appendChild(left);
+
+        const until = document.createElement("span");
+        until.className = "cell-sub tabular-nums";
+        until.textContent = sub.endsAt ? "Muddat: " + formatDateTime(sub.endsAt) : "Muddatsiz";
+        top.appendChild(until);
+        card.appendChild(top);
+
+        if (isOwner()) {
+          const actions = document.createElement("div");
+          actions.className = "actions-row";
+          actions.appendChild(
+            makeButton("+30 kun uzaytirish", "btn-secondary btn-sm", () =>
+              updateSubscriptionAction(sub.id, sub.version, "ACTIVE", 30)
+            )
+          );
+          if (sub.status === "ACTIVE") {
+            actions.appendChild(
+              makeButton("To‘xtatish", "btn-danger-outline btn-sm", () =>
+                updateSubscriptionAction(sub.id, sub.version, "SUSPENDED", null)
+              )
+            );
+          } else {
+            actions.appendChild(
+              makeButton("Faollashtirish", "btn-ok btn-sm", () =>
+                updateSubscriptionAction(sub.id, sub.version, "ACTIVE", 30)
+              )
+            );
+          }
+          card.appendChild(actions);
+        }
+        subList.appendChild(card);
+      }
+    }
+  }
+
+  async function submitPremiumRequestFromPanel(e) {
+    e.preventDefault();
+    const btn = el("premSubmitBtn");
+    setButtonBusy(btn, true);
+    try {
+      const res = await apiFetch("/api/v1/premium/requests", {
+        method: "POST",
+        body: JSON.stringify({
+          monitoredChatId: state.activeChatId || null,
+          requestType: el("premReqType").value,
+          planCode: el("premPlanCode").value,
+          notes: el("premNotes").value.trim() || null,
+        }),
+      });
+      if (!res.ok) {
+        showToast(await errorReason(res), "error");
+        return;
+      }
+      const data = await res.json();
+      el("premNotes").value = "";
+      showToast(
+        data.alreadyOpen
+          ? "Avvalgi so‘rovingiz allaqachon ko‘rib chiqilmoqda."
+          : "So‘rovingiz saqlandi va platforma egasiga yuborildi.",
+        "success"
+      );
+      await loadPremiumPanel();
+    } finally {
+      setButtonBusy(btn, false);
+    }
+  }
+
+  async function reviewPremiumRequest(id, version, status, activate) {
+    const res = await apiFetch("/api/v1/premium/requests/" + encodeURIComponent(id) + "/review", {
+      method: "POST",
+      headers: { "If-Match": '"' + version + '"' },
+      body: JSON.stringify({
+        status,
+        reviewNote: status === "APPROVED" ? "Web Panel orqali tasdiqlandi" : "Web Panel orqali rad etildi",
+        activateSubscription: activate,
+        durationDays: 30,
+        markActiveImmediately: true,
+      }),
+    });
+    if (!res.ok) {
+      showToast(await errorReason(res), "error");
+      return;
+    }
+    showToast(status === "APPROVED" ? "So‘rov tasdiqlandi va obuna faollashtirildi." : "So‘rov rad etildi.", "success");
+    await loadPremiumPanel();
+  }
+
+  async function updateSubscriptionAction(id, version, status, extendDays) {
+    const res = await apiFetch("/api/v1/premium/subscriptions/" + encodeURIComponent(id), {
+      method: "PATCH",
+      headers: { "If-Match": '"' + version + '"' },
+      body: JSON.stringify({ status, extendDays }),
+    });
+    if (!res.ok) {
+      showToast(await errorReason(res), "error");
+      return;
+    }
+    showToast("Obuna holati yangilandi.", "success");
+    await loadPremiumPanel();
   }
 
   function initSidebarState() {
@@ -4448,6 +4754,18 @@
 
     // Audit
     el("loadAuditBtn").addEventListener("click", loadAudit);
+
+    // Premium & Subscriptions
+    if (el("reloadPremiumBtn")) {
+      el("reloadPremiumBtn").addEventListener("click", () =>
+        loadPremiumPanel().catch((err) => showToast(err.message, "error"))
+      );
+    }
+    if (el("premiumRequestForm")) {
+      el("premiumRequestForm").addEventListener("submit", (e) =>
+        submitPremiumRequestFromPanel(e).catch((err) => showToast(err.message, "error"))
+      );
+    }
     el("auditLimitSelect").addEventListener("change", loadAudit);
     el("auditSearch").addEventListener("input", renderAuditList);
     el("auditActionFilter").addEventListener("change", renderAuditList);

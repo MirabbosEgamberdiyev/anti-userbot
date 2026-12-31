@@ -5,6 +5,10 @@
 
   const DICT = {
     uzl: {
+      pageTitle: "PosbonOnline — Xavfsizlik Monitoring va Moderatsiya Platformasi",
+      ariaLangSwitcher: "Interfeys tili",
+      ariaThemeToggle: "Temani almashtirish",
+      ariaToastRegion: "Bildirishnomalar",
       brandTitle: "PosbonOnline",
       brandSub: "Xavfsizlik monitoring va moderatsiya platformasi",
       skipLink: "Asosiy kontentga o‘tish",
@@ -35,6 +39,7 @@
       navSources: "Tashqi manbalar",
       navAntiScraper: "O‘g‘irlanishga qarshi",
       navTenants: "So‘rovlar va Mijozlar",
+      navPremium: "Premium va Obunalar",
       navSettings: "Sozlamalar",
       navAudit: "Audit jurnali",
       collapseSidebar: "Menyuni yig‘ish",
@@ -91,9 +96,21 @@
       panelTenantsTitle: "So‘rovlar, Guruhlar va Mijozlar",
       panelSettingsTitle: "Aniqlash sozlamalari",
       panelAuditTitle: "Admin Audit jurnali",
+      panelPremiumTitle: "Premium so‘rovlar va Obunalar",
+      panelPremiumSub: "Platforma egasi tomonidan tasdiqlanadigan Premium va Audit obunalari boshqaruvi",
+      feedbackSectionTitle: "Aniqlash aniqligi bahosi (Inson tekshiruvi)",
+      feedbackConfirmed: "Haqiqiy shubhali",
+      feedbackFalsePositive: "Xato signal (FP)",
+      feedbackNeedsReview: "Qayta tekshirish",
+      feedbackInsufficient: "Dalil yetarli emas",
+      feedbackSaved: "Tekshiruv xulosasi saqlandi.",
       confirmDefaultTitle: "Amalni tasdiqlash",
     },
     uzc: {
+      pageTitle: "PosbonOnline — Хавфсизлик Мониторинг ва Модерация Платформаси",
+      ariaLangSwitcher: "Интерфейс тили",
+      ariaThemeToggle: "Темани алмаштириш",
+      ariaToastRegion: "Билдиришномалар",
       brandTitle: "PosbonOnline",
       brandSub: "Хавфсизлик мониторинг ва модерация платформаси",
       skipLink: "Асосий контентга ўтиш",
@@ -124,6 +141,7 @@
       navSources: "Ташқи манбалар",
       navAntiScraper: "Ўғирланишга қарши",
       navTenants: "Сўровлар ва Мижозлар",
+      navPremium: "Премиум ва Обуналар",
       navSettings: "Созламалар",
       navAudit: "Аудит журнали",
       collapseSidebar: "Менюни йиғиш",
@@ -180,15 +198,27 @@
       panelTenantsTitle: "Сўровлар, Гуруҳлар ва Мижозлар",
       panelSettingsTitle: "Аниқлаш созламалари",
       panelAuditTitle: "Админ Аудит журнали",
+      panelPremiumTitle: "Премиум сўровлар ва Обуналар",
+      panelPremiumSub: "Платформа эгаси томонидан тасдиқланадиган Премиум ва Аудит обуналари бошқаруви",
+      feedbackSectionTitle: "Аниқлаш аниқлиги баҳоси (Инсон текшируви)",
+      feedbackConfirmed: "Ҳақиқий шубҳали",
+      feedbackFalsePositive: "Хато сигнал (FP)",
+      feedbackNeedsReview: "Қайта текшириш",
+      feedbackInsufficient: "Далил етарли эмас",
+      feedbackSaved: "Текширув хулосаси сақланди.",
       confirmDefaultTitle: "Амални тасдиқлаш",
     },
     ru: {
+      pageTitle: "PosbonOnline — Платформа мониторинга безопасности и модерации",
+      ariaLangSwitcher: "Язык интерфейса",
+      ariaThemeToggle: "Переключить тему",
+      ariaToastRegion: "Уведомления",
       brandTitle: "PosbonOnline",
       brandSub: "Платформа мониторинга безопасности и модерации",
       skipLink: "Перейти к основному содержимому",
       loginTitle: "Вход в панель управления",
       loginSubtitle: "Защищённый вход для уполномоченных администраторов и клиентов",
-      loginStep1: "Отправьте /web_login (или /web_login owner для журнала аудита) в чат @PosbonOnlineBot.",
+      loginStep1: "Отправьте /web_login (или /web_login owner для журнала аудита) в чат @PosbonOnlineBot в Telegram.",
       loginStep2: "Введите полученный 10-значный одноразовый код ниже (действует 5 минут).",
       loginCodeLabel: "Одноразовый код входа",
       loginCodeHint: "Можно вводить с дефисом или без — формат применится автоматически.",
@@ -213,6 +243,7 @@
       navSources: "Внешние источники",
       navAntiScraper: "Защита от копирования",
       navTenants: "Заявки и клиенты",
+      navPremium: "Премиум и подписки",
       navSettings: "Настройки",
       navAudit: "Журнал аудита",
       collapseSidebar: "Свернуть меню",
@@ -269,6 +300,14 @@
       panelTenantsTitle: "Заявки, группы и клиенты",
       panelSettingsTitle: "Настройки обнаружения",
       panelAuditTitle: "Журнал аудита администратора",
+      panelPremiumTitle: "Заявки Премиум и подписки",
+      panelPremiumSub: "Управление заявками и подписками с ручным подтверждением владельца платформы",
+      feedbackSectionTitle: "Оценка точности обнаружения (Проверка человеком)",
+      feedbackConfirmed: "Подтверждено",
+      feedbackFalsePositive: "Ложный сигнал (FP)",
+      feedbackNeedsReview: "Нужна проверка",
+      feedbackInsufficient: "Мало данных",
+      feedbackSaved: "Оценка проверки сохранена.",
       confirmDefaultTitle: "Подтверждение действия",
     },
   };
@@ -323,6 +362,7 @@
   }
 
   function applyDomTranslations() {
+    document.title = t("pageTitle", document.title);
     const nodes = document.querySelectorAll("[data-i18n]");
     for (const node of nodes) {
       const key = node.getAttribute("data-i18n");
@@ -335,6 +375,20 @@
       const key = node.getAttribute("data-i18n-placeholder");
       if (key) {
         node.setAttribute("placeholder", t(key, node.getAttribute("placeholder") || ""));
+      }
+    }
+    const ariaNodes = document.querySelectorAll("[data-i18n-aria-label]");
+    for (const node of ariaNodes) {
+      const key = node.getAttribute("data-i18n-aria-label");
+      if (key) {
+        node.setAttribute("aria-label", t(key, node.getAttribute("aria-label") || ""));
+      }
+    }
+    const titleNodes = document.querySelectorAll("[data-i18n-title]");
+    for (const node of titleNodes) {
+      const key = node.getAttribute("data-i18n-title");
+      if (key) {
+        node.setAttribute("title", t(key, node.getAttribute("title") || ""));
       }
     }
     const btns = document.querySelectorAll("[data-lang-choice]");

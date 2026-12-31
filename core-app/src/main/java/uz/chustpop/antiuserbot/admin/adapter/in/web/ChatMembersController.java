@@ -41,6 +41,9 @@ import uz.chustpop.antiuserbot.admin.adapter.out.persistence.ApiIdempotencyPersi
 import uz.chustpop.antiuserbot.admin.application.usecase.AnalyticsAndReportsService;
 import uz.chustpop.antiuserbot.admin.application.usecase.ChatAccessAuthorizationService;
 import uz.chustpop.antiuserbot.admin.application.usecase.ChatAccessAuthorizationService.AuthorizedChat;
+import uz.chustpop.antiuserbot.admin.application.usecase.DetectionFeedbackService;
+import uz.chustpop.antiuserbot.admin.domain.DetectionFeedback;
+import uz.chustpop.antiuserbot.admin.domain.DetectionFeedbackVerdict;
 import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort;
 import uz.chustpop.antiuserbot.detection.application.port.in.DetectionQueryPort.SuspiciousMemberDetail;
 import uz.chustpop.antiuserbot.moderation.application.port.in.ExecuteModerationDecisionUseCase;
@@ -77,6 +80,7 @@ public class ChatMembersController {
     private final ManageWhitelistUseCase whitelistUseCase;
     private final ApiIdempotencyPersistenceAdapter idempotencyStore;
     private final AnalyticsAndReportsService analyticsService;
+    private final DetectionFeedbackService feedbackService;
     private final RecordAdminActionUseCase auditUseCase;
     private final ObjectMapper objectMapper;
 
@@ -89,6 +93,7 @@ public class ChatMembersController {
             ManageWhitelistUseCase whitelistUseCase,
             ApiIdempotencyPersistenceAdapter idempotencyStore,
             AnalyticsAndReportsService analyticsService,
+            DetectionFeedbackService feedbackService,
             RecordAdminActionUseCase auditUseCase,
             ObjectMapper objectMapper) {
         this.authorizationService = authorizationService;
@@ -99,6 +104,7 @@ public class ChatMembersController {
         this.whitelistUseCase = whitelistUseCase;
         this.idempotencyStore = idempotencyStore;
         this.analyticsService = analyticsService;
+        this.feedbackService = feedbackService;
         this.auditUseCase = auditUseCase;
         this.objectMapper = objectMapper;
     }
@@ -243,7 +249,10 @@ public class ChatMembersController {
         List<ModerationDecisionView> decisions =
                 moderationHistoryQueryPort.findDecisionsForMember(summary.memberId());
         List<MemberNote> notes = memberDirectoryPort.listNotes(chatId, summary.memberId(), 50);
-        return ResponseEntity.ok(new ChatMemberDetailResponse(summary, detail, decisions, notes));
+        List<DetectionFeedback> feedback =
+                feedbackService.listFeedbackForMember(chatId, telegramUserId, 25);
+        return ResponseEntity.ok(
+                new ChatMemberDetailResponse(summary, detail, decisions, notes, feedback));
     }
 
     @PostMapping("/{telegramUserId}/decisions")
@@ -448,6 +457,43 @@ public class ChatMembersController {
         return ResponseEntity.ok(new WhitelistResponse(!removed));
     }
 
+    @GetMapping("/{telegramUserId}/feedback")
+    public List<DetectionFeedback> listDetectionFeedback(
+            @PathVariable UUID chatId,
+            @PathVariable long telegramUserId,
+            @RequestParam(defaultValue = "25") int limit,
+            @AuthenticationPrincipal Jwt jwt) {
+        authorizationService.requireReadAccess(
+                chatId,
+                JwtPrincipalClaims.highestRole(jwt, "VIEWER"),
+                JwtPrincipalClaims.telegramUserId(jwt));
+        return feedbackService.listFeedbackForMember(chatId, telegramUserId, limit);
+    }
+
+    @PostMapping("/{telegramUserId}/feedback")
+    public ResponseEntity<DetectionFeedback> recordDetectionFeedback(
+            @PathVariable UUID chatId,
+            @PathVariable long telegramUserId,
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody CreateDetectionFeedbackRequest request) {
+        AuthorizedChat auth =
+                authorizationService.requireWriteAccess(
+                        chatId,
+                        JwtPrincipalClaims.highestRole(jwt, "VIEWER"),
+                        JwtPrincipalClaims.telegramUserId(jwt));
+        DetectionFeedbackVerdict verdict = DetectionFeedbackVerdict.fromString(request.verdict());
+        DetectionFeedback created =
+                feedbackService.recordFeedback(
+                        chatId,
+                        telegramUserId,
+                        verdict,
+                        JwtPrincipalClaims.telegramUserId(jwt),
+                        JwtPrincipalClaims.actorName(jwt, "admin"),
+                        auth.effectiveRole(),
+                        request.note());
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
     private <T> T deserialize(String json, Class<T> type) {
         try {
             return objectMapper.readValue(json, type);
@@ -480,9 +526,13 @@ public class ChatMembersController {
 
     public record WhitelistResponse(boolean whitelisted) {}
 
+    public record CreateDetectionFeedbackRequest(
+            @NotBlank String verdict, @Size(max = 500) String note) {}
+
     public record ChatMemberDetailResponse(
             ChatMemberSummary member,
             SuspiciousMemberDetail account,
             List<ModerationDecisionView> decisions,
-            List<MemberNote> notes) {}
+            List<MemberNote> notes,
+            List<DetectionFeedback> feedback) {}
 }
