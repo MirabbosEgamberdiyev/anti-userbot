@@ -549,15 +549,15 @@
             <p class="muted" id="membersSummaryLine">Tanlangan guruh a'zolari va to'liq moderatsiya</p>
           </div>
           <div class="chip-group" id="memberFilterChips" role="group" aria-label="A'zolarni saralash">
-            <button type="button" class="filter-chip is-active" data-mfilter="ALL">Barchasi</button>
-            <button type="button" class="filter-chip" data-mfilter="ACTIVE">Faol</button>
-            <button type="button" class="filter-chip" data-mfilter="NEW24">Yangi 24 soat</button>
-            <button type="button" class="filter-chip" data-mfilter="NEW168">Yangi 7k</button>
-            <button type="button" class="filter-chip chip-high" data-mfilter="SUSPICIOUS">Shubhalilar</button>
-            <button type="button" class="filter-chip" data-mfilter="RESTRICTED">Cheklangan</button>
-            <button type="button" class="filter-chip chip-critical" data-mfilter="KICKED">Bloklangan</button>
-            <button type="button" class="filter-chip" data-mfilter="LEFT">Chiqib ketgan</button>
-            <button type="button" class="filter-chip" data-mfilter="WHITELISTED">Oq ro'yxat</button>
+            <button type="button" class="filter-chip is-active" data-mfilter="ALL" data-i18n="filterAll">Barchasi</button>
+            <button type="button" class="filter-chip" data-mfilter="ACTIVE" data-i18n="filterActive">Faol</button>
+            <button type="button" class="filter-chip" data-mfilter="NEW24" data-i18n="filterNew24">Yangi 24 soat</button>
+            <button type="button" class="filter-chip" data-mfilter="NEW168" data-i18n="filterNew7d">Yangi 7 kun</button>
+            <button type="button" class="filter-chip chip-high" data-mfilter="SUSPICIOUS" data-i18n="filterSuspicious">Shubhalilar</button>
+            <button type="button" class="filter-chip" data-mfilter="RESTRICTED" data-i18n="filterMuted">Cheklangan</button>
+            <button type="button" class="filter-chip chip-critical" data-mfilter="KICKED" data-i18n="filterBanned">Bloklangan</button>
+            <button type="button" class="filter-chip" data-mfilter="LEFT" data-i18n="filterLeft">Chiqib ketgan</button>
+            <button type="button" class="filter-chip" data-mfilter="WHITELISTED" data-i18n="filterWhitelisted">Oq ro'yxat</button>
           </div>
         </div>
 
@@ -599,12 +599,12 @@
                   <input type="checkbox" id="selectAllMembersCb" aria-label="Barchasini tanlash">
                 </th>
                 <th>Telegram ID</th>
-                <th>A'zo / Username</th>
-                <th>Holat</th>
-                <th>Risk</th>
-                <th>Xabarlar</th>
-                <th>Oxirgi faollik</th>
-                <th>Amallar</th>
+                <th data-i18n="colMember">A'zo / Username</th>
+                <th data-i18n="colStatus">Holat</th>
+                <th><button type="button" class="btn btn-ghost btn-sm" data-msort="risk" data-i18n="colRisk">Xavf</button></th>
+                <th><button type="button" class="btn btn-ghost btn-sm" data-msort="messages" data-i18n="colMessages">Xabarlar</button></th>
+                <th><button type="button" class="btn btn-ghost btn-sm" data-msort="lastSeen" data-i18n="colLastSeen">Oxirgi faollik</button></th>
+                <th data-i18n="colActions">Amallar</th>
               </tr>
             </thead>
             <tbody id="membersBody"></tbody>
@@ -615,7 +615,7 @@
 
         <div class="pagination-bar" id="membersPagination" hidden>
           <span class="muted tabular-nums" id="membersLoadedInfo"></span>
-          <button type="button" class="btn btn-secondary" id="loadMoreMembersBtn">Yana yuklash</button>
+          <button type="button" class="btn btn-secondary" id="loadMoreMembersBtn" data-i18n="loadMore">Yana yuklash</button>
         </div>
       </section>
 
@@ -1176,11 +1176,11 @@
   <div id="bulkActionBar" class="bulk-action-bar" role="region" aria-label="Ommaviy amallar" hidden>
     <span class="bulk-count tabular-nums" id="bulkSelectedCount">0 ta tanlandi</span>
     <div class="bulk-buttons">
-      <button type="button" class="btn btn-danger btn-sm" id="bulkBanBtn">Bloklash</button>
-      <button type="button" class="btn btn-secondary btn-sm" id="bulkMuteBtn">Cheklash 24 soat</button>
-      <button type="button" class="btn btn-secondary btn-sm" id="bulkWatchBtn">Kuzatish</button>
-      <button type="button" class="btn btn-ok btn-sm" id="bulkWhitelistBtn">Oq ro'yxat</button>
-      <button type="button" class="btn btn-ghost btn-sm" id="bulkClearBtn">Bekor</button>
+      <button type="button" class="btn btn-danger btn-sm" id="bulkBanBtn" data-i18n="actBan">Bloklash</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="bulkMuteBtn" data-i18n="bulkMute24">Cheklash 24 soat</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="bulkWatchBtn" data-i18n="bulkWatch">Kuzatish</button>
+      <button type="button" class="btn btn-ok btn-sm" id="bulkWhitelistBtn" data-i18n="filterWhitelisted">Oq ro'yxat</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="bulkClearBtn" data-i18n="bulkCancel">Bekor</button>
     </div>
   </div>
 

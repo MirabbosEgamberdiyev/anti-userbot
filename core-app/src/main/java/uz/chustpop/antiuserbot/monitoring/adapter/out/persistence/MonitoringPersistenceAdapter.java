@@ -124,16 +124,17 @@ public class MonitoringPersistenceAdapter
                         ? "ON CONFLICT (monitored_chat_id, telegram_user_id) WHERE monitored_chat_id IS NOT NULL DO UPDATE SET"
                         : "ON CONFLICT (telegram_user_id) WHERE monitored_chat_id IS NULL DO UPDATE SET";
 
-        jdbcTemplate.update(
-                """
+        MemberProfile current =
+                jdbcTemplate.queryForObject(
+                        """
                 INSERT INTO members (
                     id, monitored_chat_id, telegram_user_id, current_username, first_name, last_name,
                     bio, has_profile_photo, joined_at, membership_status, message_count,
                     first_seen_at, last_seen_at, created_at, updated_at, version
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
                 """
-                        + conflictClause
-                        + """
+                                + conflictClause
+                                + """
                     current_username = CASE WHEN CAST(? AS boolean)
                         THEN EXCLUDED.current_username
                         ELSE COALESCE(EXCLUDED.current_username, members.current_username) END,
@@ -158,34 +159,32 @@ public class MonitoringPersistenceAdapter
                     last_seen_at = GREATEST(members.last_seen_at, EXCLUDED.last_seen_at),
                     updated_at = EXCLUDED.updated_at,
                     version = members.version + 1
+                RETURNING *
                 """,
-                candidateId,
-                chatId,
-                cmd.telegramUserId(),
-                cmd.username(),
-                cmd.firstName(),
-                cmd.lastName(),
-                cmd.bio(),
-                cmd.hasProfilePhoto(),
-                joinedTs,
-                initialStatus.name(),
-                initialMsgCount,
-                seenTs,
-                seenTs,
-                Timestamp.from(now),
-                Timestamp.from(now),
-                cmd.profileAuthoritative(),
-                cmd.profileAuthoritative(),
-                cmd.profileAuthoritative(),
-                cmd.statusInferred(),
-                initialMsgCount);
-
-        MemberProfile current =
-                (chatId != null
-                                ? findByChatAndTelegramUserId(chatId, cmd.telegramUserId())
-                                : findByTelegramUserId(cmd.telegramUserId()))
-                        .orElseThrow(
-                                () -> new IllegalStateException("Member missing after upsert"));
+                        MEMBER_MAPPER,
+                        candidateId,
+                        chatId,
+                        cmd.telegramUserId(),
+                        cmd.username(),
+                        cmd.firstName(),
+                        cmd.lastName(),
+                        cmd.bio(),
+                        cmd.hasProfilePhoto(),
+                        joinedTs,
+                        initialStatus.name(),
+                        initialMsgCount,
+                        seenTs,
+                        seenTs,
+                        Timestamp.from(now),
+                        Timestamp.from(now),
+                        cmd.profileAuthoritative(),
+                        cmd.profileAuthoritative(),
+                        cmd.profileAuthoritative(),
+                        cmd.statusInferred(),
+                        initialMsgCount);
+        if (current == null) {
+            throw new IllegalStateException("Member missing after upsert");
+        }
 
         trackUsernameChange(
                 existingBefore.orElse(null),
@@ -462,11 +461,18 @@ public class MonitoringPersistenceAdapter
                     count(*) FILTER (WHERE m.membership_status = 'RESTRICTED') AS muted_members,
                     count(*) FILTER (WHERE m.membership_status = 'KICKED') AS banned_members,
                     count(*) FILTER (WHERE m.membership_status = 'LEFT') AS left_members,
-                    count(*) FILTER (WHERE r.risk_level IN ('MEDIUM', 'HIGH', 'CRITICAL')) AS suspicious_members,
-                    count(*) FILTER (WHERE COALESCE(w.active, false) = true) AS whitelisted_members
+                    (SELECT count(*)
+                     FROM risk_assessments r
+                     JOIN members rm ON rm.id = r.member_id
+                     WHERE rm.monitored_chat_id = ?
+                       AND r.is_current = true
+                       AND r.risk_level IN ('MEDIUM', 'HIGH', 'CRITICAL')) AS suspicious_members,
+                    (SELECT count(*)
+                     FROM whitelist w
+                     JOIN members wm ON wm.id = w.member_id
+                     WHERE wm.monitored_chat_id = ?
+                       AND w.active = true) AS whitelisted_members
                 FROM members m
-                LEFT JOIN risk_assessments r ON r.member_id = m.id AND r.is_current = true
-                LEFT JOIN whitelist w ON w.member_id = m.id AND w.active = true
                 WHERE m.monitored_chat_id = ?
                 """,
                 (rs, rowNum) ->
@@ -480,6 +486,8 @@ public class MonitoringPersistenceAdapter
                                 rs.getLong("suspicious_members"),
                                 rs.getLong("whitelisted_members")),
                 since24h,
+                monitoredChatId,
+                monitoredChatId,
                 monitoredChatId);
     }
 

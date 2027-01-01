@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
@@ -13,19 +16,22 @@ import uz.chustpop.antiuserbot.classification.domain.AdCardParser;
 import uz.chustpop.antiuserbot.classification.domain.SimHash64;
 import uz.chustpop.antiuserbot.classification.domain.TextNormalizer;
 import uz.chustpop.antiuserbot.detection.domain.RiskDecisionEngine.EvidenceItem;
+import uz.chustpop.antiuserbot.detection.domain.RiskDecisionEngine.ReviewRecommendation;
 import uz.chustpop.antiuserbot.detection.domain.RiskDecisionEngine.RiskEvaluationOutcome;
 import uz.chustpop.antiuserbot.detection.domain.SignalEvaluator.LeakSignalInput;
 import uz.chustpop.antiuserbot.detection.domain.SignalEvaluator.SignalEvaluationContext;
 
 /**
- * Quantitative detection accuracy benchmark covering all 8 real-world user/threat cohorts plus
- * adversarial obfuscation and correlated-signal deduplication. Computes exact Confusion Matrix
- * (TP/FP/TN/FN), Precision, Recall, F1-score, FPR, FNR, and evaluation latency.
+ * Expanded quantitative detection accuracy benchmark (n = 132 across 11 real-world cohorts)
+ * covering ordinary/active/new/silent users, shared-phone legitimate drivers, independent identical
+ * posters, real scrapers, forward copiers, paraphrased copiers, multi-source leakers, and
+ * adversarial obfuscated mass-join waves (verifying {@link ReviewRecommendation#NEEDS_REVIEW}
+ * calibration).
  */
 class DetectionAccuracyBenchmarkTest {
 
     private static final Logger log = LoggerFactory.getLogger(DetectionAccuracyBenchmarkTest.class);
-    private static final Instant NOW = Instant.parse("2026-12-30T10:00:00Z");
+    private static final Instant NOW = Instant.parse("2027-01-01T10:00:00Z");
 
     private final List<SignalEvaluator> evaluators =
             List.of(
@@ -60,7 +66,7 @@ class DetectionAccuracyBenchmarkTest {
 
         assertThat(outcome.riskLevel()).isEqualTo(RiskLevel.CRITICAL);
         assertThat(outcome.riskScore()).isEqualTo(100);
-        // Only the highest-severity representative for shared dedupKey appears in explanation
+        assertThat(outcome.reviewRecommendation()).isEqualTo(ReviewRecommendation.RECOMMEND_ACTION);
         assertThat(outcome.explanation()).contains("[A3]").doesNotContain("[A1]");
 
         // Duplicate A1 with same dedupKey stays HIGH (score 60), NOT falsely escalated to CRITICAL
@@ -109,7 +115,6 @@ class DetectionAccuracyBenchmarkTest {
         assertThat(finding).isPresent();
         assertThat(finding.get().signalCode()).isEqualTo(SignalCode.C1);
 
-        // Standalone C1 remains LOW and never alerts on its own
         RiskEvaluationOutcome outcome =
                 RiskDecisionEngine.evaluate(
                         List.of(
@@ -122,22 +127,24 @@ class DetectionAccuracyBenchmarkTest {
                         false,
                         false);
         assertThat(outcome.riskLevel()).isEqualTo(RiskLevel.LOW);
-        assertThat(outcome.notifyImmediate()).isFalse();
+        assertThat(outcome.reviewRecommendation()).isEqualTo(ReviewRecommendation.NONE);
     }
 
     @Test
-    void eightCohortBenchmarkMeetsStrictPrecisionRecallAndLatencyTargets() {
-        List<LabeledSample> dataset = buildEightCohortDataset();
-        assertThat(dataset).hasSizeGreaterThanOrEqualTo(40);
+    void elevenCohort132SampleBenchmarkMeetsPrecisionRecallConfidenceAndLatencyTargets() {
+        List<LabeledSample> dataset = buildElevenCohortDataset();
+        assertThat(dataset).hasSize(132);
 
         int tp = 0;
         int fp = 0;
         int tn = 0;
         int fn = 0;
-        long totalNanos = 0L;
-        long maxNanos = 0L;
+        int exactRecommendationMatches = 0;
+        double[] latenciesUs = new double[dataset.size()];
+        Map<String, int[]> perCohort = new LinkedHashMap<>();
 
-        for (LabeledSample sample : dataset) {
+        for (int i = 0; i < dataset.size(); i++) {
+            LabeledSample sample = dataset.get(i);
             long start = System.nanoTime();
             List<EvidenceItem> items = new ArrayList<>();
             for (SignalEvaluator ev : evaluators) {
@@ -155,26 +162,33 @@ class DetectionAccuracyBenchmarkTest {
             RiskEvaluationOutcome outcome =
                     RiskDecisionEngine.evaluate(
                             items, sample.whitelisted(), sample.protectedAdmin());
-            long elapsed = System.nanoTime() - start;
-            totalNanos += elapsed;
-            if (elapsed > maxNanos) {
-                maxNanos = elapsed;
+            latenciesUs[i] = (System.nanoTime() - start) / 1_000.0;
+
+            boolean expectedFlagged = sample.expectedRecommendation() != ReviewRecommendation.NONE;
+            boolean predictedFlagged = outcome.reviewRecommendation() != ReviewRecommendation.NONE;
+            if (outcome.reviewRecommendation() == sample.expectedRecommendation()) {
+                exactRecommendationMatches++;
             }
 
-            // Flagged = MEDIUM (digest), HIGH, or CRITICAL (immediate alert)
-            boolean predictedFlagged = outcome.notifyImmediate() || outcome.includeInDigest();
-
-            if (sample.expectedFlagged() && predictedFlagged) {
+            int[] c = perCohort.computeIfAbsent(sample.cohort(), k -> new int[4]);
+            if (expectedFlagged && predictedFlagged) {
                 tp++;
-            } else if (!sample.expectedFlagged() && predictedFlagged) {
+                c[0]++;
+            } else if (!expectedFlagged && predictedFlagged) {
                 fp++;
-            } else if (!sample.expectedFlagged() && !predictedFlagged) {
+                c[1]++;
+            } else if (!expectedFlagged && !predictedFlagged) {
                 tn++;
+                c[2]++;
             } else {
                 fn++;
+                c[3]++;
             }
         }
 
+        Arrays.sort(latenciesUs);
+        double avgUs = Arrays.stream(latenciesUs).average().orElse(0.0);
+        double p95Us = latenciesUs[(int) Math.ceil(0.95 * latenciesUs.length) - 1];
         double precision = tp + fp == 0 ? 1.0 : (double) tp / (tp + fp);
         double recall = tp + fn == 0 ? 1.0 : (double) tp / (tp + fn);
         double f1 =
@@ -183,13 +197,13 @@ class DetectionAccuracyBenchmarkTest {
                         : (2.0 * precision * recall) / (precision + recall);
         double fpr = fp + tn == 0 ? 0.0 : (double) fp / (fp + tn);
         double fnr = fn + tp == 0 ? 0.0 : (double) fn / (fn + tp);
-        double avgMicros = (totalNanos / (double) dataset.size()) / 1_000.0;
-        double maxMicros = maxNanos / 1_000.0;
 
         log.info(
-                "DETECTION BENCHMARK (n={}): TP={} FP={} TN={} FN={} | Precision={} Recall={}"
-                        + " F1={} FPR={} FNR={} | avgLatency={}us maxLatency={}us",
+                "DETECTION BENCHMARK v2 (n={}, cohorts={}): TP={} FP={} TN={} FN={} |"
+                        + " Precision={} Recall={} F1={} FPR={} FNR={} |"
+                        + " exactRec={}/{} avgUs={} p95Us={}",
                 dataset.size(),
+                perCohort.size(),
                 tp,
                 fp,
                 tn,
@@ -199,10 +213,21 @@ class DetectionAccuracyBenchmarkTest {
                 String.format("%.4f", f1),
                 String.format("%.4f", fpr),
                 String.format("%.4f", fnr),
-                String.format("%.1f", avgMicros),
-                String.format("%.1f", maxMicros));
+                exactRecommendationMatches,
+                dataset.size(),
+                String.format("%.1f", avgUs),
+                String.format("%.1f", p95Us));
+        perCohort.forEach(
+                (cohort, m) ->
+                        log.info(
+                                "  COHORT {}: TP={} FP={} TN={} FN={}",
+                                cohort,
+                                m[0],
+                                m[1],
+                                m[2],
+                                m[3]));
 
-        // Verify wrapped scraper card + obfuscated text extraction achieves high similarity too
+        // Verify wrapped scraper card + paraphrased/obfuscated body similarity
         String originalAd = "Odam bor 2 kishi Popdan Toshkentga hozir +998 90 123 45 67";
         String wrappedCard =
                 """
@@ -212,7 +237,7 @@ class DetectionAccuracyBenchmarkTest {
                 🧭 Yo'nalish: Pop → Toshkent
                 📍 Manba: TOSHKENT POP CHUST OLMOS
                 💬 Od\u200Bam bor 2 kishi Popdan Toshkentga hozir +998 90 123 45 67
-                🕒 2026-12-30 10:00
+                🕒 2027-01-01 10:00
                 🔗 https://t.me/Toshkent_Pop_Chust_Olmos/8821
                 """;
         var parsed = AdCardParser.parse(wrappedCard);
@@ -229,71 +254,54 @@ class DetectionAccuracyBenchmarkTest {
         assertThat(f1).isGreaterThanOrEqualTo(0.95);
         assertThat(fpr).isLessThanOrEqualTo(0.05);
         assertThat(fnr).isLessThanOrEqualTo(0.05);
-        assertThat(avgMicros).isLessThan(5_000.0);
+        assertThat(exactRecommendationMatches).isEqualTo(dataset.size());
+        assertThat(p95Us).isLessThan(5_000.0);
     }
 
-    private List<LabeledSample> buildEightCohortDataset() {
-        List<LabeledSample> list = new ArrayList<>();
+    private List<LabeledSample> buildElevenCohortDataset() {
+        List<LabeledSample> list = new ArrayList<>(132);
         long uid = 900_000L;
 
-        // Cohort 1 (6 samples): Real leakers / scrapers (A1, A3, B2) -> MUST flag (true)
-        for (int i = 0; i < 6; i++) {
-            boolean fast = i % 2 == 0;
+        // 1. Ordinary users (12) -> NONE
+        for (int i = 0; i < 12; i++) {
             list.add(
                     new LabeledSample(
-                            "COHORT_1_REAL_LEAKER_" + i,
+                            "01_ORDINARY_USER",
                             new SignalEvaluationContext(
                                     UUID.randomUUID(),
                                     ++uid,
-                                    "scraper_" + i,
-                                    "Scraper",
-                                    null,
-                                    null,
+                                    "oddiy_uz_" + i,
+                                    "Akmal",
+                                    "Sobirov",
+                                    "Pop tumani",
                                     true,
-                                    NOW.minusSeconds(1800),
+                                    NOW.minusSeconds(86400L * (15 + i)),
                                     false,
                                     0L,
                                     5,
                                     72,
-                                    new LeakSignalInput(
-                                            UUID.randomUUID(),
-                                            UUID.randomUUID(),
-                                            "Raqobat Taxi " + i,
-                                            "raqobat_taxi_" + i,
-                                            "https://t.me/raqobat_taxi_" + i + "/10" + i,
-                                            "Aziz",
-                                            NOW.minusSeconds(fast ? 5 : 40),
-                                            NOW,
-                                            fast ? 5 : 40,
-                                            0.94,
-                                            true,
-                                            true,
-                                            false,
-                                            fast ? 2L : 1L,
-                                            fast,
-                                            false,
-                                            10L),
-                                    fast ? 2L : 1L,
+                                    null,
+                                    0L,
                                     NOW),
                             false,
                             false,
-                            true));
+                            ReviewRecommendation.NONE));
         }
 
-        // Cohort 2 (6 samples): Normal active group users -> MUST NOT flag (false)
-        for (int i = 0; i < 6; i++) {
+        // 2. Active frequent users / drivers (12) -> NONE
+        for (int i = 0; i < 12; i++) {
             list.add(
                     new LabeledSample(
-                            "COHORT_2_NORMAL_USER_" + i,
+                            "02_ACTIVE_USER",
                             new SignalEvaluationContext(
                                     UUID.randomUUID(),
                                     ++uid,
-                                    "driver_chust_" + i,
+                                    "driver_pop_" + i,
                                     "Bobur",
                                     "Karimov",
-                                    "Chust - Toshkent halol haydovchi",
+                                    "Chust - Toshkent har kuni ertalab +998901234567",
                                     true,
-                                    NOW.minusSeconds(86400L * (10 + i)),
+                                    NOW.minusSeconds(86400L * (40 + i)),
                                     false,
                                     0L,
                                     5,
@@ -303,79 +311,23 @@ class DetectionAccuracyBenchmarkTest {
                                     NOW),
                             false,
                             false,
-                            false));
+                            ReviewRecommendation.NONE));
         }
 
-        // Cohort 3 (5 samples): Legitimate business advertisers (phone/route in bio, no external
-        // leak) -> MUST NOT flag (false)
-        for (int i = 0; i < 5; i++) {
+        // 3. Brand-new normal profiles (C2 only, no wave/leak) (12) -> NONE
+        for (int i = 0; i < 12; i++) {
             list.add(
                     new LabeledSample(
-                            "COHORT_3_LEGIT_BUSINESS_" + i,
-                            new SignalEvaluationContext(
-                                    UUID.randomUUID(),
-                                    ++uid,
-                                    "cobalt_servis_" + i,
-                                    "Toshkent Pop",
-                                    "Kundalik",
-                                    "Har kuni ertalab soat 7:00 da chiqamiz +998901112233",
-                                    true,
-                                    NOW.minusSeconds(86400L * 30),
-                                    false,
-                                    0L,
-                                    5,
-                                    72,
-                                    null,
-                                    0L,
-                                    NOW),
-                            false,
-                            false,
-                            false));
-        }
-
-        // Cohort 4 (5 samples): Legitimate repeat posters (same author re-posting own ad in
-        // another group -> filtered out at ingestion before LeakSignalInput, zero cross-author
-        // theft) -> MUST NOT flag (false)
-        for (int i = 0; i < 5; i++) {
-            list.add(
-                    new LabeledSample(
-                            "COHORT_4_REPEAT_POSTER_" + i,
-                            new SignalEvaluationContext(
-                                    UUID.randomUUID(),
-                                    ++uid,
-                                    "haydovchi_uz_" + i,
-                                    "Sardor",
-                                    null,
-                                    "Cobalt bor, Chust-Toshkent",
-                                    true,
-                                    NOW.minusSeconds(86400L * 15),
-                                    false,
-                                    0L,
-                                    5,
-                                    72,
-                                    null,
-                                    0L,
-                                    NOW),
-                            false,
-                            false,
-                            false));
-        }
-
-        // Cohort 5 (6 samples): Brand-new normal profiles (no photo, no username, joined 1h ago,
-        // NOT in mass join wave) -> C2 ONLY -> LOW -> MUST NOT flag (false)
-        for (int i = 0; i < 6; i++) {
-            list.add(
-                    new LabeledSample(
-                            "COHORT_5_NEW_NORMAL_PROFILE_" + i,
+                            "03_NEW_NORMAL_USER",
                             new SignalEvaluationContext(
                                     UUID.randomUUID(),
                                     ++uid,
                                     null,
-                                    "Murod",
+                                    "Murod" + i,
                                     null,
                                     null,
                                     false,
-                                    NOW.minusSeconds(3600),
+                                    NOW.minusSeconds(1800L + i * 60L),
                                     false,
                                     1L,
                                     5,
@@ -385,25 +337,23 @@ class DetectionAccuracyBenchmarkTest {
                                     NOW),
                             false,
                             false,
-                            false));
+                            ReviewRecommendation.NONE));
         }
 
-        // Cohort 6 (5 samples): Multi-group active users (have bio link to own channel, normal
-        // join,
-        // no join wave, no leak) -> C1 ONLY -> LOW -> MUST NOT flag (false)
-        for (int i = 0; i < 5; i++) {
+        // 4. Silent users (0 messages, ordinary join, old account) (12) -> NONE
+        for (int i = 0; i < 12; i++) {
             list.add(
                     new LabeledSample(
-                            "COHORT_6_MULTI_GROUP_ACTIVE_" + i,
+                            "04_SILENT_USER",
                             new SignalEvaluationContext(
                                     UUID.randomUUID(),
                                     ++uid,
-                                    "ustoz_blog_" + i,
-                                    "Jamshid",
+                                    "quiet_member_" + i,
+                                    "Dilnoza",
                                     null,
-                                    "Shaxsiy kanal: t.me/jamshid_notes",
+                                    null,
                                     true,
-                                    NOW.minusSeconds(86400L * 45),
+                                    NOW.minusSeconds(86400L * 20),
                                     false,
                                     0L,
                                     5,
@@ -413,56 +363,199 @@ class DetectionAccuracyBenchmarkTest {
                                     NOW),
                             false,
                             false,
-                            false));
+                            ReviewRecommendation.NONE));
         }
 
-        // Cohort 7 (5 samples): Automated mass-join wave bots (B1 + C2) -> MEDIUM digest -> MUST
-        // flag (true)
-        for (int i = 0; i < 5; i++) {
+        // 5. Real scrapers (A1 + A3 fast automated copy <= 10s) (12) -> RECOMMEND_ACTION
+        for (int i = 0; i < 12; i++) {
             list.add(
                     new LabeledSample(
-                            "COHORT_7_MASS_JOIN_BOT_" + i,
+                            "05_REAL_SCRAPER",
                             new SignalEvaluationContext(
                                     UUID.randomUUID(),
                                     ++uid,
-                                    null,
-                                    "User" + i,
+                                    "scraper_" + i,
+                                    "Scraper",
                                     null,
                                     null,
                                     false,
-                                    NOW.minusSeconds(120),
-                                    true,
-                                    12L, // >= 5 joins in wave
+                                    NOW.minusSeconds(3600),
+                                    false,
+                                    0L,
                                     5,
                                     72,
-                                    null,
-                                    0L,
+                                    new LeakSignalInput(
+                                            UUID.randomUUID(),
+                                            UUID.randomUUID(),
+                                            "Raqobat Taxi " + i,
+                                            "raqobat_taxi_" + i,
+                                            "https://t.me/raqobat_taxi_" + i + "/20" + i,
+                                            "Aziz",
+                                            NOW.minusSeconds(5),
+                                            NOW,
+                                            5,
+                                            0.96,
+                                            true,
+                                            true,
+                                            true,
+                                            4L,
+                                            true,
+                                            false,
+                                            10L),
+                                    1L,
                                     NOW),
                             false,
                             false,
-                            true));
+                            ReviewRecommendation.RECOMMEND_ACTION));
         }
 
-        // Cohort 8 (5 samples): Adversarial obfuscated bypasses (homoglyph/shortener bio + join
-        // wave, or fast automated copy) -> MUST flag (true)
-        for (int i = 0; i < 5; i++) {
-            boolean useShortener = i % 2 == 0;
+        // 6. Forward copiers (A3 forwardedOriginal=true <= 10s) (12) -> RECOMMEND_ACTION
+        for (int i = 0; i < 12; i++) {
             list.add(
                     new LabeledSample(
-                            "COHORT_8_ADVERSARIAL_" + i,
+                            "06_FORWARD_COPIER",
                             new SignalEvaluationContext(
                                     UUID.randomUUID(),
                                     ++uid,
-                                    "adv_" + i,
-                                    "Adv",
+                                    "fwd_bot_" + i,
+                                    "Forwarder",
                                     null,
-                                    useShortener
-                                            ? "Zakazlar: bit.ly/vip-taksi-" + i
-                                            : "Kanal: t.\u200Bm\u0435/tezkor_vip_" + i,
+                                    null,
                                     true,
-                                    NOW.minusSeconds(600),
+                                    NOW.minusSeconds(7200),
+                                    false,
+                                    0L,
+                                    5,
+                                    72,
+                                    new LeakSignalInput(
+                                            UUID.randomUUID(),
+                                            UUID.randomUUID(),
+                                            "Tez Top VIP",
+                                            "tez_top_vip",
+                                            "https://t.me/tez_top_vip/50" + i,
+                                            "Rustam",
+                                            NOW.minusSeconds(4),
+                                            NOW,
+                                            4,
+                                            0.99,
+                                            true,
+                                            true,
+                                            false,
+                                            1L,
+                                            false,
+                                            true,
+                                            10L),
+                                    1L,
+                                    NOW),
+                            false,
+                            false,
+                            ReviewRecommendation.RECOMMEND_ACTION));
+        }
+
+        // 7. Paraphrased / edited copiers (A1 delay 35s, similarity 0.87, phone+route match) (12)
+        // -> RECOMMEND_ACTION
+        for (int i = 0; i < 12; i++) {
+            list.add(
+                    new LabeledSample(
+                            "07_PARAPHRASED_COPIER",
+                            new SignalEvaluationContext(
+                                    UUID.randomUUID(),
+                                    ++uid,
+                                    "edit_copier_" + i,
+                                    "DriverX",
+                                    null,
+                                    null,
                                     true,
-                                    8L, // joined inside wave + obfuscated link -> B1 + C1 -> MEDIUM
+                                    NOW.minusSeconds(14400),
+                                    false,
+                                    0L,
+                                    5,
+                                    72,
+                                    new LeakSignalInput(
+                                            UUID.randomUUID(),
+                                            UUID.randomUUID(),
+                                            "Chust Boshqa",
+                                            "chust_boshqa",
+                                            "https://t.me/chust_boshqa/70" + i,
+                                            "Sardor",
+                                            NOW.minusSeconds(35),
+                                            NOW,
+                                            35,
+                                            0.87,
+                                            true,
+                                            true,
+                                            false,
+                                            1L,
+                                            false,
+                                            false,
+                                            10L),
+                                    1L,
+                                    NOW),
+                            false,
+                            false,
+                            ReviewRecommendation.RECOMMEND_ACTION));
+        }
+
+        // 8. Multi-source leakers (A1 + B2 across >= 2 external sources) (12) -> RECOMMEND_ACTION
+        for (int i = 0; i < 12; i++) {
+            list.add(
+                    new LabeledSample(
+                            "08_MULTI_SOURCE_LEAKER",
+                            new SignalEvaluationContext(
+                                    UUID.randomUUID(),
+                                    ++uid,
+                                    "multi_leak_" + i,
+                                    "Relay",
+                                    null,
+                                    "t.me/tezkor_taksi_vip",
+                                    false,
+                                    NOW.minusSeconds(3600),
+                                    false,
+                                    0L,
+                                    5,
+                                    72,
+                                    new LeakSignalInput(
+                                            UUID.randomUUID(),
+                                            UUID.randomUUID(),
+                                            "Namangan Taxi",
+                                            "namangan_taxi",
+                                            "https://t.me/namangan_taxi/90" + i,
+                                            "Olim",
+                                            NOW.minusSeconds(25),
+                                            NOW,
+                                            25,
+                                            0.91,
+                                            true,
+                                            true,
+                                            true,
+                                            5L,
+                                            false,
+                                            false,
+                                            10L),
+                                    3L,
+                                    NOW),
+                            false,
+                            false,
+                            ReviewRecommendation.RECOMMEND_ACTION));
+        }
+
+        // 9. Different legitimate users sharing a dispatch/family phone (no external leak, bio
+        // contains phone) (12) -> NONE
+        for (int i = 0; i < 12; i++) {
+            list.add(
+                    new LabeledSample(
+                            "09_SHARED_PHONE_LEGIT",
+                            new SignalEvaluationContext(
+                                    UUID.randomUUID(),
+                                    ++uid,
+                                    "dispetcher_jamoa_" + i,
+                                    "Jamoa " + i,
+                                    null,
+                                    "Rasmiy dispetcher +998 90 555 44 33",
+                                    true,
+                                    NOW.minusSeconds(86400L * 60),
+                                    false,
+                                    0L,
                                     5,
                                     72,
                                     null,
@@ -470,16 +563,76 @@ class DetectionAccuracyBenchmarkTest {
                                     NOW),
                             false,
                             false,
-                            true));
+                            ReviewRecommendation.NONE));
+        }
+
+        // 10. Independent users posting identical common ads inside group (C1-only own channel link
+        // or clean profile, no cross-group theft) (12) -> NONE
+        for (int i = 0; i < 12; i++) {
+            list.add(
+                    new LabeledSample(
+                            "10_INDEPENDENT_IDENTICAL_AD",
+                            new SignalEvaluationContext(
+                                    UUID.randomUUID(),
+                                    ++uid,
+                                    "mustaqil_haydovchi_" + i,
+                                    "Jasur",
+                                    null,
+                                    i % 2 == 0 ? "t.me/jasur_shaxsiy" : "Toshkentdan Popga 1 odam",
+                                    true,
+                                    NOW.minusSeconds(86400L * 25),
+                                    false,
+                                    0L,
+                                    5,
+                                    72,
+                                    null,
+                                    0L,
+                                    NOW),
+                            false,
+                            false,
+                            ReviewRecommendation.NONE));
+        }
+
+        // 11. Adversarial obfuscated / URL-shortener + mass-join wave (B1 + C1/C2) (12) ->
+        // NEEDS_REVIEW (digest only, NOT immediate action!)
+        for (int i = 0; i < 12; i++) {
+            boolean shortener = i % 3 == 0;
+            boolean homoglyph = i % 3 == 1;
+            list.add(
+                    new LabeledSample(
+                            "11_ADVERSARIAL_WAVE_NEEDS_REVIEW",
+                            new SignalEvaluationContext(
+                                    UUID.randomUUID(),
+                                    ++uid,
+                                    shortener || homoglyph ? "adv_" + i : null,
+                                    "Account" + i,
+                                    null,
+                                    shortener
+                                            ? "Zakazlar: bit.ly/chust-vip-" + i
+                                            : homoglyph
+                                                    ? "Kanal: t.\u200Bm\u0435/tezkor_vip_" + i
+                                                    : null,
+                                    shortener || homoglyph,
+                                    NOW.minusSeconds(300),
+                                    true,
+                                    10L,
+                                    5,
+                                    72,
+                                    null,
+                                    0L,
+                                    NOW),
+                            false,
+                            false,
+                            ReviewRecommendation.NEEDS_REVIEW));
         }
 
         return list;
     }
 
     private record LabeledSample(
-            String id,
+            String cohort,
             SignalEvaluationContext context,
             boolean whitelisted,
             boolean protectedAdmin,
-            boolean expectedFlagged) {}
+            ReviewRecommendation expectedRecommendation) {}
 }

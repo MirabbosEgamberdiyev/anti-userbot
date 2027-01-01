@@ -259,50 +259,46 @@ public class DetectionPersistenceAdapter implements EvidenceRepository, RiskAsse
         Timestamp fromTs = Timestamp.from(from);
         Timestamp toTs = Timestamp.from(to);
 
-        Long alertsTotal =
+        long[] alertCounts =
                 jdbcTemplate.queryForObject(
-                        "SELECT count(*) FROM admin_alerts WHERE created_at >= ? AND created_at <= ?",
-                        Long.class,
+                        """
+                        SELECT
+                            count(*) AS total,
+                            count(*) FILTER (WHERE risk_level = 'HIGH') AS high_cnt,
+                            count(*) FILTER (WHERE risk_level = 'CRITICAL') AS crit_cnt
+                        FROM admin_alerts
+                        WHERE created_at >= ? AND created_at <= ?
+                        """,
+                        (rs, rowNum) ->
+                                new long[] {
+                                    rs.getLong("total"),
+                                    rs.getLong("high_cnt"),
+                                    rs.getLong("crit_cnt")
+                                },
                         fromTs,
                         toTs);
-        Long highAlerts =
+        long[] decisionCounts =
                 jdbcTemplate.queryForObject(
-                        "SELECT count(*) FROM admin_alerts WHERE risk_level = 'HIGH' AND created_at >= ? AND created_at <= ?",
-                        Long.class,
-                        fromTs,
-                        toTs);
-        Long criticalAlerts =
-                jdbcTemplate.queryForObject(
-                        "SELECT count(*) FROM admin_alerts WHERE risk_level = 'CRITICAL' AND created_at >= ? AND created_at <= ?",
-                        Long.class,
-                        fromTs,
-                        toTs);
-        Long bansCount =
-                jdbcTemplate.queryForObject(
-                        "SELECT count(*) FROM moderation_decisions WHERE decision_type = 'BAN' AND decided_at >= ? AND decided_at <= ?",
-                        Long.class,
-                        fromTs,
-                        toTs);
-        Long fpCount =
-                jdbcTemplate.queryForObject(
-                        "SELECT count(*) FROM moderation_decisions WHERE decision_type = 'FALSE_POSITIVE' AND decided_at >= ? AND decided_at <= ?",
-                        Long.class,
+                        """
+                        SELECT
+                            count(*) FILTER (WHERE decision_type = 'BAN') AS ban_cnt,
+                            count(*) FILTER (WHERE decision_type = 'FALSE_POSITIVE') AS fp_cnt
+                        FROM moderation_decisions
+                        WHERE decided_at >= ? AND decided_at <= ?
+                        """,
+                        (rs, rowNum) -> new long[] {rs.getLong("ban_cnt"), rs.getLong("fp_cnt")},
                         fromTs,
                         toTs);
 
-        long total = alertsTotal != null ? alertsTotal : 0L;
-        long bans = bansCount != null ? bansCount : 0L;
-        long fps = fpCount != null ? fpCount : 0L;
+        long total = alertCounts != null ? alertCounts[0] : 0L;
+        long high = alertCounts != null ? alertCounts[1] : 0L;
+        long crit = alertCounts != null ? alertCounts[2] : 0L;
+        long bans = decisionCounts != null ? decisionCounts[0] : 0L;
+        long fps = decisionCounts != null ? decisionCounts[1] : 0L;
         long decided = bans + fps;
         double fpRate = decided > 0 ? (double) fps / decided : 0.0;
 
-        return new DetectionStats(
-                total,
-                highAlerts != null ? highAlerts : 0L,
-                criticalAlerts != null ? criticalAlerts : 0L,
-                bans,
-                fps,
-                fpRate);
+        return new DetectionStats(total, high, crit, bans, fps, fpRate);
     }
 
     @Override
@@ -313,78 +309,51 @@ public class DetectionPersistenceAdapter implements EvidenceRepository, RiskAsse
         Timestamp fromTs = Timestamp.from(from);
         Timestamp toTs = Timestamp.from(to);
 
-        Long alertsTotal =
+        long[] alertCounts =
                 jdbcTemplate.queryForObject(
                         """
-                        SELECT count(*) FROM admin_alerts a
+                        SELECT
+                            count(*) AS total,
+                            count(*) FILTER (WHERE a.risk_level = 'HIGH') AS high_cnt,
+                            count(*) FILTER (WHERE a.risk_level = 'CRITICAL') AS crit_cnt
+                        FROM admin_alerts a
                         JOIN members m ON m.id = a.member_id
-                        WHERE m.monitored_chat_id = ? AND a.created_at >= ? AND a.created_at <= ?
-                        """,
-                        Long.class,
-                        monitoredChatId,
-                        fromTs,
-                        toTs);
-        Long highAlerts =
-                jdbcTemplate.queryForObject(
-                        """
-                        SELECT count(*) FROM admin_alerts a
-                        JOIN members m ON m.id = a.member_id
-                        WHERE m.monitored_chat_id = ? AND a.risk_level = 'HIGH'
+                        WHERE m.monitored_chat_id = ?
                           AND a.created_at >= ? AND a.created_at <= ?
                         """,
-                        Long.class,
+                        (rs, rowNum) ->
+                                new long[] {
+                                    rs.getLong("total"),
+                                    rs.getLong("high_cnt"),
+                                    rs.getLong("crit_cnt")
+                                },
                         monitoredChatId,
                         fromTs,
                         toTs);
-        Long criticalAlerts =
+        long[] decisionCounts =
                 jdbcTemplate.queryForObject(
                         """
-                        SELECT count(*) FROM admin_alerts a
-                        JOIN members m ON m.id = a.member_id
-                        WHERE m.monitored_chat_id = ? AND a.risk_level = 'CRITICAL'
-                          AND a.created_at >= ? AND a.created_at <= ?
-                        """,
-                        Long.class,
-                        monitoredChatId,
-                        fromTs,
-                        toTs);
-        Long bansCount =
-                jdbcTemplate.queryForObject(
-                        """
-                        SELECT count(*) FROM moderation_decisions d
+                        SELECT
+                            count(*) FILTER (WHERE d.decision_type = 'BAN') AS ban_cnt,
+                            count(*) FILTER (WHERE d.decision_type = 'FALSE_POSITIVE') AS fp_cnt
+                        FROM moderation_decisions d
                         JOIN members m ON m.id = d.member_id
-                        WHERE m.monitored_chat_id = ? AND d.decision_type = 'BAN'
+                        WHERE m.monitored_chat_id = ?
                           AND d.decided_at >= ? AND d.decided_at <= ?
                         """,
-                        Long.class,
-                        monitoredChatId,
-                        fromTs,
-                        toTs);
-        Long fpCount =
-                jdbcTemplate.queryForObject(
-                        """
-                        SELECT count(*) FROM moderation_decisions d
-                        JOIN members m ON m.id = d.member_id
-                        WHERE m.monitored_chat_id = ? AND d.decision_type = 'FALSE_POSITIVE'
-                          AND d.decided_at >= ? AND d.decided_at <= ?
-                        """,
-                        Long.class,
+                        (rs, rowNum) -> new long[] {rs.getLong("ban_cnt"), rs.getLong("fp_cnt")},
                         monitoredChatId,
                         fromTs,
                         toTs);
 
-        long total = alertsTotal != null ? alertsTotal : 0L;
-        long bans = bansCount != null ? bansCount : 0L;
-        long fps = fpCount != null ? fpCount : 0L;
+        long total = alertCounts != null ? alertCounts[0] : 0L;
+        long high = alertCounts != null ? alertCounts[1] : 0L;
+        long crit = alertCounts != null ? alertCounts[2] : 0L;
+        long bans = decisionCounts != null ? decisionCounts[0] : 0L;
+        long fps = decisionCounts != null ? decisionCounts[1] : 0L;
         long decided = bans + fps;
         double fpRate = decided > 0 ? (double) fps / decided : 0.0;
-        return new DetectionStats(
-                total,
-                highAlerts != null ? highAlerts : 0L,
-                criticalAlerts != null ? criticalAlerts : 0L,
-                bans,
-                fps,
-                fpRate);
+        return new DetectionStats(total, high, crit, bans, fps, fpRate);
     }
 
     private String toJson(Object value) {

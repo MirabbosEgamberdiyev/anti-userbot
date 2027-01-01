@@ -94,9 +94,9 @@ class PremiumAndFeedbackV23IT extends TelegramFlowTestSupport {
                         String.class);
         assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         JsonNode createdNode = objectMapper.readTree(created.getBody());
-        String requestId = createdNode.path("request").path("id").asText();
+        String requestId = createdNode.path("request").path("id").asString();
         assertThat(createdNode.path("alreadyOpen").asBoolean()).isFalse();
-        assertThat(createdNode.path("request").path("status").asText()).isEqualTo("PENDING");
+        assertThat(createdNode.path("request").path("status").asString()).isEqualTo("PENDING");
 
         // 3. Repeating open request of same type returns 200 OK with alreadyOpen=true (no
         // duplicate)
@@ -157,8 +157,8 @@ class PremiumAndFeedbackV23IT extends TelegramFlowTestSupport {
                         String.class);
         assertThat(approved.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode approvedNode = objectMapper.readTree(approved.getBody());
-        String subId = approvedNode.path("subscription").path("id").asText();
-        assertThat(approvedNode.path("subscription").path("status").asText()).isEqualTo("ACTIVE");
+        String subId = approvedNode.path("subscription").path("id").asString();
+        assertThat(approvedNode.path("subscription").path("status").asString()).isEqualTo("ACTIVE");
 
         // 7. Repeat OWNER approve is idempotent (no second subscription created!)
         ResponseEntity<String> repeatApprove =
@@ -198,7 +198,7 @@ class PremiumAndFeedbackV23IT extends TelegramFlowTestSupport {
                         jsonEntity(ownerJwt, Map.of("status", "SUSPENDED")),
                         String.class);
         assertThat(suspended.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(objectMapper.readTree(suspended.getBody()).path("status").asText())
+        assertThat(objectMapper.readTree(suspended.getBody()).path("status").asString())
                 .isEqualTo("SUSPENDED");
     }
 

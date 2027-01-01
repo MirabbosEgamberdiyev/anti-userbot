@@ -1430,10 +1430,14 @@
       tbody.appendChild(tr);
       cards.appendChild(buildEmptySuspectsState(isFiltered));
     } else {
+      const rowFrag = document.createDocumentFragment();
+      const cardFrag = document.createDocumentFragment();
       for (const m of items) {
-        tbody.appendChild(buildSuspectRow(m));
-        cards.appendChild(buildSuspectCard(m));
+        rowFrag.appendChild(buildSuspectRow(m));
+        cardFrag.appendChild(buildSuspectCard(m));
       }
+      tbody.appendChild(rowFrag);
+      cards.appendChild(cardFrag);
     }
 
     const pagination = el("suspectsPagination");
@@ -1454,8 +1458,8 @@
     const title = document.createElement("p");
     title.className = "state-title";
     title.textContent = isFiltered
-      ? "Qidiruv shartiga mos a'zolar topilmadi"
-      : "Shubhali a'zolar topilmadi";
+      ? i18nT("emptySuspectsFilter", "Qidiruv shartiga mos a'zolar topilmadi")
+      : i18nT("emptySuspectsNone", "Shubhali a'zolar topilmadi");
     const sub = document.createElement("p");
     sub.className = "muted";
     sub.textContent = isFiltered
@@ -1465,7 +1469,7 @@
     box.appendChild(sub);
     if (isFiltered) {
       box.appendChild(
-        makeButton("Filtrlarni tozalash", "btn-secondary btn-sm", () => {
+        makeButton(i18nT("clearFilters", "Filtrlarni tozalash"), "btn-secondary btn-sm", () => {
           el("suspectsSearch").value = "";
           el("statusFilter").value = "";
           renderSuspectsList();
@@ -1479,23 +1483,25 @@
     const row = document.createElement("div");
     row.className = "actions-row";
     row.appendChild(
-      makeButton("Tafsilot", "btn-secondary btn-sm", () => openMemberDetail(m.telegramUserId))
+      makeButton(i18nT("actDetail", "Tafsilot"), "btn-secondary btn-sm", () =>
+        openMemberDetail(m.telegramUserId)
+      )
     );
     if (canWrite()) {
       if (m.membershipStatus === "KICKED") {
         row.appendChild(
-          makeButton("UNBAN", "btn-ok btn-sm", () =>
+          makeButton(i18nT("actUnban", "Blokdan ochish"), "btn-ok btn-sm", () =>
             promptModerationDecision(m.telegramUserId, m.currentUsername || m.firstName, "UNBAN")
           )
         );
       } else {
         row.appendChild(
-          makeButton("BAN", "btn-danger btn-sm", () =>
+          makeButton(i18nT("actBan", "Bloklash"), "btn-danger btn-sm", () =>
             promptModerationDecision(m.telegramUserId, m.currentUsername || m.firstName, "BAN")
           )
         );
         row.appendChild(
-          makeButton("Xato", "btn-secondary btn-sm", () =>
+          makeButton(i18nT("actFalsePositive", "Xato"), "btn-secondary btn-sm", () =>
             promptModerationDecision(
               m.telegramUserId,
               m.currentUsername || m.firstName,
@@ -2371,8 +2377,12 @@
   // =========================================================================
 
   async function loadMembers(append) {
-    if (state.membersLoading) {
+    if (append && state.membersLoading) {
       return;
+    }
+    if (!append && state.membersAbortCtrl) {
+      state.membersAbortCtrl.abort();
+      state.membersAbortCtrl = null;
     }
     if (!state.activeChatId) {
       el("membersBody").replaceChildren();
@@ -2380,6 +2390,8 @@
       el("membersSummaryLine").textContent = "Kuzatilayotgan faol guruh tanlanmagan";
       return;
     }
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    state.membersAbortCtrl = ctrl;
     state.membersLoading = true;
     showBoxError("membersErrorBox", "");
     const moreBtn = el("loadMoreMembersBtn");
@@ -2417,13 +2429,18 @@
         params.set("cursor", state.membersNextCursor);
       }
 
+      const fetchOpts = ctrl ? { signal: ctrl.signal } : {};
       const res = await apiFetch(
-        "/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/members?" + params.toString()
+        "/api/v1/chats/" + encodeURIComponent(state.activeChatId) + "/members?" + params.toString(),
+        fetchOpts
       );
       if (!res.ok) {
         throw new Error(await errorReason(res));
       }
       const page = await res.json();
+      if (state.membersAbortCtrl !== ctrl) {
+        return;
+      }
       const incoming = page.items || [];
       state.membersItems = append ? state.membersItems.concat(incoming) : incoming;
       state.membersNextCursor = page.nextCursor || null;
@@ -2441,14 +2458,20 @@
       }
       renderMembersList();
     } catch (err) {
+      if (err && err.name === "AbortError") {
+        return;
+      }
       if (!append) {
         el("membersBody").replaceChildren();
         el("membersCards").replaceChildren();
       }
       showBoxError("membersErrorBox", err.message || "A'zolar yuklanmadi", () => loadMembers(append));
     } finally {
-      state.membersLoading = false;
-      setButtonBusy(moreBtn, false);
+      if (state.membersAbortCtrl === ctrl) {
+        state.membersLoading = false;
+        state.membersAbortCtrl = null;
+        setButtonBusy(moreBtn, false);
+      }
     }
   }
 
@@ -2467,8 +2490,28 @@
     }
   }
 
+  function sortedMembers(list) {
+    if (!state.memberSortKey) {
+      return list;
+    }
+    const dir = state.memberSortDir === "asc" ? 1 : -1;
+    const copy = list.slice();
+    copy.sort((a, b) => {
+      if (state.memberSortKey === "risk") {
+        return ((a.riskScore || 0) - (b.riskScore || 0)) * dir;
+      }
+      if (state.memberSortKey === "messages") {
+        return ((a.messageCount || 0) - (b.messageCount || 0)) * dir;
+      }
+      const ta = a.lastSeenAt ? Date.parse(a.lastSeenAt) : 0;
+      const tb = b.lastSeenAt ? Date.parse(b.lastSeenAt) : 0;
+      return (ta - tb) * dir;
+    });
+    return copy;
+  }
+
   function renderMembersList() {
-    const items = state.membersItems;
+    const items = sortedMembers(state.membersItems);
     const writable = canWrite();
     el("membersSummaryLine").textContent =
       items.length + " ta a'zo yuklandi" + (state.membersNextCursor ? " (yana mavjud)" : "");
@@ -2483,7 +2526,7 @@
       box.className = "state-box";
       const p = document.createElement("p");
       p.className = "state-title";
-      p.textContent = "Ushbu filtrda a'zolar topilmadi";
+      p.textContent = i18nT("emptyMembersFilter", "Ushbu filtrda a'zolar topilmadi");
       box.appendChild(p);
 
       const tr = document.createElement("tr");
@@ -2494,10 +2537,14 @@
       tbody.appendChild(tr);
       cards.appendChild(box);
     } else {
+      const rowFrag = document.createDocumentFragment();
+      const cardFrag = document.createDocumentFragment();
       for (const m of items) {
-        tbody.appendChild(buildMemberRow(m, writable));
-        cards.appendChild(buildMemberCard(m, writable));
+        rowFrag.appendChild(buildMemberRow(m, writable));
+        cardFrag.appendChild(buildMemberCard(m, writable));
       }
+      tbody.appendChild(rowFrag);
+      cards.appendChild(cardFrag);
     }
 
     const pagination = el("membersPagination");
@@ -2515,25 +2562,27 @@
     const row = document.createElement("div");
     row.className = "actions-row";
     row.appendChild(
-      makeButton("Tafsilot", "btn-secondary btn-sm", () => openMemberDetail(m.telegramUserId))
+      makeButton(i18nT("actDetail", "Tafsilot"), "btn-secondary btn-sm", () =>
+        openMemberDetail(m.telegramUserId)
+      )
     );
     if (writable) {
       const lbl = m.currentUsername ? "@" + m.currentUsername : m.firstName || "ID " + m.telegramUserId;
       if (m.membershipStatus === "KICKED") {
         row.appendChild(
-          makeButton("UNBAN", "btn-ok btn-sm", () =>
+          makeButton(i18nT("actUnban", "Blokdan ochish"), "btn-ok btn-sm", () =>
             promptModerationDecision(m.telegramUserId, lbl, "UNBAN")
           )
         );
       } else {
         row.appendChild(
-          makeButton("BAN", "btn-danger btn-sm", () =>
+          makeButton(i18nT("actBan", "Bloklash"), "btn-danger btn-sm", () =>
             promptModerationDecision(m.telegramUserId, lbl, "BAN")
           )
         );
         if (m.membershipStatus === "RESTRICTED") {
           row.appendChild(
-            makeButton("UNMUTE", "btn-ok btn-sm", () =>
+            makeButton(i18nT("actUnmute", "Ruxsat berish"), "btn-ok btn-sm", () =>
               promptModerationDecision(m.telegramUserId, lbl, "UNMUTE")
             )
           );
@@ -4661,6 +4710,18 @@
       memberSearchDebounce = setTimeout(() => loadMembers(false), 260);
     });
     el("loadMoreMembersBtn").addEventListener("click", () => loadMembers(true));
+    for (const sortBtn of document.querySelectorAll("[data-msort]")) {
+      sortBtn.addEventListener("click", () => {
+        const key = sortBtn.dataset.msort;
+        if (state.memberSortKey === key) {
+          state.memberSortDir = state.memberSortDir === "desc" ? "asc" : "desc";
+        } else {
+          state.memberSortKey = key;
+          state.memberSortDir = "desc";
+        }
+        renderMembersList();
+      });
+    }
     el("selectAllMembersCb").addEventListener("change", () => {
       if (el("selectAllMembersCb").checked) {
         for (const m of state.membersItems) {
@@ -4724,7 +4785,13 @@
       });
     }
 
-    el("suspectsSearch").addEventListener("input", renderSuspectsList);
+    let suspectsSearchTimer = null;
+    el("suspectsSearch").addEventListener("input", () => {
+      if (suspectsSearchTimer) {
+        clearTimeout(suspectsSearchTimer);
+      }
+      suspectsSearchTimer = setTimeout(renderSuspectsList, 180);
+    });
     el("statusFilter").addEventListener("change", renderSuspectsList);
     el("loadMoreSuspectsBtn").addEventListener("click", () => loadSuspects(true));
 
@@ -4735,7 +4802,13 @@
     el("addSourceForm").addEventListener("submit", (e) =>
       addSource(e).catch((err) => showToast(err.message, "error"))
     );
-    el("sourcesSearch").addEventListener("input", renderSourcesList);
+    let sourcesSearchTimer = null;
+    el("sourcesSearch").addEventListener("input", () => {
+      if (sourcesSearchTimer) {
+        clearTimeout(sourcesSearchTimer);
+      }
+      sourcesSearchTimer = setTimeout(renderSourcesList, 180);
+    });
     el("reloadSourcesConflictBtn").addEventListener("click", loadSources);
 
     // Settings

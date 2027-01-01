@@ -118,10 +118,30 @@ public final class RiskDecisionEngine {
             String externalLink,
             String summary) {}
 
+    public enum ReviewRecommendation {
+        /** No suspicious pattern requiring human review. */
+        NONE,
+        /** Moderate / indirect signals only — keep in digest for human review, never escalate. */
+        NEEDS_REVIEW,
+        /** Decisive cross-group copy/theft evidence — alert human admin for explicit decision. */
+        RECOMMEND_ACTION
+    }
+
     public record RiskEvaluationOutcome(
             RiskLevel riskLevel,
             int riskScore,
             String explanation,
             boolean notifyImmediate,
-            boolean includeInDigest) {}
+            boolean includeInDigest) {
+
+        public ReviewRecommendation reviewRecommendation() {
+            if (notifyImmediate) {
+                return ReviewRecommendation.RECOMMEND_ACTION;
+            }
+            if (includeInDigest) {
+                return ReviewRecommendation.NEEDS_REVIEW;
+            }
+            return ReviewRecommendation.NONE;
+        }
+    }
 }
